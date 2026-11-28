@@ -3,12 +3,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { loadProfile, modelFor } from './render.mjs';
-import { which } from './system.mjs';
+import { spawnArgs, spawnFor, which } from './system.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOG_TAIL_BYTES = 2000;
+
+// Tests replace these to simulate another OS; production always uses spawnFor and which.
+let runSync = spawnFor;
+let find = which;
+export const setSpawnDeps = (next = {}) => {
+  runSync = next.run ?? spawnFor;
+  find = next.find ?? which;
+};
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 // User-facing tier names; profiles call the cheapest one "fast".
@@ -17,7 +25,7 @@ const ROLE_TIER = { plan: 'strong', build: 'balanced', explore: 'cheap', researc
 const DEFAULT_PROFILE = { claude: 'claude-subscription', orca: 'claude-subscription' };
 
 export function git(cwd, args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const r = runSync(['git', ...args], { cwd, encoding: 'utf8' });
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
 }
 
@@ -76,13 +84,13 @@ export function buildWorkerCommand({ agent, name, model, promptFile, dir, base }
   throw new Error(`no command for agent "${agent}"`);
 }
 
-export const orcaAvailable = () => Boolean(which('orca')) && spawnSync('orca', ['agent-context', '--json'], { stdio: 'ignore' }).status === 0;
+export const orcaAvailable = () => Boolean(find('orca')) && runSync(['orca', 'agent-context', '--json'], { stdio: 'ignore' }).status === 0;
 
 export function pickAgent(requested) {
   if (requested && requested !== 'auto') return requested;
   if (orcaAvailable()) return 'orca';
-  if (which('claude')) return 'claude';
-  if (which('opencode')) return 'opencode';
+  if (find('claude')) return 'claude';
+  if (find('opencode')) return 'opencode';
   return 'print';
 }
 
@@ -162,13 +170,14 @@ export function start(cwd, files, opts = {}) {
     const modelAgent = agent === 'print' ? 'claude' : agent;
     const model = opts.model ?? tierModel(modelAgent, tier, opts.profile);
     const branch = `lean/${task.name}`;
-    const promptFile = writePrompt(stateDir, task, path.join(stateDir, task.name, 'status'));
+    const statusFile = path.join(stateDir, task.name, 'status');
+    const promptFile = writePrompt(stateDir, task, statusFile);
     const logFile = path.join(stateDir, task.name, 'log');
     const worker = { name: task.name, branch, base, agent, tier, model, check: task.check ?? null, dir: null };
     let argv;
     if (agent === 'orca') {
       argv = buildWorkerCommand({ agent, name: task.name, model, promptFile, base });
-      const r = spawnSync(argv[0], argv.slice(1), { cwd: top, encoding: 'utf8' });
+      const r = runSync(argv, { cwd: top, encoding: 'utf8' });
       fs.writeFileSync(logFile, `${r.stdout ?? ''}${r.stderr ?? ''}`);
       if (r.status !== 0) throw new Error(`orca worktree create failed: ${(r.stderr ?? '').trim()}`);
       worker.dir = adoptOrcaBranch(top, task.name, branch);
@@ -183,14 +192,20 @@ export function start(cwd, files, opts = {}) {
       } else if (agent !== 'print') {
         argv = buildWorkerCommand({ agent, name: task.name, model, promptFile, dir: worker.dir });
       }
-      if (agent === 'print' || (agent !== 'custom' && !which(argv[0]))) {
+      if (agent === 'print' || (agent !== 'custom' && !find(argv[0]))) {
         argv = buildWorkerCommand({ agent: 'claude', name: task.name, model, promptFile, dir: worker.dir });
         worker.agent = 'print';
         worker.command = `cd ${display([worker.dir])} && ${display(argv)}`;
       } else {
-        const fd = fs.openSync(logFile, 'a');
-        // OpenCode has no --dir flag in 2.1.4, so the worker's working directory is the worktree.
-        spawn(argv[0], argv.slice(1), { cwd: worker.dir, detached: true, stdio: ['ignore', fd, fd] }).unref();
+        // A bare name would be resolved against the child's cwd first on Windows (#640).
+        const s = spawnArgs(argv[0], argv.slice(1));
+        if (s.missing) {
+          fs.writeFileSync(statusFile, `failed: spawn ${argv[0]} ENOENT\n`);
+        } else {
+          const fd = fs.openSync(logFile, 'a');
+          // OpenCode has no --dir flag in 2.1.4, so the worker's working directory is the worktree.
+          spawn(s.file, s.args, { ...s.opts, cwd: worker.dir, detached: true, stdio: ['ignore', fd, fd] }).unref();
+        }
       }
     }
     if (!data.workers.includes(worker)) data.workers.push(worker);
@@ -225,7 +240,7 @@ export function merge(cwd, name) {
   if (git(top, ['status', '--porcelain', '--untracked-files=no']).out) throw new Error(`${top} has uncommitted changes`);
   if (w.check) {
     const [bin, ...args] = w.check.split(/\s+/);
-    const r = spawnSync(bin, args, { cwd: w.dir, encoding: 'utf8' });
+    const r = runSync([bin, ...args], { cwd: w.dir, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`check "${w.check}" failed:\n${(r.stdout ?? '').slice(-LOG_TAIL_BYTES)}${(r.stderr ?? '').slice(-LOG_TAIL_BYTES)}`);
   }
   const m = git(top, ['merge', '--no-ff', '--no-edit', w.branch]);
