@@ -139,7 +139,13 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 
 ## Benchmark
 
-Measured token usage comparing bare OpenCode 2 (`baseline`) vs `lean-agents` (`lean`) lives in [docs/benchmark.md](docs/benchmark.md).
+Measured on **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3 repeats, 100% pass rate, [CI run #46174104167](https://github.com/estebanmr99/lean-agents/actions/runs/46174104167)):
+
+- **Fixed overhead (`task0`, single-word reply):** `+1,356` input tokens (5,911 → 7,267) for rules + Context Mode tool schemas.
+- **Large-output debugging (`task8`, 5,000-line log):** **-71.6% input tokens** (32,436 → 9,221).
+- **Total across the 4-task `--quick` suite:** **-35.3% input tokens** (54,497 → 35,259).
+
+Full breakdown, methodology, chart, and raw JSON: [docs/benchmark.md](docs/benchmark.md).
 
 ## Out of Scope / Won't Support
 

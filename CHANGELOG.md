@@ -4,6 +4,23 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-28
+
+### Added
+- Published real measured token-savings benchmark on OpenCode v2.2.7 (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3 repeats, 100% pass rate): **-71.6% input tokens** on 5,000-line log debugging (`task8`, 32,436 → 9,221), **-35.3% total input tokens** across the 4-task `--quick` suite (54,497 → 35,259), and **+1,356 tokens** measured fixed overhead (`task0`). Raw data and chart committed under `docs/benchmarks/2026-11-28-v2/` (#658, #430, #663)
+- `--doctor` now flags Windows bare `npx` Context Mode entries, invalid `--agent` IDs, leftover auto-discovered 1.x plugins on disk (`copilot-usage-tui`, `orca-status-tui-shim.js`, `gsd-core.js`, `i-have-adhd.ts`), 1.x-only `plugins/rtk.ts`, missing `model:` frontmatter on managed subagents, and leftover `gsd-*.md` subagents (#663)
+
+### Changed
+- **Breaking — Focused macOS & Windows scope:** Official support and CI now target **macOS and Windows** only (Linux moves to unsupported / community-only). CI trimmed to 5 fast jobs (`lint`, `test` on macOS & Windows, `release-build`, `real-macos`, `real-windows`) (#663)
+- **Breaking — OpenCode 2.x only:** Removed OpenCode 1.x support, `tui.json` fallback writes, and 1.x→2.x migration tooling (`--migrate`, `--upgrade-agent`) (#663)
+- **Breaking — Pruned adapters, tools, and flags:** Removed GitHub Copilot CLI, `tools/code-mode-proxy/`, GSD Core, DCP, Ponytail, `i-have-adhd`, Codeburn, AutoSkills, `--adopt`, `--everything`, `--preflight`, `--summary`, `--feedback-draft`, `--install-agent`/`--uninstall-agent`, and terminal desktop app installers. Active Tier 1 stack: Claude Code, OpenCode 2.x, Orca, RTK, Context Mode, Serena, `copilot-usage`, cheap subagent routing; Tier 2: Antigravity (CLI & IDE), VS Code Copilot, Cursor, config-only Warp (#663)
+- Rewrote `README.md` and `README.es.md` to be concise with an explicit **Out of Scope / Won't Support** section (#660, #661, #663)
+
+### Fixed
+- **OpenCode 2.0 on Windows (Context Mode):** Resolve `NVM_SYMLINK` / `node.exe` via `fs.realpathSync.native` to the concrete `vX.Y.Z\node.exe` + global `node_modules\context-mode\cli.mjs` and register `[node.exe, cli.mjs, 'server', '--agent', 'opencode']` instead of bare `npx` `.cmd` shims (#663)
+- **OpenCode 2.0 on Windows (`copilot-usage`):** Resolve `gh` in `PATH` order so `gh.exe` runs directly via `execFile` (no `cmd.exe` overhead) while `.cmd`/`.bat` shims earlier on `PATH` still execute cleanly; added null guards for OpenCode 2 `context.theme` and `context.ui` (#663)
+- **OpenCode 2.0 on Windows (instructions & legacy matching):** Deduplicate Windows backslash/case variants in `instructions` and match legacy Context Mode command shapes case/slash-insensitively on Windows (#663)
+
 ## [1.4.0] - 2026-11-28
 
 ### Added
