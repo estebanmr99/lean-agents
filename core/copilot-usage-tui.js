@@ -2,26 +2,40 @@
 // Local only: `gh api` calls, never a model request. Dollar figure is an estimate (1 credit = $0.01).
 // Rendering follows the sidebar slot pattern (createElement/setProp/insert from the host's @opentui/solid).
 import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const MIN_REFRESH_MS = 5 * 60 * 1000;
 const BAR_WIDTH = 16;
 const ROWS = 4;
 const SEGMENTS = 3;
 
+// On Windows, prefer direct execFile for gh.exe (no cmd.exe), while honoring PATH order when a .cmd/.bat shim comes first.
+function resolveWinGh() {
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  for (const raw of dirs) {
+    const dir = raw.replace(/^"(.*)"$/, "$1");
+    for (const ext of [".exe", ".cmd", ".bat"]) {
+      const p = path.join(dir, `gh${ext}`);
+      try {
+        if (fs.statSync(p).isFile()) return { bin: p, shell: ext !== ".exe" };
+      } catch {}
+    }
+  }
+  return { bin: "gh", shell: false };
+}
+
 function readQuota() {
   return new Promise((resolve) => {
     const parse = (stdout) => {
       try { resolve(JSON.parse(stdout)); } catch { resolve(null); }
     };
-    const run = (shell) => {
-      execFile("gh", ["api", "copilot_internal/user"], { timeout: 15000, windowsHide: true, ...(shell && { shell: true }) }, (err, stdout) => {
-        if (!err) return parse(stdout);
-        // On Windows, fall back to shell only if gh is a .cmd shim (ENOENT on direct execFile).
-        if (!shell && process.platform === "win32" && err.code === "ENOENT") return run(true);
-        resolve(null);
-      });
-    };
-    run(false);
+    const target = process.platform === "win32" ? resolveWinGh() : { bin: "gh", shell: false };
+    const opts = { timeout: 15000, windowsHide: true, ...(target.shell && { shell: true }) };
+    execFile(target.shell ? "gh" : target.bin, ["api", "copilot_internal/user"], opts, (err, stdout) => {
+      if (!err) return parse(stdout);
+      resolve(null);
+    });
   });
 }
 

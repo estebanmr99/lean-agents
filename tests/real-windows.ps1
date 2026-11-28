@@ -50,7 +50,7 @@ if (-not (Test-Path $rtkPlugin)) { throw 'RTK plugin is missing' }
 
 & "$repo\install.ps1" -Doctor
 
-opencode agent list | Tee-Object -Variable agents
+opencode debug agents | Tee-Object -Variable agents
 foreach ($name in 'explore', 'research', 'review', 'debug', 'planner') {
   if (($agents -join "`n") -notmatch $name) { throw "subagent $name not loaded" }
   $md = Get-Content "$dir\.config\opencode\agents\$name.md" -Raw

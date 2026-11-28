@@ -24,7 +24,11 @@ jobs:
         with:
           node-version: 22
       - name: Shellcheck
-        run: shellcheck install.sh scripts/*.sh tests/*.sh
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          command -v shellcheck >/dev/null || brew install shellcheck
+          shellcheck install.sh scripts/*.sh tests/*.sh
       - name: Workflow lint (no piped downloads)
         run: node scripts/lint-workflows.mjs
       - name: Private data check
@@ -84,6 +88,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rtk-bin"
           tar -xzf "$RUNNER_TEMP/rtk.tar.gz" -C "$RUNNER_TEMP/rtk-bin"
           echo "$RUNNER_TEMP/rtk-bin" >> "$GITHUB_PATH"
+      - name: Install Claude Code
+        run: |
+          npm install -g "$(node -e "import('./scripts/lib/pins.mjs').then((m) => console.log(m.npmSpec('claude-code')))")"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Real OpenCode 2 config, Context Mode, and RTK rewrite
         run: bash tests/real-opencode.sh
       - name: Real OpenCode 2 TUI copilot-usage meter
