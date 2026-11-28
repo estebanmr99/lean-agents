@@ -13,7 +13,7 @@ const WRITE = /\b(?:fs|fsx)\.(?:writeFileSync|appendFileSync|renameSync|rmSync|u
 const ALLOWED = {
   'scripts/lib/fsops.mjs': 10, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote)
   'scripts/lean.mjs': 2, // --uninstall archives state.json and removes the step logs dir
-  'scripts/lib/parallel.mjs': 6, // its own worker state and logs under the lean-agents state dir
+  'scripts/lib/parallel.mjs': 7, // its own worker state, logs and a failed-spawn status under the lean-agents state dir
   'scripts/lib/system.mjs': 1, // inside the Bun undo script
   'scripts/lib/verify-sha256.mjs': 1, // deletes a download that fails its sha256
 };
