@@ -197,7 +197,7 @@ export function setupVariant({ root, home, variant, env }) {
   if (variant === 'baseline') return { ok: true, status: 0, output: '', args: [] };
   const leanTools = variant === 'rules' ? '--no-tools' : '--tools';
   const leanToolsVal = variant === 'rules' ? [] : ['rtk,context-mode'];
-  const leanArgs = ['scripts/lean.mjs', '--home', home, '--yes', '--agents', 'opencode-v2', leanTools, ...leanToolsVal];
+  const leanArgs = ['scripts/lean.mjs', '--home', home, '--yes', '--no-gh', '--no-bun', '--profile', 'none', '--lang', 'en', '--agents', 'opencode-v2', leanTools, ...leanToolsVal];
   const { OPENROUTER_API_KEY: _k, ...setupEnv } = env;
   const res = spawnSync(process.execPath, [path.join(root, leanArgs[0]), ...leanArgs.slice(1)], { env: setupEnv, encoding: 'utf8' });
   return { ok: res.status === 0, status: res.status, output: `${res.stdout || ''}\n${res.stderr || ''}`, args: leanArgs };
@@ -771,12 +771,19 @@ async function main() {
   const MAX_RUNS = parseInt(arg('max-runs') || '200', 10);
   const MAX_USD = Math.min(4.5, parseFloat(arg('max-usd') || '4.5') || 4.5);
   const VARIANTS = (arg('variants') || process.env.VARIANTS || 'baseline,lean').split(',');
+  const QUICK_TASKS = ['task0', 'task4', 'task6', 'task8'];
   const LONG_TASKS = ['task9', 'task10', 'task11'];
   if (process.argv.includes('--long') && arg('tasks')) {
     console.error(`bench-savings: use --long or --tasks, not both`);
     process.exit(1);
   }
-  const TASKS_TO_RUN = (arg('tasks') || process.env.TASKS || '') ? (arg('tasks') || process.env.TASKS).split(',') : process.argv.includes('--long') ? LONG_TASKS : TASKS.filter(t => !t.long).map(t => t.id);
+  const TASKS_TO_RUN = (arg('tasks') || process.env.TASKS || '')
+    ? (arg('tasks') || process.env.TASKS).split(',')
+    : process.argv.includes('--quick')
+      ? QUICK_TASKS
+      : process.argv.includes('--long')
+        ? LONG_TASKS
+        : TASKS.filter(t => !t.long).map(t => t.id);
 
   let parsedPrices = null;
   const pricesArg = arg('prices');
