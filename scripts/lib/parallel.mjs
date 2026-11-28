@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { loadProfile, modelFor } from './render.mjs';
-import { which } from './system.mjs';
+import { which, spawnArgs, spawnFor, whereAll } from './system.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOG_TAIL_BYTES = 2000;
@@ -16,8 +16,12 @@ export const TIERS = { cheap: 'fast', balanced: 'balanced', strong: 'strong' };
 const ROLE_TIER = { plan: 'strong', build: 'balanced', explore: 'cheap', research: 'cheap' };
 const DEFAULT_PROFILE = { claude: 'claude-subscription', orca: 'claude-subscription' };
 
+// The spawnArgs result for the two bare names this helper runs, with the lookup seam exposed for tests (#640).
+export const gitArgv = (args, platform = process.platform, resolve = (b) => whereAll(b)) => spawnArgs('git', args, platform, resolve);
+export const orcaArgv = (args, platform = process.platform, resolve = (b) => whereAll(b)) => spawnArgs('orca', args, platform, resolve);
+
 export function git(cwd, args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const r = spawnFor(['git', ...args], { cwd, encoding: 'utf8' });
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
 }
 
@@ -76,7 +80,7 @@ export function buildWorkerCommand({ agent, name, model, promptFile, dir, base }
   throw new Error(`no command for agent "${agent}"`);
 }
 
-export const orcaAvailable = () => Boolean(which('orca')) && spawnSync('orca', ['agent-context', '--json'], { stdio: 'ignore' }).status === 0;
+export const orcaAvailable = () => Boolean(which('orca')) && spawnFor(['orca', 'agent-context', '--json'], { stdio: 'ignore' }).status === 0;
 
 export function pickAgent(requested) {
   if (requested && requested !== 'auto') return requested;
@@ -168,7 +172,7 @@ export function start(cwd, files, opts = {}) {
     let argv;
     if (agent === 'orca') {
       argv = buildWorkerCommand({ agent, name: task.name, model, promptFile, base });
-      const r = spawnSync(argv[0], argv.slice(1), { cwd: top, encoding: 'utf8' });
+      const r = spawnFor(argv, { cwd: top, encoding: 'utf8' });
       fs.writeFileSync(logFile, `${r.stdout ?? ''}${r.stderr ?? ''}`);
       if (r.status !== 0) throw new Error(`orca worktree create failed: ${(r.stderr ?? '').trim()}`);
       worker.dir = adoptOrcaBranch(top, task.name, branch);
@@ -190,7 +194,9 @@ export function start(cwd, files, opts = {}) {
       } else {
         const fd = fs.openSync(logFile, 'a');
         // OpenCode has no --dir flag in 2.1.4, so the worker's working directory is the worktree.
-        spawn(argv[0], argv.slice(1), { cwd: worker.dir, detached: true, stdio: ['ignore', fd, fd] }).unref();
+        const s = spawnArgs(argv[0], argv.slice(1), process.platform, (b) => whereAll(b));
+        if (s.missing) throw Object.assign(new Error(`spawn ${argv[0]} ENOENT`), { code: 'ENOENT' });
+        spawn(s.file, s.args, { cwd: worker.dir, detached: true, stdio: ['ignore', fd, fd], ...s.opts }).unref();
       }
     }
     if (!data.workers.includes(worker)) data.workers.push(worker);
@@ -225,7 +231,7 @@ export function merge(cwd, name) {
   if (git(top, ['status', '--porcelain', '--untracked-files=no']).out) throw new Error(`${top} has uncommitted changes`);
   if (w.check) {
     const [bin, ...args] = w.check.split(/\s+/);
-    const r = spawnSync(bin, args, { cwd: w.dir, encoding: 'utf8' });
+    const r = spawnFor([bin, ...args], { cwd: w.dir, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`check "${w.check}" failed:\n${(r.stdout ?? '').slice(-LOG_TAIL_BYTES)}${(r.stderr ?? '').slice(-LOG_TAIL_BYTES)}`);
   }
   const m = git(top, ['merge', '--no-ff', '--no-edit', w.branch]);

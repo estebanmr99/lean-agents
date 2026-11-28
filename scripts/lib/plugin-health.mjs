@@ -7,7 +7,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { parse } from 'jsonc-parser';
-import { configHome, envDir } from './system.mjs';
+import { configHome, envDir, sys32 } from './system.mjs';
 import { configPath } from './adapters/opencode-v2.mjs';
 import { PINS } from './pins.mjs';
 
@@ -186,6 +186,9 @@ const winEnv = (tmp, env) => ({ SystemRoot: env.SystemRoot, ComSpec: env.ComSpec
 // Opt-in (--probe-plugins): a short-lived `opencode serve` on loopback with a throwaway state dir. It gets COPIES of the user's OpenCode config and
 // of the cached wrapper of each plugin we know a command for, so nothing of the user's is written. GET /command (1.x) or /api/command (2.x) must list it.
 // Windows: `cmd /c` runs an npm `.cmd` shim, and taskkill /T ends the grandchildren that child.kill() would leave.
+// Windows taskkill by absolute path: a bare name would be searched in the child's cwd first (#640).
+export const taskkillPath = () => sys32('taskkill.exe');
+
 export async function probePlugins(home, { bin = 'opencode', fsx = fs, spawnFn = spawn, spawnSyncFn = spawnSync, fetchFn = fetch, timeoutMs = 30000, env = process.env, platform = process.platform } = {}) {
   const wanted = [...new Set(readSpecs(home, fsx).map((e) => e.name))].filter((n) => COMMANDS[n]);
   if (!wanted.length) return [];
@@ -193,7 +196,7 @@ export async function probePlugins(home, { bin = 'opencode', fsx = fs, spawnFn =
   const tmp = fsx.mkdtempSync(path.join(os.tmpdir(), 'lean-probe-'));
   const xdg = { XDG_CONFIG_HOME: path.join(tmp, 'config'), XDG_CACHE_HOME: path.join(tmp, 'cache'), XDG_DATA_HOME: path.join(tmp, 'data'), XDG_STATE_HOME: path.join(tmp, 'state') };
   const stop = (c) => {
-    if (win && c.pid) { try { const r = spawnSyncFn('taskkill', ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); if (!r?.error && !r?.status) return; } catch { /* fall back to kill */ } }
+    if (win && c.pid) { try { const r = spawnSyncFn(taskkillPath(), ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); if (!r?.error && !r?.status) return; } catch { /* fall back to kill */ } }
     c.kill();
   };
   let child;

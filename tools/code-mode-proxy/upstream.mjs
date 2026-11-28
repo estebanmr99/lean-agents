@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { RpcStream } from './rpc.mjs';
 
 const PROXY_CA_VARS = [
@@ -30,11 +31,15 @@ function buildEnv(entryEnv) {
   return env;
 }
 
+// Windows taskkill by absolute path: libuv searches the child's cwd before PATH for a bare name (#640).
+const TASKKILL = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+export const taskkillPath = () => TASKKILL;
+
 function killTree(cp, force = false) {
   let exited = false;
   cp.on('exit', () => { exited = true; });
   if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/pid', String(cp.pid), '/f', '/t'], { stdio: 'ignore' });
+    const killer = spawn(TASKKILL, ['/pid', String(cp.pid), '/f', '/t'], { stdio: 'ignore' });
     killer.on('error', () => {});
   } else {
     cp.kill(force ? 'SIGKILL' : 'SIGTERM');

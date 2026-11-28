@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkDepTree, safePluginName, reconcileSpecs, readSpecs, pluginHealth, probePlugins } from '../scripts/lib/plugin-health.mjs';
+import { checkDepTree, safePluginName, reconcileSpecs, readSpecs, pluginHealth, probePlugins, taskkillPath } from '../scripts/lib/plugin-health.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 
 const DCP = '@tarquinen/opencode-dcp';
@@ -180,7 +180,7 @@ test('probe on Windows: cmd /c runs the shim, env points at the throwaway dir, t
   const tmp = c.opts.cwd;
   assert.deepEqual([c.opts.env.APPDATA, c.opts.env.LOCALAPPDATA, c.opts.env.TEMP, c.opts.env.TMP], [tmp, tmp, tmp, tmp]);
   assert.equal(c.opts.env.SystemRoot, 'D:\\Windows');
-  assert.deepEqual(killed, ['taskkill /pid 4242 /T /F']);
+  assert.deepEqual(killed, [`${taskkillPath()} /pid 4242 /T /F`]);
 });
 
 // #495: OpenCode 2.2.7 caches plugins at <cache>/npm/<scope>/<base>@<spec>/<id>/node_modules (seen on a real 2.2.7, 2026-11-26).

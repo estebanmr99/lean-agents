@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { PINS } from './pins.mjs';
-import { configHome, envDir } from './system.mjs';
+import { configHome, envDir, spawnArgs, whereAll } from './system.mjs';
 import { configPath } from './adapters/opencode-v2.mjs';
 import { vscodeUserDir } from './adapters/vscode-copilot.mjs';
 import { mcpServers } from './migrate.mjs';
@@ -245,12 +245,19 @@ export function duplicateSkills(dirs, fsx = fs, { links = false } = {}) {
 
 // Start one MCP command as written and wait for its `initialize` reply: { ok, name, error }. `expect`: the serverInfo.name wanted.
 // Spawned without a shell and with `env` as given, so the caller decides which Node leads PATH (#104, #106).
+// The spawnArgs result for an MCP command, with the lookup seam exposed for tests (#640).
+export const probeSpawn = (cmd, args, env, platform = process.platform, resolve = (b) => whereAll(b, env)) => spawnArgs(cmd, args, platform, resolve);
+
 export function probeInitialize(argv, { env = process.env, expect, timeoutMs = 120000, stderr = 'inherit' } = {}) {
   return new Promise((resolve) => {
     const [cmd, ...args] = argv;
     let done = false;
     let buf = '';
-    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', stderr], env, windowsHide: true });
+    const opts = { stdio: ['pipe', 'pipe', stderr], env, windowsHide: true };
+    const s = process.platform === 'win32' ? probeSpawn(cmd, args, env) : null;
+    // A bare name with no PATH match would run a same-named file in the child's cwd on Windows (#640): report ENOENT like the error event.
+    if (s?.missing) { resolve({ ok: false, name: null, error: `spawn ${cmd} ENOENT` }); return; }
+    const child = s ? spawn(s.file, s.args, { ...opts, ...s.opts }) : spawn(cmd, args, opts);
     const end = (r) => { if (done) return; done = true; clearTimeout(timer); child.removeAllListeners('exit'); child.kill(); resolve(r); };
     const timer = setTimeout(() => end({ ok: false, name: null, error: `no initialize reply in ${timeoutMs / 1000}s` }), timeoutMs);
     child.on('error', (e) => end({ ok: false, name: null, error: e.message }));
