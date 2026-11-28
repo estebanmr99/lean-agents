@@ -42,7 +42,7 @@ import { renderSummary, canOffer, openArgv } from './lib/summary-html.mjs';
 import { redactText } from './lib/redact.mjs';
 import { planUpdate, appUpdateRows, appAdoptQuestion, appAdoptHint, appAdoptAction, changelogNotes, formatUpdatePlan } from './lib/update-plan.mjs';
 import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld } from './lib/pins.mjs';
-import { findNvm, installedNodes, nodeFloorFix, resolveToolNodes, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies, compare } from './lib/node-runtime.mjs';
+import { findNvm, installedNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies, compare } from './lib/node-runtime.mjs';
 import { leanUpdateCommands, coordinateCommands, leanMigrateCommands } from './lib/lean-update.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
@@ -589,7 +589,10 @@ function buildPlan(o, every = null) {
     return { planned: plan(r.actions, writeRoots(o), readState(o.home)?.files), commands: r.commands };
   }
   o.prior = readState(o.home)?.commands ?? [];
-  const core = useToolNode(loadCore(ROOT), o.toolNode, o.nvm);
+  const directCtx = !o.toolNode && o.tools.includes('context-mode')
+    ? resolveWindowsContextMode({ platform: process.platform, execPath: process.execPath, env: process.env, nvm: o.nvm, exec: o.exec })
+    : null;
+  const core = useToolNode(loadCore(ROOT), o.toolNode ?? directCtx, o.nvm);
   const rulesPath = path.join(stateDir(o.home), 'AGENTS.md');
   const rules = renderRules(ROOT, o);
   const actions = [{ kind: 'file', path: rulesPath, content: rules }, ...o.notes];
@@ -1267,8 +1270,14 @@ function upgradeDeps(o, S, save, extra) {
   // The adapter's file and JSON actions only: its commands (npx skill installs, git clones) are not run by an upgrade.
   const adapterFor = (tools) => {
     const saved = S.options ?? {};
-    const opts = { tools, network: saved.network ?? {}, keepUpdater: !!saved.keepUpdater, terminals: [], platform: process.platform, env: process.env, shell: 'default', ponytailMode: saved.ponytailMode ?? 'lite', adhdAlways: false };
-    const r = opencodeV2Adapter({ home: o.home, core: loadCore(ROOT), profile: null, opts, rulesPath: rulesPath.split(path.sep).join('/') });
+    const nvm = findNvm({ env: process.env, home: o.home, platform: process.platform, realHome: REAL_HOME });
+    const directCtx = tools.includes('context-mode')
+      ? resolveWindowsContextMode({ platform: process.platform, execPath: process.execPath, env: process.env, nvm, exec: o.exec })
+      : null;
+    const core = useToolNode(loadCore(ROOT), directCtx, nvm);
+    const profile = saved.profile && saved.profile !== 'none' ? loadProfile(ROOT, saved.profile) : null;
+    const opts = { tools, network: saved.network ?? {}, keepUpdater: !!saved.keepUpdater, terminals: [], platform: process.platform, env: process.env, shell: saved.shell ?? 'git-bash', ponytailMode: saved.ponytailMode ?? 'lite', adhdAlways: false };
+    const r = opencodeV2Adapter({ home: o.home, core, profile, opts, rulesPath: rulesPath.split(path.sep).join('/') });
     if (r.commands.length) console.log(`  ${r.commands.length} adapter command(s) not run by the upgrade; --update runs them`);
     // No rules file (lean-agents never installed the rules here): do not point `instructions` at a missing file.
     return fs.existsSync(rulesPath) ? r : { ...r, actions: r.actions.map((a) => (a.kind === 'json' ? { ...a, edits: a.edits.filter((e) => e.path[0] !== 'instructions') } : a)) };

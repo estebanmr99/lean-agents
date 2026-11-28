@@ -135,6 +135,41 @@ export function localPluginFiles(dir, { fsx = fs, home } = {}) {
   return out;
 }
 
+// Unreferenced dead 1.x plugins sitting on disk in ~/.config/opencode/plugins/: OpenCode 2 auto-discovers
+// plugins/<dir>/tui.js and plugins/*.{js,ts}, so leftover 1.x files still load/fail even after cli.json cleanup.
+export function autoDiscoveredLegacyPlugins(dir, { fsx = fs, referenced = new Set() } = {}) {
+  const pdir = path.join(dir, 'plugins');
+  const out = [];
+  let entries = [];
+  try { entries = fsx.readdirSync(pdir, { withFileTypes: true }); } catch { return out; }
+  const norm = (p) => path.resolve(p).toLowerCase();
+  const seen = new Set([...referenced].map(norm));
+  for (const e of entries) {
+    if (e.name === 'lean-copilot-usage' || e.name === 'node_modules' || e.name.startsWith('.')) continue;
+    const full = path.join(pdir, e.name);
+    if (e.isDirectory()) {
+      const tui = path.join(full, 'tui.js');
+      if (!fsx.existsSync(tui) || seen.has(norm(tui))) continue;
+      let text = '';
+      try { text = fsx.readFileSync(tui, 'utf8'); } catch { continue; }
+      if (legacyTuiShape(text) || copilotMeterShape(text) || e.name === 'copilot-usage-tui') {
+        out.push({ name: e.name, file: tui, kind: e.name === 'copilot-usage-tui' || copilotMeterShape(text) ? 'copilot-meter' : 'legacy-tui' });
+      }
+    } else if (e.isFile() && e.name === 'orca-status-tui-shim.js' && !seen.has(norm(full))) {
+      out.push({ name: e.name, file: full, kind: 'orca-shim' });
+    }
+  }
+  return out;
+}
+
+// Existing `instructions` entries that refer to the same file as `rulesPath` with different Windows slashes or casing.
+export function instructionDuplicates(cfg, rulesPath, platform = process.platform) {
+  if (!Array.isArray(cfg?.instructions) || !rulesPath) return [];
+  const norm = (p) => (platform === 'win32' ? String(p).replace(/\\/g, '/').toLowerCase() : String(p));
+  const want = norm(rulesPath);
+  return cfg.instructions.filter((x) => typeof x === 'string' && x !== rulesPath && norm(x) === want);
+}
+
 // Hand-made #123 meters in the TUI config: the managed copilot-usage tool replaces the entry (#558). The owner's layout
 // names the folder copilot-usage-tui, so that entry is dead even when its target file is missing or unreadable.
 export function copilotMeterEntries(dir, { fsx = fs, home } = {}) {
@@ -363,9 +398,11 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   const dir = path.join(configHome(home), 'opencode');
   const tools = opts.tools;
   const { actions, commands } = opencodeShared({ home, dir, core, profile, opts, v2: true });
+  const existing = existingConfig(dir);
+  const dupRules = instructionDuplicates(existing, rulesPath, opts.platform ?? process.platform);
   const edits = [
     { path: ['$schema'], value: 'https://opencode.ai/config.json', mode: 'setIfAbsent' },
-    { path: ['instructions'], value: rulesPath, mode: 'arrayAdd' },
+    { path: ['instructions'], value: rulesPath, mode: 'arrayAdd', ...(dupRules.length && { legacy: dupRules, restore: true }) },
     { path: ['default_agent'], value: 'plan', mode: 'setIfAbsent' },
     { path: ['compaction', 'auto'], value: true, mode: 'setIfAbsent' },
     { path: ['compaction', 'buffer'], value: 40000, mode: 'setIfAbsent' },
@@ -375,7 +412,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   if (shell) edits.push(shell);
 
   for (const name of ['context-mode', 'serena', 'playwright', 'playwright-extension']) {
-if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
+    if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
   }
   if (tools.includes('ponytail')) edits.push({ path: ['plugins'], value: npmSpec('ponytail'), mode: 'arrayAdd', legacy: ['@dietrichgebert/ponytail'] });
   if (tools.includes('dcp')) {
@@ -393,7 +430,7 @@ if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command)
       edits.push({ path: ['policies'], value: { effect: 'deny', action: 'provider.use', resource: 'opencode' }, mode: 'arrayAdd' });
     }
   }
-  const stale = staleMcpEdits(existingConfig(dir));
+  const stale = staleMcpEdits(existing);
   edits.push(...stale.edits);
   actions.push({ kind: 'json', path: configPath(dir), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }) });
   return { actions: mergeJsonActions(actions), commands };

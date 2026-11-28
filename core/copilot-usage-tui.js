@@ -10,15 +10,18 @@ const SEGMENTS = 3;
 
 function readQuota() {
   return new Promise((resolve) => {
-    // shell on Windows: gh may be a .cmd shim there; the arguments are fixed.
-    execFile("gh", ["api", "copilot_internal/user"], { timeout: 15000, windowsHide: true, shell: process.platform === "win32" }, (err, stdout) => {
-      if (err) return resolve(null);
-      try {
-        resolve(JSON.parse(stdout));
-      } catch {
+    const parse = (stdout) => {
+      try { resolve(JSON.parse(stdout)); } catch { resolve(null); }
+    };
+    const run = (shell) => {
+      execFile("gh", ["api", "copilot_internal/user"], { timeout: 15000, windowsHide: true, ...(shell && { shell: true }) }, (err, stdout) => {
+        if (!err) return parse(stdout);
+        // On Windows, fall back to shell only if gh is a .cmd shim (ENOENT on direct execFile).
+        if (!shell && process.platform === "win32" && err.code === "ENOENT") return run(true);
         resolve(null);
-      }
-    });
+      });
+    };
+    run(false);
   });
 }
 
@@ -169,15 +172,15 @@ const plugin = {
   },
   // OpenCode 2.x TUI plugin (docs: https://opencode.ai/docs/build/plugins/cli): context.ui.slot, context.keymap.layer, context.ui.toast.show.
   setup: async (context) => {
-    const t = context.theme;
+    const t = context.theme ?? {};
     const offs = [];
     await start({
       solid: solidModule,
-      theme: () => ({ text: t.text.base, textMuted: t.text.muted, borderSubtle: t.border.base, success: "#98c379", warning: "#e5c07b", error: "#e06c75" }),
+      theme: () => ({ text: t.text?.base ?? "#ffffff", textMuted: t.text?.muted ?? "#888888", borderSubtle: t.border?.base ?? "#444444", success: "#98c379", warning: "#e5c07b", error: "#e06c75" }),
       requestRender: () => {},
-      toast: (m) => context.ui.toast.show(m),
-      slot: (fn) => context.ui.slot({ append: "sidebar.content", render: fn }),
-      command: (run) => context.keymap.layer(() => ({ mode: "global", commands: [{ id: COMMAND.value, title: COMMAND.title, group: COMMAND.category, palette: true, slash: COMMAND.slash, run }] })),
+      toast: (m) => context.ui?.toast?.show?.(m),
+      slot: (fn) => context.ui?.slot?.({ append: "sidebar.content", render: fn }),
+      command: (run) => context.keymap?.layer?.(() => ({ mode: "global", commands: [{ id: COMMAND.value, title: COMMAND.title, group: COMMAND.category, palette: true, slash: COMMAND.slash, run }] })),
       // A finished turn is the 2.x idle signal (the 2.1.4 binary also names `session.idle`; not verified to fire); data.on returns an unsubscribe.
       onIdle: (fn) => offs.push(context.data?.on?.("session.execution.succeeded", fn)),
     });

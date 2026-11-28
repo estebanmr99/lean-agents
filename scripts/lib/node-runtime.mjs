@@ -113,6 +113,43 @@ export function resolveToolNodes({ pins, active, nvm, latest }) {
   return { toolNode: null, skipped: failing.map(([k, p]) => ({ tool: k, line: nodeSkipLine(k, p.node, active) })) };
 }
 
+// On Windows, bare `npx` is a .cmd batch shim (and extensionless POSIX script) that OpenCode 2's direct process
+// spawn can fail or stall on. When active Node already satisfies context-mode's floor, resolve the direct
+// `node.exe` (following nvm-windows' C:\nodejs symlink to its concrete vX.Y.Z folder) + global `node_modules`
+// containing `context-mode/cli.mjs` (or, on a real exec install, the target global modules folder npm installs into).
+export function resolveWindowsContextMode({
+  platform = process.platform,
+  execPath = process.execPath,
+  env = process.env,
+  nvm = null,
+  exec = false,
+  exists = fs.existsSync,
+  realpath = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } },
+} = {}) {
+  if (platform !== 'win32' || !execPath) return null;
+  const P = path.win32;
+  const realNode = realpath(execPath);
+  const nodeDir = P.dirname(realNode);
+  const execDir = P.dirname(execPath);
+  const prefix = env.NPM_CONFIG_PREFIX || env.npm_config_prefix || null;
+  const appDataModules = env.APPDATA ? P.join(env.APPDATA, 'npm', 'node_modules') : null;
+  const candidates = [
+    prefix && P.join(prefix, 'node_modules'),
+    P.join(nodeDir, 'node_modules'),
+    execDir !== nodeDir && P.join(execDir, 'node_modules'),
+    appDataModules,
+  ].filter(Boolean);
+  const found = candidates.find((m) => exists(P.join(m, 'context-mode', 'cli.mjs')));
+  if (found) return { node: realNode, modules: found, direct: true };
+  if (!exec) return null;
+  if (prefix) return { node: realNode, modules: P.join(prefix, 'node_modules'), direct: true };
+  if (nvm?.win && nvm.dir && realNode.toLowerCase().startsWith(nvm.dir.toLowerCase() + '\\')) {
+    return { node: realNode, modules: P.join(nodeDir, 'node_modules'), direct: true };
+  }
+  if (appDataModules) return { node: realNode, modules: appDataModules, direct: true };
+  return null;
+}
+
 // `env` for a command that must find this Node first: its folder leads PATH (npm starts package bins with the first `node` on PATH).
 export function toolEnv(toolNode, penv = process.env, platform = process.platform) {
   const key = platform === 'win32' ? Object.keys(penv).find((k) => k.toUpperCase() === 'PATH') ?? 'Path' : 'PATH';

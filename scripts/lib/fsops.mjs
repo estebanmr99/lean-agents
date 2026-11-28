@@ -81,8 +81,11 @@ function getAt(text, keyPath) {
 }
 
 // True when `current` is the old shape in `legacy` (`*` in a string is a wildcard, `{semver}` is digits.digits.digits).
-export function isLegacy(current, legacy = []) {
-  const eq = (a, b) => typeof b === 'string' && typeof a === 'string' ? new RegExp(`^${b.split('*').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*').replace(/\\\{semver\\\}/g, '\\d+\\.\\d+\\.\\d+')}$`).test(a)
+// On Windows, path separators and letter case vary (c:\ vs C:\, / vs \), so matching is case- and slash-insensitive.
+export function isLegacy(current, legacy = [], { win = process.platform === 'win32' } = {}) {
+  const norm = (s) => (win ? s.replace(/\\/g, '/') : s);
+  const eq = (a, b) => typeof b === 'string' && typeof a === 'string'
+    ? new RegExp(`^${norm(b).split('*').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*').replace(/\\\{semver\\\}/g, '\\d+\\.\\d+\\.\\d+')}$`, win ? 'i' : '').test(norm(a))
     : a && b && typeof a === 'object' && typeof b === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => eq(a[k], b[k])) : a === b;
   return legacy.some((l) => eq(current, l));
 }

@@ -251,7 +251,9 @@ const opencodeTarget = (v2) => (b, user) => {
     agent: [j(cfg, 'agents'), '.md', (a) => renderOpenCodeAgent(a, null)], skills: j(cfg, 'skills'), prompts: [j(cfg, 'commands'), '.md'],
     mcp: {
       file, key: v2 ? ['mcp', 'servers'] : ['mcp'],
-      value: (s, env) => (s.url ? { type: 'remote', url: s.url, enabled: true } : { type: 'local', command: s.command, ...(env ? { environment: env } : {}), enabled: true }),
+      value: (s, env) => (s.url
+        ? { type: 'remote', url: s.url, ...(v2 ? {} : { enabled: true }) }
+        : { type: 'local', command: s.command, ...(env ? { environment: env } : {}), ...(v2 ? {} : { enabled: true }) }),
     },
     rules: user
       ? (rulesFile) => [{ kind: 'json', path: file, edits: [{ path: ['instructions'], value: rulesFile.split(path.sep).join('/'), mode: 'arrayAdd' }] }]

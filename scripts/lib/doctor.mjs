@@ -14,7 +14,7 @@ import { adhdSkillFiles } from './adhd.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
 import { leftovers } from './parallel.mjs';
 import { pluginHealth, dcpRow, codeModeRow } from './plugin-health.mjs';
-import { configPath, localPluginFiles, legacyTuiShape, copilotMeterShape } from './adapters/opencode-v2.mjs';
+import { configPath, localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotMeterShape } from './adapters/opencode-v2.mjs';
 import { serviceGuard } from './opencode-backup.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -92,6 +92,12 @@ function checkContextModeAgent(nodes, add, { home, platform }) {
       : 'run lean-agents --update';
     add(`context-mode agent for ${n.client} mcp ${n.name}`, 'error',
       `Context Mode needs --agent <id>; without it every ctx_* call fails with "Project source --agent is missing". Fix: ${fix}`);
+  }
+  if (platform === 'win32') {
+    for (const n of nodes.filter((x) => x.pin === 'context-mode' && x.client === 'opencode' && x.style === 'npx-path')) {
+      add(`context-mode windows npx (${n.name})`, 'changed',
+        'bare npx on Windows can fail or stall in OpenCode 2. Fix: run lean-agents --update to switch to direct node.exe');
+    }
   }
 }
 
@@ -445,6 +451,40 @@ function openCodeTuiRows({ home, state, platform = process.platform, fsx = fs },
     add(`plugin ${path.basename(p.file)}`, 'changed', copilotMeterShape(p.text)
       ? `hand-made copilot-usage meter, not loaded on OpenCode 2. Fix: replace it with the managed tool: lean-agents --add-tools copilot-usage (removes this one entry, backed up; undo with --uninstall). File: ${where}`
       : `not loaded on OpenCode 2: uses the 1.x TUI API (api.command/api.slots). Fix: port it to the 2.x plugin API or remove its entry; lean-agents leaves the file alone. File: ${where}`);
+  }
+  for (const p of autoDiscoveredLegacyPlugins(dir, { fsx, referenced: seen })) {
+    add(`leftover plugin ${p.name}`, 'changed',
+      `still on disk (${rel(p.file)}) and auto-discovered by OpenCode 2 (dead 1.x plugin). Fix: delete or move it aside by hand`);
+  }
+  const rtkFile = path.join(dir, 'plugins', 'rtk.ts');
+  if (fsx.existsSync(rtkFile)) {
+    let rtkText = '';
+    try { rtkText = fsx.readFileSync(rtkFile, 'utf8'); } catch { /* unreadable */ }
+    if (/RTK OpenCode plugin/.test(rtkText) && !/\bsetup\(/.test(rtkText)) {
+      add('OpenCode rtk.ts', 'error', '1.x-only RTK plugin rejected by OpenCode 2 (missing setup()). Fix: update rtk to 1.2.0+ and run rtk init -g --opencode');
+    }
+  }
+  const agentsDir = path.join(dir, 'agents');
+  if (fsx.existsSync(agentsDir)) {
+    const noModel = [];
+    let gsdCount = 0;
+    let names = [];
+    try { names = fsx.readdirSync(agentsDir); } catch { /* unreadable */ }
+    for (const name of names) {
+      if (name.startsWith('gsd-') && name.endsWith('.md')) gsdCount++;
+      if (!CORE_AGENTS.some((a) => name === `${a}.md`)) continue;
+      let text = '';
+      try { text = fsx.readFileSync(path.join(agentsDir, name), 'utf8'); } catch { continue; }
+      if (hasMark(text) && !/^model:\s*\S/m.test(text)) noModel.push(name.slice(0, -3));
+    }
+    if (noModel.length) {
+      add('OpenCode subagent models', 'changed',
+        `${noModel.join(', ')} have no model set and inherit the expensive primary model. Fix: re-run with --profile <name>`);
+    }
+    if (gsdCount && state?.options && !state.options.tools?.includes('gsd')) {
+      add('OpenCode leftover gsd agents', 'changed',
+        `${gsdCount} gsd-*.md subagent files still in ${rel(agentsDir)} (gsd is not enabled; each adds schema tokens every turn). Fix: delete them by hand if unused`);
+    }
   }
 }
 

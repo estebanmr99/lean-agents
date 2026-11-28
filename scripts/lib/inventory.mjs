@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { PINS } from './pins.mjs';
+import { CTX_AGENT_IDS } from './context-mode.mjs';
 import { configHome, envDir } from './system.mjs';
 import { configPath } from './adapters/opencode-v2.mjs';
 import { vscodeUserDir } from './adapters/vscode-copilot.mjs';
@@ -97,7 +98,9 @@ export function mcpLaunches(home, opts = {}) {
       if (!pin || seen.has(id)) continue;
       seen.add(id);
       const launch = launchOf(s.command, opts);
-      out.push({ client, name: s.name, file, pin, launch, hasAgent: s.command.includes('--agent'), ...classify(launch, pin) });
+      const ai = s.command.indexOf('--agent');
+      const hasAgent = ai >= 0 && CTX_AGENT_IDS.includes(s.command[ai + 1]);
+      out.push({ client, name: s.name, file, pin, launch, hasAgent, ...classify(launch, pin) });
     }
   }
   return out;
