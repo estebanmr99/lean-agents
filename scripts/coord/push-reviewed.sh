@@ -14,6 +14,10 @@ fi
 W=$1; SHA=$2
 HEAD=$(git -C "$W" rev-parse HEAD) || { echo "REFUSE: not a git worktree: $W" >&2; exit 3; }
 [ "$HEAD" = "$SHA" ] || { echo "REFUSE: worktree HEAD $HEAD != $SHA" >&2; exit 3; }
+BRANCH=$(git -C "$W" symbolic-ref --short HEAD 2>/dev/null) \
+  || { echo "REFUSE: worktree HEAD is detached" >&2; exit 3; }
+printf '%s\n' "$BRANCH" | grep -qE '^session-[0-9]+-[A-Za-z0-9._-]+$' \
+  || { echo "REFUSE: branch '$BRANCH' is not a session branch" >&2; exit 3; }
 
 mkdir -p "$LOGS"
 SHORT=$(git -C "$W" rev-parse --short "$SHA")
@@ -26,4 +30,5 @@ fi
 grep -qxF "reviewed: $SHA" "$DIFF" \
   || { echo "REFUSE: $DIFF has no 'reviewed: $SHA' line" >&2; exit 4; }
 
-git -C "$W" push origin HEAD
+# Push the reviewed commit to its own branch, never whatever HEAD points at.
+git -C "$W" push origin "$SHA:refs/heads/$BRANCH"

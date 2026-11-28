@@ -74,16 +74,23 @@ fi`);
   const userExit = path.join(base, 'user-exit.txt');
   const probeResponse = path.join(base, 'probe-response.txt');
   const probeExit = path.join(base, 'probe-exit.txt');
+  const repoResponse = path.join(base, 'repo-response.txt');
+  const repoExit = path.join(base, 'repo-exit.txt');
+  const protection = path.join(base, 'protection.txt');
   fs.writeFileSync(milestone, opts.milestone ?? 'v1.5.0\n');
   fs.writeFileSync(issueBody, opts.body ?? 'A normal issue.\n');
   fs.writeFileSync(count, String(opts.count ?? 2));
   if (opts.countFail) fs.writeFileSync(countFail, '');
   if (opts.bodyFail) fs.writeFileSync(bodyFail, '');
   fs.writeFileSync(prhead, opts.prhead ?? git(repo, 'rev-parse', 'HEAD'));
+  fs.writeFileSync(protection, opts.enforceAdmins === false ? 'false\n' : 'true\n');
   const classic = opts.classic ?? opts.scopes;
   const userStatus = opts.userStatus ?? 200;
   fs.writeFileSync(userResponse, `HTTP/2 ${userStatus}\n${classic === undefined ? '' : `X-OAuth-Scopes: ${classic}\n`}\n`);
   fs.writeFileSync(userExit, String(opts.userExit ?? 0));
+  const repoStatus = opts.repoStatus ?? 200;
+  fs.writeFileSync(repoResponse, `HTTP/2 ${repoStatus}\n\n`);
+  fs.writeFileSync(repoExit, String(opts.repoExit ?? (repoStatus === 200 ? 0 : 1)));
   const probeStatus = opts.probeStatus ?? (opts.adminOk ? 200 : 403);
   fs.writeFileSync(probeResponse, `HTTP/2 ${probeStatus}\n\n`);
   fs.writeFileSync(probeExit, String(opts.probeExit ?? (probeStatus === 200 ? 0 : 1)));
@@ -97,11 +104,17 @@ fi`);
       list) if [ -f ${shq(countFail)} ]; then exit 1; fi; cat ${shq(count)} ;;
     esac ;;
   api)
-    if [ "$2" = "-i" ] && [ "$3" = user ]; then
-      cat ${shq(userResponse)}; exit "$(cat ${shq(userExit)})"
-    elif [ "$2" = "-i" ]; then
-      cat ${shq(probeResponse)}; exit "$(cat ${shq(probeExit)})"
-    fi
+    case "$2" in
+      */branches/main/protection) cat ${shq(protection)}; exit 0 ;;
+      -i)
+        if [ "$3" = user ]; then
+          cat ${shq(userResponse)}; exit "$(cat ${shq(userExit)})"
+        fi
+        case "$3" in
+          */actions/permissions) cat ${shq(probeResponse)}; exit "$(cat ${shq(probeExit)})" ;;
+          *) cat ${shq(repoResponse)}; exit "$(cat ${shq(repoExit)})" ;;
+        esac ;;
+    esac
     exit 1 ;;
   pr) cat ${shq(prhead)} ;;
   *) echo "unexpected gh: $*" >&2; exit 1 ;;
@@ -249,6 +262,18 @@ test('launch: a failed git fetch exits 3', SKIP, () => {
   assert.match(r.stderr, /git fetch origin failed/);
 });
 
+test('launch: main branch protection without enforce_admins exits 9', SKIP, () => {
+  const e = setup({ enforceAdmins: false });
+  const r = launch(e);
+  assert.equal(r.status, 9);
+  assert.match(r.stderr, /does not enforce admins/);
+});
+
+test('launch: main branch protection with enforce_admins proceeds', SKIP, () => {
+  const e = setup();
+  assert.equal(launch(e).status, 0);
+});
+
 test('launch: a classic token is refused even with only repo scope', SKIP, () => {
   const e = setup({ classic: 'repo' });
   const r = launch(e);
@@ -269,6 +294,13 @@ test('launch: token check HTTP 401 exits 9', SKIP, () => {
 test('launch: missing token file exits 9', SKIP, () => {
   const e = setup({ noToken: true });
   assert.equal(launch(e).status, 9);
+});
+
+test('launch: token that cannot see the repo (404) exits 9', SKIP, () => {
+  const e = setup({ repoStatus: 404 });
+  const r = launch(e);
+  assert.equal(r.status, 9);
+  assert.match(r.stderr, /cannot read repository/);
 });
 
 test('launch: fine-grained admin probe HTTP 200 exits 9', SKIP, () => {
@@ -335,6 +367,7 @@ test('push-reviewed: HEAD mismatch exits 3', SKIP, () => {
 
 test('push-reviewed: first run writes the diff and exits 4', SKIP, () => {
   const e = setup();
+  git(e.wt, 'checkout', '-q', '-b', 'session-597-test');
   const sha = git(e.wt, 'rev-parse', 'HEAD');
   const short = git(e.wt, 'rev-parse', '--short', 'HEAD');
   const r = run(PUSH, e, [e.wt, sha]);
@@ -343,8 +376,21 @@ test('push-reviewed: first run writes the diff and exits 4', SKIP, () => {
   assert.ok(fs.existsSync(path.join(e.coord, 'logs', `workflow-diff-${short}.txt`)));
 });
 
-test('push-reviewed: a reviewed diff pushes once with the exact argv', SKIP, () => {
+test('push-reviewed never pushes to main', SKIP, () => {
   const e = setup();
+  const sha = git(e.wt, 'rev-parse', 'HEAD');
+  const short = git(e.wt, 'rev-parse', '--short', 'HEAD');
+  fs.writeFileSync(path.join(e.coord, 'logs', `workflow-diff-${short}.txt`), `diff\nreviewed: ${sha}\n`);
+  const before = git(e.origin, 'rev-parse', 'refs/heads/main');
+  const r = run(PUSH, e, [e.wt, sha]);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /is not a session branch/);
+  assert.equal(git(e.origin, 'rev-parse', 'refs/heads/main'), before);
+});
+
+test('push-reviewed pushes only the reviewed sha', SKIP, () => {
+  const e = setup();
+  git(e.wt, 'checkout', '-q', '-b', 'session-597-test');
   const sha = git(e.wt, 'rev-parse', 'HEAD');
   const short = git(e.wt, 'rev-parse', '--short', 'HEAD');
   fs.writeFileSync(path.join(e.coord, 'logs', `workflow-diff-${short}.txt`), `diff\nreviewed: ${sha}\n`);
@@ -367,7 +413,7 @@ exec ${shq(realGit)} "$@"
   assert.equal(r.status, 0, r.stderr);
   const parts = fs.readFileSync(recorded, 'utf8').split('\0');
   if (parts.at(-1) === '') parts.pop();
-  assert.deepEqual(parts, ['-C', e.wt, 'push', 'origin', 'HEAD']);
+  assert.deepEqual(parts, ['-C', e.wt, 'push', 'origin', `${sha}:refs/heads/session-597-test`]);
 });
 
 test('gate: check-private runs with a clean env', SKIP, () => {

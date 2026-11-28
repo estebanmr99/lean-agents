@@ -43,6 +43,13 @@ COUNT=$(gh issue list --repo "$REPO" --milestone "$MS" --state all --json number
 case $COUNT in ''|*[!0-9]*) echo "REFUSE: bad issue count '$COUNT' for milestone $MS" >&2; exit 7 ;; esac
 [ "$COUNT" -le 5 ] || { echo "REFUSE: milestone $MS holds $COUNT issues (max 5)" >&2; exit 7; }
 
+# Real barrier: main must reject direct pushes, not just the worker's deny prefixes.
+# Uses the coordinator's gh, before GH_TOKEN is set for the worker.
+ENFORCE=$(gh api "repos/$REPO/branches/main/protection" -q '.enforce_admins.enabled' 2>/dev/null) \
+  || { echo "REFUSE: cannot read main branch protection" >&2; exit 9; }
+[ "$ENFORCE" = true ] \
+  || { echo "REFUSE: main branch protection does not enforce admins" >&2; exit 9; }
+
 # Token: only this repo's contents/pull requests. Never print it or put it on a command line.
 # Every failure below refuses (exit 9); the check never falls through.
 TOKFILE=${LEAN_WORKER_TOKEN_FILE:-}
@@ -59,6 +66,10 @@ if printf '%s\n' "$USER_OUT" | grep -qiE '^X-OAuth-Scopes:'; then
   echo "REFUSE: classic tokens span every repo; use a fine-grained token for this repo" >&2
   exit 9
 fi
+# The token must be able to see this repo; a 404 here is not "no admin".
+REPO_OUT=$(GH_TOKEN="$TOKEN" gh api -i "repos/$REPO" 2>/dev/null)
+printf '%s\n' "$REPO_OUT" | grep -qE '^HTTP/[0-9.]+ 200' \
+  || { echo "REFUSE: token cannot read repository $REPO" >&2; exit 9; }
 # Fine-grained: probe an administration endpoint. 403/404 means no admin access; 200 means admin.
 PROBE=$(GH_TOKEN="$TOKEN" gh api -i "repos/$REPO/actions/permissions" 2>/dev/null)
 STATUS=$(printf '%s\n' "$PROBE" | sed -n 's/^HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -1)
@@ -131,6 +142,9 @@ FINAL STEP (required, the coordinator watches this file): when you are done, run
 Then stop and wait; do not close this session."
 
 # OpenCode engines: pin the model on every agent in a git-excluded worktree config.
+# These deny prefixes are defense in depth, not a barrier: a flag placed last, `+HEAD:main`,
+# `git -C . push` or curl can slip past them. The real barriers are the fine-grained worker
+# token (no admin, no Workflows) and server-side branch protection on main (enforce_admins).
 case $AGENT in
   opencode*)
     printf '{\n  "model": "%s",\n  "small_model": "%s",\n  "default_agent": "build",\n  "agents": {\n' "$MODEL" "$MODEL" > "$WT/opencode.json"
