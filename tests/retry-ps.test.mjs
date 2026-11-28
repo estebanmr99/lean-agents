@@ -16,7 +16,8 @@ const serve = async (handler) => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, url: `http://127.0.0.1:${server.address().port}/` };
 };
-const stop = (server) => new Promise((resolve) => { server.close(resolve); server.closeAllConnections?.(); });
+// Close keep-alive sockets first, or close() waits for them and the test hangs.
+const stop = (server) => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); });
 
 // Loads one function, then downloads $env:LA_URL with it; exit 0 on success, 1 on a throw.
 const driver = `
@@ -32,7 +33,8 @@ else {
 try { & $env:LA_FN $env:LA_URL $env:LA_OUT; exit 0 } catch { [Console]::Error.WriteLine($_); exit 1 }
 `;
 
-const TIMEOUT_MS = 60000;
+// Cold pwsh startup under parallel load exceeded 60s once; 90s leaves headroom without hiding a real hang.
+const TIMEOUT_MS = 90000;
 
 const run = (shell, fn, url, out) => new Promise((resolve) => {
   const env = { ...process.env, LA_ROOT: root, LA_FN: fn, LA_URL: url, LA_OUT: out };
@@ -53,12 +55,12 @@ for (const shell of shells) {
   const missing = spawnSync(shell, ['-NoProfile', '-Command', '1'], { stdio: 'ignore' }).error;
   const skip = missing && `${shell} not found on PATH`;
   if (skip) console.log(`# skipping ${shell}: ${skip}`);
-  for (const fn of ['Invoke-Download', 'Invoke-RetryDownload']) {
-    const tmp = () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-ps-'));
-      return { dir, out: path.join(dir, 'out.txt') };
-    };
+  const tmp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-ps-'));
+    return { dir, out: path.join(dir, 'out.txt') };
+  };
 
+  for (const fn of ['Invoke-Download', 'Invoke-RetryDownload']) {
     test(`${shell} ${fn}: a 503 once, then 200: two requests and success`, { skip }, async () => {
       let hits = 0;
       const { server, url } = await serve((req, res) => {
@@ -96,4 +98,27 @@ for (const shell of shells) {
       }
     });
   }
+
+  test(`${shell} Invoke-RetryDownload: four 404 runs in parallel each fail once`, { skip }, async () => {
+    const cases = await Promise.all([1, 2, 3, 4].map(async () => {
+      let hits = 0;
+      const { server, url } = await serve((req, res) => {
+        hits += 1;
+        res.statusCode = 404;
+        res.end('missing');
+      });
+      const { dir, out } = tmp();
+      try {
+        const result = await run(shell, 'Invoke-RetryDownload', url, out);
+        return { result, hits };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await stop(server);
+      }
+    }));
+    for (const { result, hits } of cases) {
+      assert.equal(result.status, 1, result.stderr || 'the download fails');
+      assert.equal(hits, 1);
+    }
+  });
 }
