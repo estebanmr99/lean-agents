@@ -21,7 +21,7 @@ function git(dir, ...args) {
 const headSha = (dir) => git(dir, 'rev-parse', 'HEAD');
 
 // A repo dir with docs/audit-9.9.9.md, a committed copy of the gate and a `gh` stub that answers with canned JSON.
-function fixture({ audit = PASSING_AUDIT, runs = [{ conclusion: 'success' }], issues = [], pin = 'v9.9.9' } = {}) {
+function fixture({ audit = PASSING_AUDIT, runs = [{ conclusion: 'success' }], codeqlRuns = [{ conclusion: 'success' }], npmExit = 0, issues = [], pin = 'v9.9.9' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-'));
   // The gate reads core/pins.json next to itself, so the fixture carries a copy of the script.
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
@@ -37,11 +37,16 @@ function fixture({ audit = PASSING_AUDIT, runs = [{ conclusion: 'success' }], is
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(dir, 'runs.json'), JSON.stringify(runs));
+  fs.writeFileSync(path.join(dir, 'codeql-runs.json'), JSON.stringify(codeqlRuns));
   fs.writeFileSync(path.join(dir, 'issues.json'), JSON.stringify(issues));
   fs.writeFileSync(path.join(dir, 'gh-stub.mjs'), stubSource(dir));
   const gh = path.join(bin, 'gh');
   fs.writeFileSync(gh, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'gh-stub.mjs')}" "$@"\n`);
   fs.chmodSync(gh, 0o755);
+  // A stub npm records nothing and exits npmExit, so the gate never runs a real registry check in tests.
+  const npm = path.join(bin, 'npm');
+  fs.writeFileSync(npm, `#!/bin/sh\nexit ${npmExit}\n`);
+  fs.chmodSync(npm, 0o755);
   // #587: the gate reads core/ and scripts/ from the checkout, so the fixture is a committed repo.
   git(dir, 'init', '-q');
   git(dir, 'add', '-A');
@@ -50,7 +55,7 @@ function fixture({ audit = PASSING_AUDIT, runs = [{ conclusion: 'success' }], is
 }
 
 // The stub prints what gh + the gate's --jq would print for the two calls the gate makes.
-// It fails on a run lookup for any commit other than HEAD or any workflow other than ci.yml.
+// It fails on a run lookup for any commit other than HEAD or any workflow other than ci.yml / codeql.yml.
 function stubSource(dir) {
   return `import fs from 'node:fs';
 import path from 'node:path';
@@ -64,11 +69,12 @@ if (args[0] === 'run' && args[1] === 'list') {
   const commit = flag('--commit');
   const workflow = flag('--workflow');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
-  if (commit !== head || workflow !== 'ci.yml') {
-    console.error('unexpected gh run list: --commit ' + commit + ', --workflow ' + workflow + ' (want ' + head + ', ci.yml)');
+  const file = workflow === 'ci.yml' ? 'runs.json' : workflow === 'codeql.yml' ? 'codeql-runs.json' : null;
+  if (commit !== head || !file) {
+    console.error('unexpected gh run list: --commit ' + commit + ', --workflow ' + workflow + ' (want ' + head + ', ci.yml or codeql.yml)');
     process.exit(1);
   }
-  const runs = read('runs.json');
+  const runs = read(file);
   console.log(jq ? String(runs.filter((r) => r.conclusion === 'success').length) : JSON.stringify(runs));
 } else if (args[0] === 'issue' && args[1] === 'list') {
   const issues = read('issues.json');
@@ -161,6 +167,20 @@ test('fails when no successful ci.yml run exists for the SHA', SKIP, () => {
   const r = gate(dir);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, new RegExp(`no successful ci\\.yml run for ${headSha(dir)}`));
+});
+
+test('fails when no successful codeql.yml run exists for the SHA', SKIP, () => {
+  const dir = fixture({ codeqlRuns: [{ conclusion: 'failure' }] });
+  const r = gate(dir);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, new RegExp(`no successful codeql\\.yml run for ${headSha(dir)}`));
+});
+
+test('fails when npm audit signatures exits 1', SKIP, () => {
+  const dir = fixture({ npmExit: 1 });
+  const r = gate(dir);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /npm audit signatures failed for this checkout/);
 });
 
 // #587: a checkout behind the gated SHA would gate its own stale pins, so it fails before any gh call.

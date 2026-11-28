@@ -118,3 +118,14 @@ Each one comes from its upstream source; see the README "Credits" table for link
 OpenCode 2 is installed by upstream's `curl https://opencode.ai/v2/install | bash`, not by lean-agents. On Windows it downloads an npm tarball (`@opencode/cli-windows-x64`) over HTTPS and checks no checksum: the registry's `dist.integrity` is not compared. On a work PC, review the script first (real install, #32, 2026-11-05).
 
 lean-agents never asks for, stores or prints API keys, tokens or proxy passwords. Logins (`gh auth login`, `/login`, `/connect`) stay with you.
+
+## Supply chain gates in CI and the release gate
+
+Four gates run on the repository's own code and dependencies:
+
+1. **CodeQL** (`.github/workflows/codeql.yml`) scans JavaScript and TypeScript on pull requests, on `main` and weekly; results go to code scanning as SARIF.
+2. **OpenSSF Scorecard** (`.github/workflows/scorecard.yml`) scores the repository on `main`, weekly and on branch-protection changes; results go to code scanning as SARIF.
+3. **`npm audit signatures`** verifies registry signatures for the lockfile; a missing or invalid signature fails the `supply-chain` job in `ci.yml` and the release gate.
+4. **OSV Scanner** scans `package-lock.json` and `tools/code-mode-proxy/package-lock.json` for known vulnerabilities; any finding fails the `supply-chain` job.
+
+The release gate (`scripts/release-gate.sh`) also requires a green `ci.yml` and `codeql.yml` run for the tag's commit.

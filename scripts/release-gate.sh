@@ -80,6 +80,16 @@ fi
 ok=$(gh run list --repo "$repo" --commit "$sha" --workflow ci.yml --json conclusion --jq 'map(select(.conclusion == "success")) | length')
 [ "${ok:-0}" -gt 0 ] || { echo "::error::no successful ci.yml run for $sha" >&2; exit 1; }
 
+# Same result for the CodeQL scan; ci.yml green does not cover a separate workflow.
+codeql_ok=$(gh run list --repo "$repo" --commit "$sha" --workflow codeql.yml --json conclusion --jq 'map(select(.conclusion == "success")) | length')
+[ "${codeql_ok:-0}" -gt 0 ] || { echo "::error::no successful codeql.yml run for $sha" >&2; exit 1; }
+
+# Registry signatures of the gated checkout's dependencies; a missing or invalid signature fails the gate.
+if ! npm audit signatures; then
+  echo "::error::npm audit signatures failed for this checkout: a dependency has no valid registry signature" >&2
+  exit 1
+fi
+
 # An open audit issue labelled release-proof does not block: its proof is the release run itself.
 issues=$(gh issue list --repo "$repo" --label audit --state open --limit 1000 --json number,labels \
   --jq '.[] | "\(if ([.labels[].name] | index("release-proof")) then "exempt" else "open" end) \(.number)"')

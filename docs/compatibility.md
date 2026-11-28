@@ -873,3 +873,15 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
   - `git tag --list --sort=-v:refname` (pre-existing, #590; git 2.0.0, absent in 1.9.5): <https://github.com/git/git/blob/v2.0.0/Documentation/git-tag.txt>
   - So the gate needs git 2.0.0 or later. `git -C <path>` (git 1.8.5) is not used: the gate changes directory instead.
   - Ran on the local git shown by `git --version` on macOS (arm64). Not run on the `ubuntu-latest` runner yet.
+
+## Supply chain CI actions (#648, checked 2026-11-28)
+
+Pinned by full commit SHA; the tag is the trailing comment in each workflow.
+
+| Action | Tag | SHA | Release date | Checked |
+| --- | --- | --- | --- | --- |
+| `github/codeql-action` (`init`, `analyze`, `upload-sarif`) | v4.39.3 | `33d7b85da1a04171e211befe2c739303b9a4c066` | 2026-11-14 or earlier (the coordinator confirmed 14+ days old on 2026-11-28; exact date **VERIFY**) | 2026-11-28 |
+| `ossf/scorecard-action` | v2.5.0 | `fa7117db83c52d787ae5a89f350999701505d78e` | 2026-11-14 or earlier (as above; exact date **VERIFY**) | 2026-11-28 |
+| `google/osv-scanner-action/osv-scanner-action` | v2.7.1 | `32d3cd482bdadfb38b186c0ad1b031902d55d932` | 2026-11-14 or earlier (as above; exact date **VERIFY**) | 2026-11-28 |
+
+`npm audit signatures` verifies the registry signatures of every installed dependency and fails on a missing or invalid one. It needs npm 8.15+ (**VERIFY**: not re-checked against the live docs here) and a reachable registry. Source: <https://docs.npmjs.com/cli/commands/npm-audit>, checked 2026-11-28.
