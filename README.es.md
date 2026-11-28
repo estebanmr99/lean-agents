@@ -122,6 +122,16 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 - **Sin administrador:** todos los cambios viven en tu perfil de usuario y `--uninstall` los revierte limpiamente.
 - **Versiones fijadas:** los paquetes MCP y skills están fijados en [core/pins.json](core/pins.json).
 
+## Benchmark
+
+Medido en **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3 repeticiones, 100% de éxito, [ejecución CI #46174104167](https://github.com/estebanmr99/lean-agents/actions/runs/46174104167)):
+
+- **Costo fijo (`task0`, respuesta de una palabra):** `+1,356` tokens de entrada (5,911 → 7,267) por las reglas y esquemas de Context Mode.
+- **Depuración con salida grande (`task8`, log de 5,000 líneas):** **-71.6% tokens de entrada** (32,436 → 9,221).
+- **Total en la suite `--quick` de 4 tareas:** **-35.3% tokens de entrada** (54,497 → 35,259).
+
+Tabla completa, gráfica y JSON sin editar: [docs/benchmark.md](docs/benchmark.md).
+
 ## Fuera de alcance / No soportado
 
 Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está fuera de alcance a propósito:

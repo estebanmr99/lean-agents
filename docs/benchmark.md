@@ -4,7 +4,22 @@ The savings benchmark measures input/output tokens and wall-clock speed for **Op
 
 ## Published numbers
 
-Pending first live run with an OpenRouter key (we only publish measured numbers produced from real runs).
+Measured on **2026-11-28** in GitHub Actions (`macos-latest`, [run #46174104167](https://github.com/estebanmr99/lean-agents/actions/runs/46174104167)) on commit `7824080`, using **OpenCode v2.2.7**, model `openrouter/deepseek/deepseek-v4.1-flash-1017`, 3 repeats per task/variant. Raw data: [results.json](benchmarks/2026-11-28-v2/results.json) · [results.md](benchmarks/2026-11-28-v2/results.md).
+
+![Savings benchmark chart](benchmarks/2026-11-28-v2/chart.svg)
+
+| Task | What it tests | Pass rate | Baseline (median in) | Lean (median in) | Delta |
+| --- | --- | --- | ---: | ---: | ---: |
+| `task0` ★ | Single-word reply (`OK`) | 100% / 100% | 5,911 | 7,267 | +1,356 (+22.9%) |
+| `task4` ★ | Find function throwing `ERR_X` in a 3,000-line file | 100% / 100% | 7,354 | 8,517 | +1,163 (+15.8%) |
+| `task6` ★ | Run 60 tests and fix 1 failure | 100% / 100% | 8,796 | 10,254 | +1,458 (+16.6%) |
+| `task8` ★ | Find crashing function and line in a 5,000-line log | 100% / 100% | 32,436 | 9,221 | **-23,215 (-71.6%)** |
+| **Sum across 4 tasks** | | **100%** | **54,497** | **35,259** | **-19,238 (-35.3%)** |
+
+**Honest takeaway:**
+- **Fixed overhead:** `lean-agents` rules + Context Mode tool schemas add **1,356 input tokens** per session (`task0`).
+- **Tiny tasks (`task4`, `task6`):** On short tasks whose raw output is already small, that fixed schema overhead outweighs compression (+16% input tokens, though `task4` finished in fewer turns: 3 vs 4).
+- **Large-output tasks (`task8`):** When output is large (a 5,000-line log), Context Mode keeps it out of the context window, cutting input tokens by **71.6%** (saving 23,215 tokens on one task — paying back the fixed overhead 17× over) and cutting total input tokens across the 4-task suite by **35.3%**.
 
 ## Recommended 4-task suite (`--quick`)
 
