@@ -2,6 +2,8 @@
 
 What lean-agents configures per agent, how, and when each command or key was last checked against upstream.
 
+> **Scope since v2.0.0 (2026-11-28):** official support and CI cover **macOS and Windows only** (Linux is not supported) and **OpenCode 2.x only** (OpenCode 1.x, 1.x→2.x migration, Copilot CLI, and several v1 tools were removed in 2.0.0). Dated verification rows and archived sections below that mention Linux, OpenCode 1.x, or pruned tools are kept as historical records.
+
 | Feature | Claude Code | OpenCode 2.x | Antigravity (CLI & IDE) |
 | --- | --- | --- | --- |
 | Global rules | `@` import in `~/.claude/CLAUDE.md` | `instructions` entry | `~/.gemini/config/rules/lean-agents.md` |
@@ -28,7 +30,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 | Skills | `npx skills add … -a github-copilot -g` | `npx skills add … -a cursor -g` | ➖ per user |
 | Strict privacy | `telemetry.telemetryLevel: off`, `update.mode: none` | Privacy Mode is an account setting, printed as a reminder | ➖ |
 
-VS Code Insiders (1.2.1): `mcp.json` and the strict-privacy settings also go to the Insiders user dir (`Code - Insiders/User` next to `Code/User`: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `~/.config` on Linux) when that folder exists; stable is always written, as before. Detection and `--doctor` accept `code-insiders` when `code` is missing. The VS Code docs list only the stable `Code` folder ([settings file locations](https://code.visualstudio.com/docs/configure/settings#_settings-file-locations), 2026-11-25); the real `code-insiders --add-mcp` writes `Code - Insiders/User/mcp.json` on Linux (1.149.0-insider) and macOS (1.147.0-insider), and lean-agents' servers land beside its entry and leave with `--uninstall` (`spike-vscode-insiders.yml`, run [45643523161](https://github.com/estebanmr99/lean-agents/actions/runs/45643523161), 2026-11-25). Windows `%APPDATA%\Code - Insiders\User`: **VERIFY**. User data of a non-default VS Code profile (`User/profiles/<id>`) is not written. Proven by `tests/engine.test.mjs` (temp HOME, write and full uninstall).
+VS Code Insiders (1.2.1): `mcp.json` and the strict-privacy settings also go to the Insiders user dir (`Code - Insiders/User` next to `Code/User`: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS) when that folder exists; stable is always written, as before. Detection and `--doctor` accept `code-insiders` when `code` is missing. The VS Code docs list only the stable `Code` folder ([settings file locations](https://code.visualstudio.com/docs/configure/settings#_settings-file-locations), 2026-11-25); historically (2026-11-25, pre-2.0.0) the real `code-insiders --add-mcp` wrote `Code - Insiders/User/mcp.json` on Linux (1.149.0-insider) and macOS (1.147.0-insider), and lean-agents' servers landed beside its entry and left with `--uninstall` (`spike-vscode-insiders.yml`, run [45643523161](https://github.com/estebanmr99/lean-agents/actions/runs/45643523161), 2026-11-25). Windows `%APPDATA%\Code - Insiders\User`: **VERIFY**. User data of a non-default VS Code profile (`User/profiles/<id>`) is not written. Proven by `tests/engine.test.mjs` (temp HOME, write and full uninstall).
 
 With both `copilot-cli` and `vscode-copilot`, the shared `~/.copilot` files and skills are written once. Proxies: Cursor CLI has `network.useHttp1ForAgent` in `~/.cursor/cli-config.json`; lean-agents sets it (merge, `setIfAbsent`, session 17) when a proxy variable is set; the proxy values stay out of the file (#25).
 
@@ -52,20 +54,19 @@ With both `copilot-cli` and `vscode-copilot`, the shared `~/.copilot` files and 
 
 ## Terminals
 
-Session 8. lean-agents installs the apps only when the user asks (`--install-terminal warp|orca|both`, or interactively; pinned and undone by `--uninstall`); for a user who already has Warp or Orca (`--terminal`, detected by default) it adds the integrations below. Checked 2026-11-03: Warp docs, Orca `v1.4.247` (released 2026-11-03); the Orca facts listed as confirmed on 2026-11-24 were re-checked against `v1.4.274`.
+Session 8. Since v2.0.0 (#663), terminal desktop app installers (`--install-terminal`) were removed; for a user who already has Warp or Orca (`--terminal`, detected by default) lean-agents adds the config-only integrations below. Checked 2026-11-03: Warp docs, Orca `v1.4.247` (released 2026-11-03); the Orca facts listed as confirmed on 2026-11-24 were re-checked against `v1.4.274`.
 
 ### What lean-agents does
 
 | Terminal | Added | Source (2026-11-19) | Undo |
 | --- | --- | --- | --- |
-| Warp app (optional) | macOS: `brew install --cask warp`, `brew upgrade --cask warp` on update; Windows: `.exe /CURRENTUSER /VERYSILENT` | [Warp](https://www.warp.dev/) | macOS: `brew uninstall --cask warp`; Windows: `unins000.exe /VERYSILENT` |
-| Orca app (optional) | macOS: `curl`, `hdiutil attach`, `ditto` to `~/Applications/Orca.app` (update replaces it in place where it was found); Windows: `.exe /currentuser /S` | [Orca](https://github.com/stablyai/orca/releases) | macOS: `rm -rf ~/Applications/Orca.app`; Windows: `Uninstall Orca.exe /S` |
+| Warp app (historical — removed in 2.0.0) | macOS: `brew install --cask warp`, `brew upgrade --cask warp` on update; Windows: `.exe /CURRENTUSER /VERYSILENT` | [Warp](https://www.warp.dev/) | macOS: `brew uninstall --cask warp`; Windows: `unins000.exe /VERYSILENT` |
+| Orca app (historical — removed in 2.0.0) | macOS: `curl`, `hdiutil attach`, `ditto` to `~/Applications/Orca.app` (update replaces it in place where it was found); Windows: `.exe /currentuser /S` | [Orca](https://github.com/stablyai/orca/releases) | macOS: `rm -rf ~/Applications/Orca.app`; Windows: `Uninstall Orca.exe /S` |
 | Warp, Claude Code | `claude plugin marketplace add warpdotdev/claude-code-warp`, `claude plugin install warp@claude-code-warp` (README shows the `/plugin` slash form; the shell form is the same command and is proven in CI `real-terminals`). Needs `jq` | [claude-code-warp](https://github.com/warpdotdev/claude-code-warp) | `claude plugin uninstall warp@claude-code-warp` |
 | Warp, OpenCode 2.x | `plugins` entry `@warp-dot-dev/opencode-warp` (OpenCode 2.0.18+) | [opencode-warp](https://github.com/warpdotdev/opencode-warp) | `--uninstall` reverts the json edit |
-| Warp, OpenCode 1.x | `plugin` entry `@warp-dot-dev/opencode-warp` (the version pinned in `core/pins.json`, upstream asks for the pin) | same | same |
 | Orca | `npx skills add https://github.com/stablyai/orca --skill orca-cli -a <agents> -g -y` | [Orca CLI docs](https://orca.dev/docs/cli/overview) | `npx skills remove orca-cli -g -y` (also removes an `orca-cli` you installed yourself) |
 
-Detection (a run with `--home` looks only inside it; `orca` on Linux is the GNOME screen reader, so Linux Orca is not detected, **VERIFY** its AppImage location): `/Applications/Warp.app` or `Orca.app` (also `~/Applications`), `%LOCALAPPDATA%\Programs\Orca` (real install, #22, 2026-11-05) / `Warp` (**VERIFY** path), or `warp-terminal` / `orca` on PATH. Warp has no other official agent plugins (checked); Orca's other agent hook installers are not used.
+Detection (a run with `--home` looks only inside it; macOS and Windows only — Linux not supported since 2.0.0): `/Applications/Warp.app` or `Orca.app` (also `~/Applications`), `%LOCALAPPDATA%\Programs\Orca` (real install, #22, 2026-11-05) / `Warp` (**VERIFY** path), or `warp-terminal` / `orca` on PATH. Warp has no other official agent plugins (checked); Orca's other agent hook installers are not used.
 
 Installs: Optional `--install-terminal` user installs (no admin). **VERIFY**: Warp macOS: Homebrew is required (no fallback). Orca Windows: `/currentuser` flag, `/S` silent flag, `%LOCALAPPDATA%\Programs\Orca` install path, and uninstaller. Warp Windows: `/CURRENTUSER /VERYSILENT` silent flag, `%LOCALAPPDATA%\Programs\Warp` install path, and uninstaller.
 
@@ -84,9 +85,9 @@ Installed app version sources (**VERIFY** until the `real-terminals-windows` app
 
 | Item | Value |
 | --- | --- |
-| Install | macOS `brew install --cask warp`; Windows `winget install Warp.Warp --scope user` (Inno installer, user and machine scopes); Linux `.deb`, `.rpm`, AppImage or the `releases.warp.dev` repo (needs `sudo`) |
+| Install | macOS `brew install --cask warp`; Windows `winget install Warp.Warp --scope user` (Inno installer, user and machine scopes) |
 | Name clash | Cloudflare WARP is the `cloudflare-warp` cask, not Warp |
-| Settings | `settings.toml`: macOS `~/.warp/` (current docs; older docs say `~/.config/warp-terminal`, **VERIFY**), Linux `~/.config/warp-terminal/`, Windows `%LOCALAPPDATA%\warp\Warp\config\` |
+| Settings | `settings.toml`: macOS `~/.warp/` (current docs; older docs say `~/.config/warp-terminal`, **VERIFY**), Windows `%LOCALAPPDATA%\warp\Warp\config\` |
 | Outbound | `[privacy] telemetry_enabled` (default `true`; the free plan needs it on for AI, **VERIFY**), `crash_reporting_enabled`; `[general] login_item` (starts at login, default `true`) |
 | Agent features | Reads `AGENTS.md` and `WARP.md` (`WARP.md` wins in the same folder); user MCP in `~/.warp/.mcp.json`, file-based MCP off by default (`file_based_mcp_enabled`) |
 | Hooks into other agents | None by itself. The optional Claude Code plugin `warp@claude-code-warp` adds SessionStart, Stop, Notification, PermissionRequest, UserPromptSubmit and PostToolUse hooks; `warpdotdev/opencode-warp` is the OpenCode plugin. Both are rejected (FAQ only) |
@@ -97,7 +98,7 @@ Installed app version sources (**VERIFY** until the `real-terminals-windows` app
 | Item | Value |
 | --- | --- |
 | Project | [`stablyai/orca`](https://github.com/stablyai/orca), MIT, desktop app that runs several agents in git worktrees |
-| Install | macOS `brew install --cask stablyai/orca/orca` (bare `orca` is an unrelated cask); Windows `orca-windows-setup.exe`; Linux `orca-linux.AppImage`; no winget package found |
+| Install | macOS `brew install --cask stablyai/orca/orca` (bare `orca` is an unrelated cask); Windows `orca-windows-setup.exe`; no winget package found |
 | CLI | `orca`, ships with the app and is put on PATH from Settings > General > Orca CLI |
 | Claude Code hooks | Status hooks in the Claude `settings.json` (`CLAUDE_CONFIG_DIR` or `~/.claude`): SessionStart, UserPromptSubmit, Stop, StopFailure, SubagentStart, SubagentStop, TeammateIdle, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, PostCompact, Elicitation, ElicitationResult, SessionEnd (each gated by Claude version), plus a `statusLine` for the default config dir |
 | Codex hooks | `hooks.json` and `config.toml` in an Orca-managed Codex home: SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, SubagentStart, SubagentStop, Stop, Interrupt, each running `/bin/sh <script>` |
@@ -117,45 +118,24 @@ Installed app version sources (**VERIFY** until the `real-terminals-windows` app
 | Defaults to know | Agent Session Search is on by default (indexes every agent chat on the machine, local only; off in Settings > Session History); the default launch mode started Cursor with `--yolo`. Real install, #22, 2026-11-05 |
 | Remote control (#43997) | No setting fully disables Orca's mobile remote control (issue open, no maintainer reply). On a work machine: do not pair a phone, do not sign in to an Orca account (Relay needs sign-in), and revoke any paired devices. Related [#36632](https://github.com/stablyai/orca/issues/36632): the pairing listener binds every network interface; a loopback fix was referenced but is not confirmed shipped (**VERIFY**) |
 | Agent CLIs it installs | Orca 1.4.266 (2026-11-20) can install its own copies of agent CLIs (OpenCode, Cursor, Copilot and others) when a host has none |
-| Unconfirmed at `v1.4.274` | `worktree create` flags confirmed on 1.4.269 (see the parallel.mjs row). **VERIFY**: `orca terminal read` / `send` flags; `orca agent hooks on\|off\|status`; `orca worktree ps`; Windows `.exe` and Linux AppImage installers |
+| Unconfirmed at `v1.4.274` | `worktree create` flags confirmed on 1.4.269 (see the parallel.mjs row). **VERIFY**: `orca terminal read` / `send` flags; `orca agent hooks on\|off\|status`; `orca worktree ps`; Windows `.exe` installer |
 | Status hooks behind a proxy | `cursor-hook.cmd` POSTs with `curl.exe` to `http://127.0.0.1:%ORCA_AGENT_HOOK_PORT%/hook/cursor`; with a proxy set and loopback missing from `NO_PROXY`, the call goes to the proxy and the agent stays Idle. Adding `localhost,127.0.0.1,::1` fixed it. lean-agents appends only the missing entries to the Windows user `NO_PROXY` and to the `~/.bashrc` block (a CIDR such as `127.0.0.0/8` does not count). Real install, #25 and #28, 2026-11-05 |
-| OpenCode 1.x status, TUI (Windows) | On the Windows work PC (OpenCode 1.19.0, Orca 1.4.248) the interactive TUI never called the factory in Orca's managed `plugins/orca-opencode-status.js` (no working/idle icons), while a byte-identical copy under another name did, and headless `opencode run` loaded the managed file fine. With `lean-orca-status-shim.js` (owned file, written only for OpenCode 1.x on Windows when Orca is selected; it imports Orca's plugin and calls its factory, worker thread only, errors swallowed) the sidebar went from nothing to working to done. **Not reproduced in CI:** `real-orca-opencode-v1` runs the real 1.19.0 TUI in a pseudo-terminal (ubuntu, windows with pywinpty) with a fake plugin of Orca's shape, and the worker calls the managed name without the shim on both (1 call; 2 with the shim, which shows the shim reaches the factory). So the name-clash explanation (Orca's TUI plugin has the id `orca-opencode-status`, same as the server plugin) is **VERIFY**: it did not matter in CI with or without the TUI entry. The shim is therefore proven by the work-PC report only, and on a machine where the managed file already loads it calls Orca's plugin a second time (duplicate status posts). Linux and macOS get no shim. Orca's source (`src/main/opencode/status-hooks/`) uses the same managed file name on every OS with no platform branch; its default export is the factory when `ORCA_OPENCODE_PLUGIN_API=v1` and an `{ id, server }` object otherwise (read 2026-11-12, raw file not fetched: **VERIFY**). Orca's own 1.x TUI reporter only runs for `opencode attach` (its `setupLegacyOpenCodeTui`, read 2026-11-12) while its launcher starts a plain `opencode` (work-PC report): **VERIFY**. Do not edit Orca's file: Orca rewrites it on launch. #78 |
+| OpenCode 1.x status, TUI (Windows; historical — OpenCode 1.x removed in 2.0.0) | On the Windows work PC (OpenCode 1.19.0, Orca 1.4.248) the interactive TUI never called the factory in Orca's managed `plugins/orca-opencode-status.js` (no working/idle icons), while a byte-identical copy under another name did, and headless `opencode run` loaded the managed file fine. With `lean-orca-status-shim.js` (owned file, written only for OpenCode 1.x on Windows when Orca is selected; it imports Orca's plugin and calls its factory, worker thread only, errors swallowed) the sidebar went from nothing to working to done. **Not reproduced in CI:** `real-orca-opencode-v1` ran the real 1.19.0 TUI in a pseudo-terminal (ubuntu, windows with pywinpty) with a fake plugin of Orca's shape, and the worker called the managed name without the shim on both (1 call; 2 with the shim, which shows the shim reached the factory). So the name-clash explanation (Orca's TUI plugin has the id `orca-opencode-status`, same as the server plugin) stayed **VERIFY**: it did not matter in CI with or without the TUI entry. The shim was therefore proven by the work-PC report only, and on a machine where the managed file already loads it calls Orca's plugin a second time (duplicate status posts). macOS got no shim (Linux unsupported since 2.0.0). Orca's source (`src/main/opencode/status-hooks/`) uses the same managed file name on every OS with no platform branch; its default export is the factory when `ORCA_OPENCODE_PLUGIN_API=v1` and an `{ id, server }` object otherwise (read 2026-11-12, raw file not fetched: **VERIFY**). Orca's own 1.x TUI reporter only runs for `opencode attach` (its `setupLegacyOpenCodeTui`, read 2026-11-12) while its launcher starts a plain `opencode` (work-PC report): **VERIFY**. Do not edit Orca's file: Orca rewrites it on launch. #78 |
 | Status posts through a proxy (OpenCode, Windows) | An Orca started before loopback was added to the user `NO_PROXY` hands its old value to every terminal; Bun (OpenCode) reads proxy env once at startup (work-PC finding, **VERIFY** upstream), so posts to `127.0.0.1` go to the proxy and get its 403. Setting `process.env.NO_PROXY` later or using `node:http` does not help. Fix: fully restart Orca after changing `NO_PROXY`. `--doctor` lists this as a note and, with `--exec`, checks the user `NO_PROXY` for `localhost`, `127.0.0.1` and `::1`. Work PC, 2026-11-09, #78 |
 | Ctrl+P | Orca's `worktree.quickOpen` is bound to Mod+P (Ctrl+P on Windows), so it takes the key before OpenCode's command palette. Rebind Orca in `~/.orca/keybindings.json`: `{"platforms":{"win32":{"worktree.quickOpen":["Ctrl+Shift+P"]}}}`. lean-agents never changes it; the post-install checklist and `--doctor` print the text on Windows. Other platforms' key names: **VERIFY**. Work PC, 2026-11-12, #78 |
 | Telemetry env on Windows | A user-level `DO_NOT_TRACK=1` set before first launch is honored (Settings > Privacy greys out the toggle). lean-agents sets it, and `ORCA_TELEMETRY_DISABLED=1`, in the user env only when the all-off preset is chosen and the variable is absent; undo removes only what it set. Real install, #22, 2026-11-05. `ORCA_TELEMETRY_DISABLED` alone is **VERIFY** |
 | Cursor CLI in Git Bash | Windows ships only `agent.cmd` and `cursor-agent.cmd`. From Git Bash the CLI runs its PowerShell hook wrapper through bash `eval`, which exits 2 and Cursor reads as deny, so every hook is blocked. `MSYSTEM= SHELL= agent.cmd` works; `unset MSYSTEM` does not. lean-agents writes both aliases in a marked `~/.bashrc` block. Real install, #23 and #28, 2026-11-05 |
 | Remove | 1. `orca agent hooks off`. 2. Skills: Orca Skills page > Delete (**VERIFY**), or `npx skills remove orca-cli orchestration computer-use -g -y` (whether it also clears the copies in agent folders such as `~/.claude/skills`: **VERIFY**). 3. OpenCode: delete Orca's `file://…/plugins/…` entry from `plugin` in `tui.json` / `tui.jsonc` and its files in `plugins/` (file name: **VERIFY**). 4. Remove the app (`brew uninstall --cask stablyai/orca/orca`, **VERIFY**). No uninstall page found upstream |
 
-## Staying on OpenCode 1.x
+## OpenCode 1.x (not supported since 2.0.0)
 
-lean-agents never installs or upgrades OpenCode: the engine only writes config for the OpenCode you already have, and `--doctor` says "OpenCode 1.x: supported; lean-agents will not upgrade it". `tests/opencode-guard.test.mjs` fails if any install, `--update`, `--migrate` or `lean-update` plan contains a command that installs or upgrades OpenCode. Moving from 1.x to 2.x is your own step.
+OpenCode 1.x support, `tui.json` writes, and automated 1.x→2.x migration tooling were removed in v2.0.0 (#663). lean-agents configures **OpenCode 2.x only** and `--doctor` flags leftover 1.x plugins on disk.
 
-Why back up first: the session history lives in a database, `opencode.db`, and OpenCode 2 reportedly does not carry your old sessions over (owner report, 2026-11-06; **VERIFY** against the OpenCode 2 release notes). Copy it (never move it) before any major upgrade.
-
-| Item | Where | Status |
-| --- | --- | --- |
-| Data folder and `opencode.db` on macOS and Linux | `~/.local/share/opencode/opencode.db`; `OPENCODE_DB` overrides it | Docs ([troubleshooting](https://opencode.ai/docs/troubleshooting/)), 2026-11-06 |
-| Data folder on Windows | `%USERPROFILE%\.local\share\opencode` | **VERIFY**: only a user report in the upstream tracker, no docs |
-| `XDG_DATA_HOME` handling | not in the docs | **VERIFY** |
-| Exact paths on your machine | `opencode debug paths` (all paths) | Docs ([CLI](https://opencode.ai/docs/cli/)), 2026-11-06; the `db` selector is **VERIFY**; `real-opencode-v1` prints the output (non-fatal) |
-| User config | `~/.config/opencode/` (`opencode.json` or `opencode.jsonc`) | Docs ([config](https://opencode.ai/docs/config/)), 2026-11-06 |
-| Version that introduced `opencode.db` | unknown (the [1.2.0 changelog](https://opencode.ai/changelog/v1.2.0) says "Revert to SQLite database implementation") | **VERIFY** |
-
-Back up (macOS, Linux; close OpenCode first). This copies and removes nothing. The copy can hold your provider logins, so keep it private:
-
-```bash
-b="$HOME/opencode-backup-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$b" && chmod 700 "$b"
-cp -R ~/.local/share/opencode "$b/data"   # includes opencode.db; run `opencode debug paths` if yours differs
-cp -R ~/.config/opencode "$b/config"
-echo "Backup in $b"
-```
-
-On Windows, copy the same two folders in Explorer. Keep the backup until you are sure you do not need your old sessions.
-
-A community script that downgrades 2.x back to 1.19 exists ([gist](https://gist.github.com/iarna/5d030e28c56c137f489a9d7ad12aa74a), SQL; check its own text for platforms). It is community code, use at your own risk. lean-agents has not reviewed it and never runs it.
+If you are still on OpenCode 1.x and plan to upgrade manually, back up your data folder (`~/.local/share/opencode/opencode.db` on macOS, `%USERPROFILE%\.local\share\opencode` on Windows; check `opencode debug paths`) and `~/.config/opencode/` before starting OpenCode 2.x, because the first 2.x launch migrates `opencode.db` in place (see the historical side-by-side notes below).
 
 ## Verification log
+
+Dated historical verification records below (pre-2.0.0 rows may reference Linux CI runners, OpenCode 1.x, or tools pruned in 2.0.0).
 
 | Item | Source | Checked |
 | --- | --- | --- |
@@ -307,7 +287,7 @@ A community script that downgrades 2.x back to 1.19 exists ([gist](https://gist.
 | nvm-windows v2.0.1 community build (`nvm-2.0.1-x64-setup.exe`, SHA256 `2ba6ab62…8e57`, matches the release's published digest; assets are only `*-setup.exe` and `*-sync.exe` for x64 and arm64, so there is no `nvm-noinstall.zip` in v2). Inno Setup: silent install is `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (`/LOG=<file>` is standard Inno), **`/DIR` is ignored and a different one stops the install with NVM4100**, the program root is `%LOCALAPPDATA%\Author Software\nvm`, and with an official Node.js installed `/OFFICIALNODE=adopt` (default) or `drop` decides what happens, else the silent install stops. CI run 42943769146 failed with `/DIR=<temp>` (exit 1); the script now passes no `/DIR`. `nvm install 24` (a partial version) is documented as valid | docs.nvm-windows.com `install/installers.md` (silent installation) and `troubleshooting/error-codes.md` (NVM4100, NVM4101), v2.0.1 release notes | 2026-11-11 |
 | **VERIFY (session 44):** nvm-windows v2 on a Windows runner: where the version trees live (`nvm env` prints the roots) and that `node.exe` sits directly in `<root>\v<version>`, which `scripts/lib/node-runtime.mjs` assumes through `NVM_HOME`; whether `/OFFICIALNODE=drop` is accepted on the runner image (the script passes it). Until verified, lean-agents on Windows only reuses an installed matching Node and otherwise prints the skip line; `real-tool-node.ps1` prints the installer log tail, `nvm env` and every `node.exe` it finds, so the next CI run names the layout | `tests/real-tool-node.ps1` | open |
 | nvm and the npm prefix (CI run 42943769146, ubuntu): nvm v0.41.0 aborts with `nvm is not compatible with the "npm_config_prefix" environment variable` when that variable (either spelling) is set, which our throwaway-HOME pattern and many users do. Every nvm command lean-agents runs (`nvm install <major>`, `nvm version-remote`) now drops `npm_config_prefix` and `NPM_CONFIG_PREFIX` from its child env, and tool installs name the tool Node's folder with `--prefix`. A fresh `NVM_DIR` has no `alias/default` until the first install | nvm.sh v0.41.0 behaviour seen in CI, `tests/node-runtime.test.mjs` | 2026-11-11 |
-| **VERIFY (session 44):** with a real nvm on Linux: that `nvm install 24` leaves an existing `alias/default` untouched and that deleting a freshly created one restores the previous state; that the GSD hook command names Node 24 (the script prints the lines; the assertion stays informational until a real run shows them) | `tests/real-tool-node.sh` | open |
+| **VERIFY (session 44, historical — Linux unsupported since 2.0.0):** with a real nvm on Linux: that `nvm install 24` leaves an existing `alias/default` untouched and that deleting a freshly created one restores the previous state; that the GSD hook command names Node 24 (the script prints the lines; the assertion stays informational until a real run shows them) | `tests/real-tool-node.sh` | historical (2026-11-11) |
 | Context Mode 2.1.4 (checked in a temp HOME on macOS, Node 26, Bun on PATH, 2026-11-06): `ctx_doctor` and `context-mode doctor --json` no longer print the runtime (no "Performance: FAST (Bun)" line), `ctx_execute` JavaScript and TypeScript run under Node (`typeof Bun` is `undefined`, with and without Bun on PATH), and the package has no `start.mjs`. `real-bun` therefore asserts Bun on PATH and in `state.json`, plus a TypeScript `ctx_execute`, and no longer the Bun speed-up or the Linux re-exec (**VERIFY** whether v2 uses Bun on Linux) | `real-bun` change in PR #41, upstream package 2.1.4 | 2026-11-06 |
 | Context Mode 1.0.169 package: the re-exec under Bun is only in the plugin entry `start.mjs` (lines 62-76, cites #564), used by the Claude Code, Copilot CLI and Antigravity plugins. The npm bin `context-mode` is `cli.bundle.mjs` (OpenCode 2, Cursor and VS Code start it through `npx -y context-mode`) and keeps the server on Node on Linux too. Linux CI: through the npm bin, with Bun only in `~/.bun/bin` and not on PATH, `ctx_doctor` reports `Performance: FAST (Bun)` and TypeScript `ctx_execute` runs | `npm pack context-mode@1.0.169` (`package.json` `bin`, `start.mjs`), `real-bun` on Ubuntu | 2026-11-04 |
 | Bun and network settings: `telemetry = false` in `bunfig.toml` is the same as `DO_NOT_TRACK=1` (crash reports only); `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are honored by `fetch`; no auto-update (`bun upgrade` is manual). With telemetry off lean-agents writes a marked block at the top of `~/.bunfig.toml` (top level, so a user's `[table]` does not capture it). `bun install` proxy support is not documented (**VERIFY**; lean-agents never runs it). The global `~/.bunfig.toml` path and that the runtime reads it are **VERIFY** | [bunfig](https://bun.com/docs/runtime/bunfig), [environment variables](https://bun.com/docs/runtime/environment-variables), [fetch](https://bun.com/docs/runtime/networking/fetch), [upgrade](https://bun.sh/guides/util/upgrade) | 2026-11-03 |
@@ -329,7 +309,9 @@ A community script that downgrades 2.x back to 1.19 exists ([gist](https://gist.
 
 **e2e-update key exposure (2026-11-28, #579):** the OpenRouter key is no longer passed to the `opencode run` steps; only the service step, the spend watcher and the budget/redact steps get it. The guards in the agent steps only prove their own step env lacks the key. They do not prove the agent shell cannot read it: the OpenCode service holds the key in its env under the same user, so inheritance and `/proc/<pid>/environ` stay reachable. Mitigations: a dedicated low-limit key owned by the owner, manual dispatch only, and the `max_usd` watcher that kills the run. Separate-user isolation is tracked in #617.
 
-## Agent install and uninstall (`--install-agent`, `--uninstall-agent`)
+## Agent install and uninstall (historical — removed in 2.0.0)
+
+`--install-agent` and `--uninstall-agent` were removed in v2.0.0 (#663); kept as historical verification notes from 2026-11-12.
 
 Opt-in, plan first. Install downloads the pinned script (`core/pins.json`), checks its SHA256 with `verify-sha256.mjs`, runs it, and records the new files (SHA256, or the link target) of the install dirs in `~/.config/lean-agents/agents.json`. Uninstall deletes only a recorded file that still matches, then the emptied dirs; it never runs an agent's own uninstaller and never touches config, caches or data an agent made by running. Proven by `tests/real-agent-lifecycle.mjs` (install, `--version`, uninstall, binary and recorded files gone, user file unchanged, nothing the install put down left behind). Upstream uninstall docs were not re-read for this session: each "upstream" cell is **VERIFY**.
 
@@ -347,7 +329,7 @@ Source: real installs in a throwaway HOME, 2026-11-12. OpenCode 1.x is never ins
 
 ## Pins and checksums
 
-Checked 2026-11-10 for Session 64 (#64, #66, #75). Every value is read from the real upstream; nothing here is guessed.
+Historical verification records checked 2026-11-10 for Session 64 (#64, #66, #75); Linux and pruned v1 tools below are pre-2.0.0 history. Every value is read from the real upstream; nothing here is guessed.
 
 | Item | Source | Checked |
 | --- | --- | --- |
@@ -485,7 +467,7 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 | Claude Code | other | env `DISABLE_BUG_COMMAND=1` (now also `DISABLE_FEEDBACK_COMMAND`); `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns off updates, telemetry, error reports, feedback and surveys together, so lean-agents sets it only when all three are off | [env vars](https://code.claude.com/docs/en/env-vars) | 2026-11-03 |
 | OpenCode 2 | auto-update | `update: "disable"` | [v2 config](https://opencode.ai/v2/docs/config), real binary 2.2.5 | 2026-11-03 |
 | OpenCode 2 | other | `share: "disabled"`; `policies` deny `provider.use` `opencode` | real binary 2.2.5 (`tests/real-opencode.sh`) | 2026-10-31 |
-| OpenCode 1 | telemetry, auto-update, other | `experimental.openTelemetry: false`; `autoupdate: false`; `share: "disabled"`, `disabled_providers` | [1.x config](https://opencode.ai/docs/config/), real binary 1.19.0 | 2026-11-03 |
+| OpenCode 1 (historical, removed in 2.0.0) | telemetry, auto-update, other | `experimental.openTelemetry: false`; `autoupdate: false`; `share: "disabled"`, `disabled_providers` | [1.x config](https://opencode.ai/docs/config/), real binary 1.19.0 | 2026-11-03 |
 | Copilot CLI | auto-update | `autoUpdate: false` in `~/.copilot/settings.json` | [change settings](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/change-settings) | 2026-11-03 |
 | Copilot CLI | telemetry | `COPILOT_OFFLINE=true` disables all telemetry (and more); printed as a reminder only | [responsible use](https://docs.github.com/en/copilot/responsible-use/copilot-cli) | 2026-11-03 |
 | gh | telemetry | `GH_TELEMETRY=false`, `DO_NOT_TRACK=true`, or `gh config set telemetry disabled` | [gh telemetry](https://docs.github.com/en/github-cli/github-cli/github-cli-telemetry) | 2026-11-03 |
@@ -500,7 +482,9 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 | npm | auto-update | `update-notifier=false` | [npm config](https://docs.npmjs.com/cli/v10/using-npm/config) | 2026-11-03 |
 | uv | — | no telemetry or update-check switch documented | [uv env vars](https://docs.astral.sh/uv/reference/environment/) | 2026-11-03 |
 
-## Migration sources
+## Migration sources (historical — `--migrate` removed in 2.0.0)
+
+`--migrate`, OpenCode 1.x, and Copilot CLI were removed in v2.0.0 (#663); this section is kept as historical reference from 2026-11-05.
 
 What `--migrate` reads (session 19, issue #34). Sources were collected by the `research` subagent on 2026-11-05 from the upstream docs named below. Cells marked **VERIFY** are not proven upstream: the path is reported as "unsupported source path" when it exists and is never read. User scope is relative to the home folder, project scope to the repository (or the folder given to `--project`). `lean-agents` never reads MCP `env` or header values, only their names, and never reads secrets.
 
@@ -530,7 +514,7 @@ Upstream sources, all checked 2026-11-05: Claude Code [memory](https://code.clau
 | Antigravity | the skill runs as `/lean-update` ("Type `/<skill-name>` in the message box to explicitly invoke a skill"); nothing extra is written | [skills](https://antigravity.google/docs/skills) | 2026-11-28 |
 | Copilot CLI | **VERIFY**: the docs say to name a skill in the prompt "preceded by a forward slash"; whether `/lean-update` appears in the `/` menu is not confirmed | [add skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) | 2026-11-28 |
 | All agents | **VERIFY**: no real-binary CI check yet shows `/lean-update` listed per agent (open in #572) | — | 2026-11-28 |
-| OpenCode 1.x and 2.x | skills are not slash commands; lean-agents writes `~/.config/opencode/commands/lean-update.md` (`description` frontmatter, `$ARGUMENTS`) that loads the skill | [commands](https://opencode.ai/docs/commands/) | 2026-11-27 |
+| OpenCode 2.x | skills are not slash commands; lean-agents writes `~/.config/opencode/commands/lean-update.md` (`description` frontmatter, `$ARGUMENTS`) that loads the skill | [commands](https://opencode.ai/docs/commands/) | 2026-11-27 |
 | VS Code Copilot | prompt files `*.prompt.md` run as `/name`, but the user-level folder is **VERIFY** (`<VS Code user dir>/prompts`); lean-agents writes none yet; the skill is the path meanwhile | [prompt files](https://code.visualstudio.com/docs/copilot/customization/prompt-files) | 2026-11-25 |
 
 What it writes, per target (user scope | `--project`):
@@ -564,7 +548,7 @@ Checked 2026-11-10 for Session 65 (#65, #46), with npm 12.2.1 and Node 26.12.1 i
 | `files` + `bundleDependencies: true` after `npm ci --omit=dev`: the tarball holds `scripts/`, `core/`, `profiles/`, LICENSE, READMEs and the 7 locked runtime packages (about 175 KB, 126 files); `npx ./lean-agents-<v>.tgz` runs `--version`, `--dry-run`, an install, `--doctor` and `--uninstall` with no further npm install | local probe, `package` CI job | 2026-11-10 |
 | npm 12 does not pack `npm-shrinkwrap.json` (even when listed in `files`) and `npm ci` rejects it, so it is not used; the lockfile reaches users through the bundled dependencies | local probe | 2026-11-10 |
 | Provenance: `npm publish --provenance` needs `repository.url` to match the repo (case-sensitive) | [npm docs, generating provenance](https://docs.npmjs.com/generating-provenance-statements) | 2026-11-10 |
-| `--everything` Linux `git` and `unzip` prerequisites via `apt-get` (`sudo` unless root) | local test; installs as root in the fresh-machine nightly (2026-11-20) | 2026-11-20 |
+| `--everything` Linux `git` and `unzip` prerequisites via `apt-get` (`sudo` unless root; historical, removed in 2.0.0) | local test; installs as root in the fresh-machine nightly (2026-11-20) | 2026-11-20 |
 | `release.yml` checks out with `fetch-depth: 0` so `scripts/release.mjs` sees earlier `v*` tags and adds a "Tool versions" table (`git show <prev tag>:core/pins.json` vs the tagged `core/pins.json`, versions only, no network). Offline tests cover the diff; the real tag-push path is **VERIFY** (first release after this PR) | `tests/pins-diff.test.mjs`; the table printed from `git show v0.8.0:core/pins.json` against today's pins in a local clone | 2026-11-18 |
 
 **Trust:** only the release download is checksum-verified. The `SHA256SUMS` file comes from the same release as the tarball, so the check catches corruption, not a tampered or compromised release (`install.sh`, `install.ps1`; #162). Not in place: a signature or attestation the bootstrap checks. Possible fixes, **VERIFY** before use: `gh attestation verify` on a GitHub artifact attestation for the tarball, and npm provenance checked with `npm audit signatures` (0.8.0 has none; see step 2 below). A checkout you run as a file (`bash install.sh` or `install.ps1` next to `scripts/lean.mjs`) is trusted as it is: you chose that folder. In a checkout, `npm ci --omit=dev` reruns when `package-lock.json` changes (hash in `node_modules/.lean-agents-lock`). A git clone in the install folder is replaced only when `git status` is clean.
@@ -593,7 +577,7 @@ Skipped for now: GitHub artifact attestations, and a "newer version" note in `--
 The undocumented items below (Antigravity telemetry and auto-update, Serena config, winget persistent proxy, download hosts, DCP, GSD and AutoSkills telemetry) stay **VERIFY**. The installer does not configure them: it asks the user to paste their docs or IT notes (saved to `~/.config/lean-agents/notes/`, never applied) or keep the tool's default. When another agent already set the tool up (Serena, DCP, GSD config found), it skips the question.
 
 - `reasoningEffort` as the pass-through option for Gemini on Vertex.
-- **VERIFY (#123):** the `copilot_internal/user` endpoint is undocumented (the one VS Code's meter uses) and can change; a failure shows as unavailable, never zero. The $0.01 per credit rate is an assumption (25,000 credits = $250 on one Business seat); check GitHub billing docs. On OpenCode 2.x the sidebar slot, `api.keymap.registerLayer({ commands, bindings })` and whether 2.x reads `tui.json` `plugin` are not proven. The 2.x refresh on `session.execution.succeeded` (#189) is proven only by a unit test with a fake `context.data.on` (2026-11-18); no CI job waits 5 minutes in the real TUI, and the docs do not list the event catalog (**VERIFY**). Only the OpenCode 1.19.0 TUI was seen rendering; no CI job opens the TUI. `GH_TOKEN`-only logins may read as unavailable in `--usage`, because the engine's child environment drops token variables (the TUI plugin inherits OpenCode's environment).
+- **VERIFY (#123):** the `copilot_internal/user` endpoint is undocumented (the one VS Code's meter uses) and can change; a failure shows as unavailable, never zero. The $0.01 per credit rate is an assumption (25,000 credits = $250 on one Business seat); check GitHub billing docs. On OpenCode 2.x the sidebar slot, `api.keymap.registerLayer({ commands, bindings })` and whether 2.x reads `tui.json` `plugin` are not proven. The 2.x refresh on `session.execution.succeeded` (#189) is proven only by a unit test with a fake `context.data.on` (2026-11-18); no CI job waits 5 minutes in the real TUI, and the docs do not list the event catalog (**VERIFY**). Only the OpenCode 1.19.0 TUI was seen rendering in that initial check (historical pre-2.0.0 note; 2.x is now proven by `real-usage-v2.py` above). `GH_TOKEN`-only logins may read as unavailable in `--usage`, because the engine's child environment drops token variables (the TUI plugin inherits OpenCode's environment).
 - **VERIFY:** the `model` value format in Copilot `*.agent.md`. Without a login, Copilot cannot show which model it picked.
 - **VERIFY:** the Antigravity IDE and CLI loading `~/.gemini/config/rules` and `~/.agents/skills`. No list command shows them without a login, so README marks both as partial.
 - **VERIFY:** subreddit rules, whether r/opencode exists, and X handles in `docs/launch.md`. Reddit blocked the fetch.
@@ -611,23 +595,23 @@ The undocumented items below (Antigravity telemetry and auto-update, Serena conf
 - **VERIFY:** `copilot -p` and `agy -p` for workers; reports say `agy -p` hangs when stdout is not a TTY.
 - **VERIFY:** a parallel run with a real model (needs a login, out of CI).
 - **VERIFY (session 19):** every **VERIFY** cell in "Migration sources" (user-level VS Code rules, agents, prompts and `mcp.json` as migration sources; `.cursor/commands`; `~/.claude/commands`; Copilot CLI prompt files), whether VS Code and Copilot CLI expand `${env:VAR}` in `mcp.json`, and that Claude expands `${VAR}` in `.mcp.json` (documented, not run in CI).
-- **VERIFY:** the VS Code user `mcp.json` path on Windows (`%APPDATA%\Code\User`). Linux and macOS are proven by `real-vscode`.
+- **VERIFY:** the VS Code user `mcp.json` path on Windows (`%APPDATA%\Code\User`). macOS (and historically Linux, pre-2.0.0) was proven by `real-vscode`.
 - **VERIFY:** the `model` value format in VS Code `.agent.md` (Copilot runtime IDs are assumed, as for Copilot CLI).
 - **VERIFY:** whether VS Code reads Copilot CLI hooks, so RTK for VS Code alone is not installed.
 - **VERIFY:** Playwright extension mode with a real Chrome (needs the extension and a click to approve, out of CI); whether the token appears in the connect page URL; the extension's button to regenerate the token; whether VS Code and Cursor started outside a terminal see a token set in the shell profile.
 - **VERIFY:** whether the Cursor CLI reads `~/.cursor/agents`, and the Context Mode hooks for Cursor and VS Code (MCP only for now).
 - **VERIFY:** the Claude agent plans, the organization and enterprise policy labels, and the minimum VS Code version (see `docs/claude-with-copilot.md`).
-- **VERIFY (session 11):** the install scope of winget `Google.AntigravityCLI` (the manifest states none, so lean-agents prints the vendor link on Windows), the app's default folder on Windows and Linux, and whether `install.sh`/`install.ps1` or `agy install` edit PATH. A CLI 1.5.0 was listed on GitHub with a 2026-11-04 date while the download page and brew still said 1.4.12.
+- **VERIFY (session 11):** the install scope of winget `Google.AntigravityCLI` (the manifest states none, so lean-agents prints the vendor link on Windows), the app's default folder on Windows, and whether `install.sh`/`install.ps1` or `agy install` edit PATH. A CLI 1.5.0 was listed on GitHub with a 2026-11-04 date while the download page and brew still said 1.4.12.
 - Resolved 2026-11-18: the docs list `~/.gemini/config/mcp_config.json` for the IDE and CLI; `~/.gemini/antigravity/` is the legacy IDE folder. Whether the IDE reads `.agents/mcp_config.json` stays **VERIFY**.
 - Resolved 2026-11-18: `~/.gemini/config/skills` is documented for the IDE and CLI; `~/.agents/skills` (Skills CLI 1.7.4 and earlier) is not.
-- **VERIFY (session 11):** Windows and Linux paths under `.gemini` (docs use `~`) and any variable that moves the Antigravity config folder.
+- **VERIFY (session 11):** Windows paths under `.gemini` (docs use `~`) and any variable that moves the Antigravity config folder.
 - **VERIFY (session 11):** the app's proxy, CA and auto-update behavior; the docs only cover `sandboxProxy`.
-- **VERIFY (session 11):** on Windows, `rtk init -g --agent antigravity`, and `agy agents`, `agy mcp list`, `agy plugin list --json` (not in the CLI reference; they work on macOS and Linux in CI).
+- **VERIFY (session 11):** on Windows, `rtk init -g --agent antigravity`, and `agy agents`, `agy mcp list`, `agy plugin list --json` (not in the CLI reference; historically verified on macOS and Linux in pre-2.0.0 CI).
 - **VERIFY (session 11):** whether the app has a launcher command that runs headless in CI.
 - **VERIFY (session 11):** the "3-5x faster" Bun claim for `ctx_execute`; unmeasured until the `bench-context-mode` CI job runs on each OS.
 - **VERIFY (session 11):** when `better-sqlite3` compiles instead of using a prebuilt binary, per OS, and whether Context Mode on Node.js 22.5+ picks `node:sqlite` on each runner.
 - Verified on macOS (owner, local, 2026-11-03, Bun 1.4.4, context-mode 1.0.169): `ctx_doctor` prints `Performance: FAST (Bun)`. `real-bun` asserts it on all three OSes.
-- **VERIFY (session 13):** `real-bun` assumptions: the Linux server process runs under Bun, and the Windows `uninstall.ps1` removes the user PATH entry.
+- **VERIFY (session 13):** Windows `uninstall.ps1` removes the user PATH entry (Linux Bun server assumption dropped with Linux in 2.0.0).
 - **VERIFY (session 11):** the winget `Oven-sh.Bun` install scope and PATH (upstream issues report `bun` missing from PATH after a winget install), and whether the Bun installer honors `BUN_INSTALL`, which Context Mode ignores.
 - **VERIFY (session 11):** `better-sqlite3` load failures under Bun on Windows (Bun issues up to 1.3.0); Context Mode avoids them with `bun:sqlite`, but the status on 1.4.x is unknown.
 
@@ -641,15 +625,17 @@ Session 45 (agent-first updates, #45):
 | Detection commands (session 45): `claude --version`, `claude plugin list`, `opencode --version`, `opencode debug config`, `rtk --version`, `uvx --version`, `npm ls -g <pkg> --json` exist and write nothing on the machine used (Claude Code 2.1.309, OpenCode 2.1.4, RTK 1.1.0, uv 0.13.5); `~/.agents/.skill-lock.json` records `source` and `ref` per skill (Skills CLI 1.7.4); Serena and Playwright versions come from `mcpServers.<name>.args` in `~/.claude.json` (**VERIFY**: key layout seen on Claude Code only) | `tests/skill-detect.test.mjs`, 2026-11-06 | 2026-11-06 |
 | Pin-bump PR (session 45): a PR created with `GITHUB_TOKEN` starts no `pull_request` run, so the job runs `gh workflow run ci.yml --ref <branch>`. The repo setting Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests" must be on: `gh api repos/{owner}/{repo}/actions/permissions/workflow` returns `can_approve_pull_request_reviews: true` (2026-11-18). It was off for the `bump-pins` failures of 11-07 to 11-10 (runs 42377684313, 42487146323, 42659373208, 42842428289): **VERIFY**, inferred from the failure text, not from the setting's history. On PR #210 (head `pin-bump/2026-11-14-1352`), the `pull_request` Secret scan run 43601981212 was `action_required` and the CI `pull_request` run 43601981222 failed in `real-cursor` (installer sha256 mismatch). Workaround used: approve the `action_required` run; the pin checks come from the `workflow_dispatch` CI run 43601978437 on the same branch, which passed. Whether a dispatch run counts as the PR's checks is still **VERIFY** | `scripts/bump-pins.mjs`, `tests/bump-pins.test.mjs`, GitHub Actions docs, `gh run view`, 2026-11-06 | 2026-11-18 |
 | `lean-update` pin `v0.7.0`: the tagged form works. `npx -y skills@1.7.4 add estebanmr99/lean-agents#v0.7.0 --skill lean-update -a claude-code -g -y` in a throwaway HOME exits 0 with `✓ lean-update (copied) → ~/.claude/skills/lean-update`. CI still sets `LEAN_AGENTS_SKILL_SOURCE` to the checkout | throwaway HOME run, `tests/real-update.sh`, 2026-11-13 | 2026-11-13 |
-| Pin hold (session 50): a pin with `"hold": "<reason>"` in `core/pins.json` is skipped by `bump()`, which logs `held: <key> <version> (<reason>)`; `opencode-v1` is held at 1.19.0 by owner decision | `scripts/bump-pins.mjs`, `tests/ci-latest.test.mjs`, 2026-11-10 | 2026-11-10 |
+| Pin hold (session 50, historical — `opencode-v1` removed in 2.0.0): a pin with `"hold": "<reason>"` in `core/pins.json` is skipped by `bump()`, which logs `held: <key> <version> (<reason>)`; `opencode-v1` was held at 1.19.0 by owner decision | `scripts/bump-pins.mjs`, `tests/ci-latest.test.mjs`, 2026-11-10 | 2026-11-10 |
 | Workflow token scopes (session 69): `persist-credentials: false` on `actions/checkout`; `release.yml` build job `contents: read`, publish job `contents: write` after `actions/upload-artifact` v4.6.2 and `actions/download-artifact` v4.3.0 (annotated tag dereferenced with `gh api repos/actions/download-artifact/git/matching-refs/tags/v4`). **VERIFY** the publish job and the pin-bump `git push` with the token URL on the first real tag and the first green `ci-latest` run | GitHub Actions docs; `gh api` | 2026-11-06 |
 | macOS runner starvation (#56): of 1138 macOS jobs in 143 `ci.yml` runs (2026-10-31 to 2026-11-06), 5 were cancelled after 15 to 16 minutes with 0 steps (never got a runner; queue time of started jobs p50 3 s, p90 112 s, max 341 s); each run started 5 macOS jobs at once. macOS real-* legs now skip pull requests | `gh api repos/<o>/<r>/actions/runs/<id>/jobs` | 2026-11-06 |
-| CI-1 (faster PRs): on a pull request `test` and `package` run ubuntu + windows only and `real-orca-opencode-v1`, `real-bun`, `real-tool-node` and `real-adopt` run their Linux leg only; push to main, tags, `workflow_dispatch` and the nightly `ci-latest` keep macOS (`test`, `package`) and Windows (those four). The required checks (lint, scan, `test (ubuntu-latest, 22)`, `test (windows-latest, 22)`, real-claude, real-opencode, real-windows, release-build) are unchanged. Why: of 27 full PR runs (2026-11-18 analysis, median 5.0 min, p75 about 9.5, worst 15.4) the last job to end was `real-orca-opencode-v1 (windows)` in 12, `package (macos)` in 5 and `test (macos)` in 5; the macOS jobs started 9 to 14 min after the run was created and ran 0.4 to 1.1 min. **VERIFY**: that a hosted-runner concurrency cap causes the queue is inferred from start offsets, not confirmed by the API. The `package` start offset also includes its wait for `release-build` (`needs`). Re-measure with `node scripts/ci-timing.mjs` | `.github/workflows/ci.yml` matrix expressions; `gh run list/view` over 60 `ci.yml` runs, 2026-11-18 | 2026-11-18 |
+| CI-1 (faster PRs, historical — Linux CI removed in 2.0.0): on a pull request `test` and `package` ran ubuntu + windows only and `real-orca-opencode-v1`, `real-bun`, `real-tool-node` and `real-adopt` ran their Linux leg only; push to main, tags, `workflow_dispatch` and the nightly `ci-latest` kept macOS (`test`, `package`) and Windows (those four). The required checks (lint, scan, `test (ubuntu-latest, 22)`, `test (windows-latest, 22)`, real-claude, real-opencode, real-windows, release-build) were unchanged. Why: of 27 full PR runs (2026-11-18 analysis, median 5.0 min, p75 about 9.5, worst 15.4) the last job to end was `real-orca-opencode-v1 (windows)` in 12, `package (macos)` in 5 and `test (macos)` in 5; the macOS jobs started 9 to 14 min after the run was created and ran 0.4 to 1.1 min. **VERIFY**: that a hosted-runner concurrency cap causes the queue is inferred from start offsets, not confirmed by the API. The `package` start offset also includes its wait for `release-build` (`needs`). Re-measure with `node scripts/ci-timing.mjs` | `.github/workflows/ci.yml` matrix expressions; `gh run list/view` over 60 `ci.yml` runs, 2026-11-18 | 2026-11-18 |
 | `coordinate` skill (#60): installed only with `--tools coordinate` through the Skills CLI (`add ... --skill coordinate`, undone by `remove coordinate`), same pinned source as `lean-update`. `coord-watch.sh` reads a transcript file or a terminal read command and needs only bash 3.2, grep, tail, cksum and sleep. Run on a real git repo with a worktree on ubuntu and macOS; no agent binary is involved, so how each terminal prints its screen stays **VERIFY** (the status markers match Claude Code's output). The `real-coord-watch` job runs ubuntu on pull requests and adds macOS on push to main, the daily `ci-latest` run and manual runs (#56) | CI job `real-coord-watch`, `tests/coord-watch.test.mjs` | 2026-11-12 |
 | `lean-update` skill (#182 PR6): backup and cleanup are `node -e` one-liners (double quotes outside, single inside) so the same text runs in bash and PowerShell 5.1; `tests/skill-flags.test.mjs` checks its flags against `--help`. `tests/real-update.sh` with `CI_LATEST=true` ran locally in a throwaway HOME: last published release (0.8.0) pins -> current pins, `--doctor` clean, `--uninstall` leaves nothing. The PowerShell run of the snippet is **VERIFY** (not run on Windows) | `tests/real-update.sh`, `tests/skill-flags.test.mjs`, 2026-11-18 | 2026-11-18 |
 | codebase-memory-mcp 0.12.1 (not installed by lean-agents; evaluated in #130, full table in `docs/research/code-nav-2026-11.md`). Release assets `codebase-memory-mcp-{linux-amd64,darwin-arm64}.tar.gz` and `-windows-amd64.zip`, SHA256 from the release's `checksums.txt`, pinned in `tests/ci-downloads.json`. The bare binary is the MCP stdio server (17 tools). Index in `$CBM_CACHE_DIR` (default `~/.cache/codebase-memory-mcp`); on Windows the daemon also writes lock files under `%LOCALAPPDATA%\cbm-daemon-*`. Its `install -y` writes Claude Code hooks, agents, a skill, an OpenCode plugin, `AGENTS.md` text and a shell `PATH` line by default; `uninstall -y --delete-indexes` leaves the `PATH` line, `opencode.json`, `AGENTS.md`, the plugin file, `_config.db` and logs. Scoop manifest, the npm wrapper's download path and macOS x86_64 (`darwin-amd64`) are **VERIFY**. Serena 2.1.0 (`serena start-mcp-server --help`): `--agent-interface tools\|repl` (repl is the default and exposes 3 tools), `--enable-web-dashboard`, `--open-web-dashboard`, `--enable-gui-log-window` | https://github.com/DeusData/codebase-memory-mcp README and `install.sh`; releases API; `bench-code-nav` run 43298340741 on ubuntu, macOS, Windows | 2026-11-12 |
 
-## OpenCode 1.x + 2.x side by side
+## OpenCode 1.x + 2.x side by side (historical — removed in 2.0.0)
+
+OpenCode 1.x and `--upgrade-agent` were removed in v2.0.0 (#663); kept as historical spike records from 2026-11-13 to 2026-11-19.
 
 Spike for #80 (job `spike-opencode-side`, PR #143, CI run 43350726437, 2026-11-13; ubuntu-latest and windows-latest, throwaway HOME, 1.19.0 from npm and 2.2.5 from the pinned installer with `--no-modify-path`). Both spike jobs passed. A local macOS run (not in CI) saw the same numbers.
 
@@ -716,9 +702,11 @@ Source: `tests/spike-opencode-side.sh` / `.ps1`, job `spike-opencode-side` (now 
 - **VERIFY:** that the upstream 2.x installer never runs `opencode` against the live data folder (apply relies on it; CI asserts the live data hash is unchanged after apply).
 - **VERIFY:** the full apply on Windows and macOS (CI proves Linux only; macOS `real-*` jobs skip PRs, #56); that `opencode session list` on 2.x always migrates the live db (the CI test asserts the db changes before `--undo`); `--undo` after 2.x ran with a DCP plugin installed in the config folder (2.x may add `node_modules` or lock files there, which undo leaves).
 
-## OpenCode 1.x to 2.x: where things live
+## OpenCode 1.x to 2.x: where things live (historical — removed in 2.0.0)
 
-Source: `--upgrade-agent opencode` translation table (`scripts/lib/opencode-upgrade.mjs`), checked 2026-11-18. "Docs only" means [opencode.ai/docs/migrate-v1](https://opencode.ai/docs/migrate-v1) says so and no binary proved it; the `lean-migrate` skill and `docs/migrate-opencode-v1-to-v2.md` point here.
+OpenCode 1.x and `--upgrade-agent opencode` were removed in v2.0.0 (#663); kept as historical reference from 2026-11-18.
+
+Source: `--upgrade-agent opencode` translation table (`scripts/lib/opencode-upgrade.mjs`, removed in 2.0.0), checked 2026-11-18. "Docs only" means [opencode.ai/docs/migrate-v1](https://opencode.ai/docs/migrate-v1) says so and no binary proved it.
 
 | 1.x location | 2.x location | Status | Source |
 | --- | --- | --- | --- |
@@ -768,16 +756,18 @@ Guide only, no code change: `docs/install-with-an-agent.md`, section "VS Code Co
 | Case | Shown as | Moved by `--update` |
 | --- | --- | --- |
 | Pinned tool in use, behind the pin | `update` | yes (as before) |
-| OpenCode 1.x on PATH | `held` | never |
+| OpenCode 1.x on PATH (not supported since 2.0.0) | `held` (pre-2.0.0) | never |
 | Agent CLI (claude, opencode 2, copilot) behind its pin, same major, installed by lean-agents | `report` | not yet (later #182 PR) |
 | Same, pin is another major | `major` | never |
 | Same, installed by the user (not in `agents.json`) | `own` | never |
 
 Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (`opencode --version` writes a log under HOME). The notes need `CHANGELOG.md` in the package: it is now in the `files` list of `package.json` (checked with `tests/update-plan.test.mjs` against the repo copy; **VERIFY** with `npm pack --dry-run` at release). Cursor and Antigravity have no version pin, so no row.
 
-## Fresh-machine workflow (#179 PR6, 2026-11-18)
+## Fresh-machine workflow (historical — removed in 2.0.0, #179 PR6, 2026-11-18)
 
-`.github/workflows/fresh-machine.yml` runs nightly (05:23 UTC) and on `workflow_dispatch` only, never on a pull request. It packs the release files once, then runs the real `install.sh` / `install.ps1 --everything --yes` and `--doctor` (must exit 0) from `LEAN_AGENTS_DIST`, into a throwaway HOME, on `macos-latest`, `windows-latest` and an `ubuntu:24.04` container. A failure opens or comments one `version-watch` issue, "Fresh-machine install breaks". `force-fail` tests the report.
+`fresh-machine.yml` and `--everything` were removed in v2.0.0 (#663); kept as historical notes.
+
+`.github/workflows/fresh-machine.yml` ran nightly (05:23 UTC) and on `workflow_dispatch` only, never on a pull request. It packs the release files once, then runs the real `install.sh` / `install.ps1 --everything --yes` and `--doctor` (must exit 0) from `LEAN_AGENTS_DIST`, into a throwaway HOME, on `macos-latest`, `windows-latest` and an `ubuntu:24.04` container. A failure opens or comments one `version-watch` issue, "Fresh-machine install breaks". `force-fail` tests the report.
 
 | Leg | What is hidden | How |
 | --- | --- | --- |
@@ -803,7 +793,9 @@ Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (
 
 - Failure log tail (#557, 2026-11-27): the windows leg's `Show fresh-machine step logs` step (`if: failure()`, `shell: powershell`) prints the last 200 lines of each file in `fresh-home\.config\lean-agents\logs`, masked with a PowerShell mirror of `redactText` (the windows leg does not check out the repo). `tests/fresh-machine-logs.test.mjs` runs that script under `pwsh -NoProfile -NonInteractive -File`: `-NoProfile` and `-File` exist in PowerShell 5.1 and 7; `-NonInteractive` in PowerShell 7 (**VERIFY** the exact minimum on 5.1). Sources: [pwsh CLI](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh), checked 2026-11-27 (not fetched in this session: **VERIFY**).
 
-## Agent CLI upgrades within a major (#182 PR3, 2026-11-18)
+## Agent CLI upgrades within a major (historical — removed in 2.0.0, #182 PR3, 2026-11-18)
+
+Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as historical notes.
 
 `--update` runs, after the one confirm, one command per plan row with action `update` for an agent lean-agents installed (`agents.json`): Claude Code `claude-installer.sh <pin>`, OpenCode 2 `opencode-installer.sh --version <pin> --no-modify-path`, Copilot CLI `npm install -g [--prefix] @github/copilot@<pin>`. The installer scripts are the same sha256-pinned ones as `--install-agent`. `state.json` keeps `from` and `reinstall` (the same command at the previous version) next to each command; `--uninstall` does not run it. Never moved: OpenCode 1.x, another major, an agent you installed, the VS Code Copilot extension, Cursor (its installer takes no version) and Antigravity (no pin). Proof: `tests/agent-upgrade.test.mjs` (synthetic rows, temp HOME, no binaries).
 
@@ -811,7 +803,9 @@ Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (
 
 **VERIFY** (no real binary yet; the nightly proof is PR6): that the Claude and OpenCode installers accept a version older than the installed one (downgrade, needed by the undo) and a newer one over an existing install; that the Windows installers (not offered yet) behave the same; `npm install -g` over an older Copilot CLI behind a proxy.
 
-## Summary page (#181 PR3, 2026-11-18)
+## Summary page (historical — removed in 2.0.0, #181 PR3, 2026-11-18)
+
+`--summary` was removed in v2.0.0 (#663); kept as historical notes.
 
 One self-contained HTML (inline CSS and JS, no network, no external reference) written by the finish step and `--summary` to `<state dir>/summary.html`, an owned file that `--uninstall` removes. Opening it is asked once; `open` (macOS), `cmd /c start` (Windows) and `xdg-open` (Linux) run only after a yes, never under CI, `--yes`, `--json`, `--no-open` or without a terminal. CI proves the page and the engine only; **VERIFY** the browser opening on the owner's machine, a peer, and a corporate Windows PC behind a proxy.
 
@@ -823,7 +817,7 @@ Read-only status by exit code only (the output can hold an account name, so it i
 | --- | --- | --- | --- | --- |
 | GitHub CLI | `gh auth login` | `gh auth status` (exit 1 when an account has auth problems; may refresh a token) | [manual](https://cli.github.com/manual/gh_auth_status) | 2026-11-18 |
 | Claude Code | `claude auth login` | `claude auth status` (JSON; exit 0 logged in, 1 not) | [CLI reference](https://code.claude.com/docs/en/cli-reference) | 2026-11-18 |
-| OpenCode 1.x / 2.x | `opencode`, then `/connect` | none used: **VERIFY** a read-only status command (`opencode auth list` reads the stored credential file, so it is not used) | | |
+| OpenCode 2.x | `opencode`, then `/connect` | none used: **VERIFY** a read-only status command (`opencode auth list` reads the stored credential file, so it is not used) | | |
 | Copilot CLI | `copilot`, then `/login` | none documented: **VERIFY** | [docs](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started) | 2026-11-18 |
 | Antigravity (`agy`) | `agy` | none: **VERIFY** | | |
 | VS Code Copilot | sign in from the Accounts menu | no CLI: text only | | |
@@ -861,7 +855,7 @@ The model writes one script that runs several tool calls and returns a summary. 
 
 Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit sets `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` to `1` in the user `~/.claude/settings.json` only when absent, never a managed-settings value; the plan and the summary print the resume, terminal and login limits; `--uninstall` removes only the value lean-agents wrote. Verified 2026-11-23 on Claude Code 2.1.331: RTK rewrites and context-mode MCP calls work inside a Code Mode script (#304).
 
-## Release gate checkout check (#587, 2026-11-27)
+## Release gate checkout check (historical — `scripts/release-gate.sh` removed in 2.0.0, #587, 2026-11-27)
 
 - `scripts/release-gate.sh` runs from its own checkout (`cd` to the script's root) and uses these git features. Minimum versions, checked 2026-11-28 in the tagged git man pages (coordinator-verified):
   - `git rev-parse --show-toplevel` (git 1.7.0; #542): <https://github.com/git/git/blob/v1.7.0/Documentation/git-rev-parse.txt> lists `--show-toplevel`; the v1.6.6 page does not (both fetched 2026-11-28)
