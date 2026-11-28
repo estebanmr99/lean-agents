@@ -32,14 +32,15 @@ function buildEnv(entryEnv) {
 }
 
 // Windows taskkill by absolute path: libuv searches the child's cwd before PATH for a bare name (#640).
-const TASKKILL = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-export const taskkillPath = () => TASKKILL;
+// A relative or empty SystemRoot is not trusted; fall back to the standard install folder (#640).
+const systemRoot = () => (typeof process.env.SystemRoot === 'string' && path.win32.isAbsolute(process.env.SystemRoot) ? process.env.SystemRoot : 'C:\\Windows');
+export const taskkillPath = () => path.win32.join(systemRoot(), 'System32', 'taskkill.exe');
 
 function killTree(cp, force = false) {
   let exited = false;
   cp.on('exit', () => { exited = true; });
   if (process.platform === 'win32') {
-    const killer = spawn(TASKKILL, ['/pid', String(cp.pid), '/f', '/t'], { stdio: 'ignore' });
+    const killer = spawn(taskkillPath(), ['/pid', String(cp.pid), '/f', '/t'], { stdio: 'ignore' });
     killer.on('error', () => {});
   } else {
     cp.kill(force ? 'SIGKILL' : 'SIGTERM');

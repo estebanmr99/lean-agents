@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { loadProfile, modelFor } from './render.mjs';
 import { which, spawnArgs, spawnFor, whereAll } from './system.mjs';
 
@@ -20,8 +20,10 @@ const DEFAULT_PROFILE = { claude: 'claude-subscription', orca: 'claude-subscript
 export const gitArgv = (args, platform = process.platform, resolve = (b) => whereAll(b)) => spawnArgs('git', args, platform, resolve);
 export const orcaArgv = (args, platform = process.platform, resolve = (b) => whereAll(b)) => spawnArgs('orca', args, platform, resolve);
 
-export function git(cwd, args) {
-  const r = spawnFor(['git', ...args], { cwd, encoding: 'utf8' });
+export function git(cwd, args, { platform = process.platform, resolve = (b) => whereAll(b), spawnFn = spawnSync } = {}) {
+  const s = gitArgv(args, platform, resolve);
+  if (s.missing) return { ok: false, out: '', err: `spawn git ENOENT` };
+  const r = spawnFn(s.file, s.args, { cwd, encoding: 'utf8', ...s.opts });
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
 }
 
@@ -80,7 +82,11 @@ export function buildWorkerCommand({ agent, name, model, promptFile, dir, base }
   throw new Error(`no command for agent "${agent}"`);
 }
 
-export const orcaAvailable = () => Boolean(which('orca')) && spawnFor(['orca', 'agent-context', '--json'], { stdio: 'ignore' }).status === 0;
+export const orcaAvailable = ({ platform = process.platform, resolve = (b) => whereAll(b), spawnFn = spawnSync } = {}) => {
+  const s = orcaArgv(['agent-context', '--json'], platform, resolve);
+  if (s.missing) return false;
+  return spawnFn(s.file, s.args, { stdio: 'ignore', ...s.opts }).status === 0;
+};
 
 export function pickAgent(requested) {
   if (requested && requested !== 'auto') return requested;

@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { probeSpawn } from '../scripts/lib/inventory.mjs';
-import { git, gitArgv, orcaArgv } from '../scripts/lib/parallel.mjs';
+import { probeSpawn, probeToolCall } from '../scripts/lib/inventory.mjs';
+import { git, gitArgv, orcaArgv, orcaAvailable } from '../scripts/lib/parallel.mjs';
+import { sys32 } from '../scripts/lib/system.mjs';
 import { taskkillPath as pluginTaskkill } from '../scripts/lib/plugin-health.mjs';
 import { taskkillPath as proxyTaskkill } from '../tools/code-mode-proxy/upstream.mjs';
 
@@ -44,6 +45,58 @@ test('#640: the plugin-health stop command is absolute System32 taskkill', () =>
 test('#640: the proxy killTree command is absolute System32 taskkill', () => {
   assert.equal(proxyTaskkill().endsWith('System32\\taskkill.exe'), true);
   assert.equal(path.win32.isAbsolute(proxyTaskkill()), true);
+});
+
+test('#640: probeToolCall does not spawn a missing win32 command', async () => {
+  let spawned = 0;
+  const r = await probeToolCall(['node', '-e', 'process.exit(1)'], {
+    platform: 'win32',
+    resolve: () => [],
+    spawnFn: () => { spawned += 1; },
+    timeoutMs: 1000,
+  });
+  assert.equal(spawned, 0);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /ENOENT/);
+});
+
+test('#640: production git() spawns the absolute .exe resolved on win32', () => {
+  const calls = [];
+  const r = git(process.cwd(), ['--version'], {
+    platform: 'win32',
+    resolve: () => ['D:\\tools\\git.exe'],
+    spawnFn: (file, args, opts) => { calls.push({ file, args, opts }); return { status: 0, stdout: 'ok', stderr: '' }; },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, 'D:\\tools\\git.exe');
+  assert.equal(path.win32.isAbsolute(calls[0].file), true);
+  assert.equal(r.ok, true);
+});
+
+test('#640: production orcaAvailable() spawns the absolute .exe resolved on win32', () => {
+  const calls = [];
+  const r = orcaAvailable({
+    platform: 'win32',
+    resolve: () => ['D:\\tools\\orca.exe'],
+    spawnFn: (file) => { calls.push(file); return { status: 0 }; },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], 'D:\\tools\\orca.exe');
+  assert.equal(path.win32.isAbsolute(calls[0]), true);
+  assert.equal(r, true);
+});
+
+test('#640: a relative SystemRoot falls back to C:\\Windows for sys32 and both taskkill paths', async () => {
+  const old = process.env.SystemRoot;
+  process.env.SystemRoot = 'evil';
+  try {
+    assert.equal(sys32('taskkill.exe').startsWith('C:\\Windows'), true);
+    assert.equal(pluginTaskkill().startsWith('C:\\Windows'), true);
+    const proxy = await import('../tools/code-mode-proxy/upstream.mjs?systemroot=evil-640');
+    assert.equal(proxy.taskkillPath().startsWith('C:\\Windows'), true);
+  } finally {
+    if (old === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = old;
+  }
 });
 
 const winOnly = { skip: process.platform !== 'win32' && 'Windows-only' };

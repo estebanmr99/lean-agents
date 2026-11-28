@@ -11,7 +11,8 @@ import { CURL_RETRY } from './retry.mjs';
 const isWin = process.platform === 'win32';
 
 // Windows OS tools live outside PATH (#636): a bare name would be searched in the current folder first.
-export const sys32 = (...parts) => path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', ...parts);
+// A relative or empty SystemRoot is not trusted; fall back to the standard install folder (#640).
+export const sys32 = (...parts) => path.win32.join(typeof process.env.SystemRoot === 'string' && path.win32.isAbsolute(process.env.SystemRoot) ? process.env.SystemRoot : 'C:\\Windows', 'System32', ...parts);
 
 // `where` searches the current folder before PATH (#630); on Windows, drop a cwd match unless the cwd is on PATH.
 export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = fs.realpathSync.native) {

@@ -248,17 +248,17 @@ export function duplicateSkills(dirs, fsx = fs, { links = false } = {}) {
 // The spawnArgs result for an MCP command, with the lookup seam exposed for tests (#640).
 export const probeSpawn = (cmd, args, env, platform = process.platform, resolve = (b) => whereAll(b, env)) => spawnArgs(cmd, args, platform, resolve);
 
-export function probeInitialize(argv, { env = process.env, expect, timeoutMs = 120000, stderr = 'inherit' } = {}) {
-  return new Promise((resolve) => {
+export function probeInitialize(argv, { env = process.env, expect, timeoutMs = 120000, stderr = 'inherit', platform = process.platform, resolve = (b) => whereAll(b, env) } = {}) {
+  return new Promise((resolvePromise) => {
     const [cmd, ...args] = argv;
     let done = false;
     let buf = '';
     const opts = { stdio: ['pipe', 'pipe', stderr], env, windowsHide: true };
-    const s = process.platform === 'win32' ? probeSpawn(cmd, args, env) : null;
+    const s = platform === 'win32' ? probeSpawn(cmd, args, env, platform, resolve) : null;
     // A bare name with no PATH match would run a same-named file in the child's cwd on Windows (#640): report ENOENT like the error event.
-    if (s?.missing) { resolve({ ok: false, name: null, error: `spawn ${cmd} ENOENT` }); return; }
+    if (s?.missing) { resolvePromise({ ok: false, name: null, error: `spawn ${cmd} ENOENT` }); return; }
     const child = s ? spawn(s.file, s.args, { ...opts, ...s.opts }) : spawn(cmd, args, opts);
-    const end = (r) => { if (done) return; done = true; clearTimeout(timer); child.removeAllListeners('exit'); child.kill(); resolve(r); };
+    const end = (r) => { if (done) return; done = true; clearTimeout(timer); child.removeAllListeners('exit'); child.kill(); resolvePromise(r); };
     const timer = setTimeout(() => end({ ok: false, name: null, error: `no initialize reply in ${timeoutMs / 1000}s` }), timeoutMs);
     child.on('error', (e) => end({ ok: false, name: null, error: e.message }));
     child.on('exit', (code) => end({ ok: false, name: null, error: `exited (${code}) before replying to initialize` }));
@@ -278,15 +278,19 @@ export function probeInitialize(argv, { env = process.env, expect, timeoutMs = 1
 
 // Runs one real Context Mode tool call over stdio, not just `initialize` (#562). The VS Code server asks for a
 // workspace through roots/list, so this answers it with `cwd`; `expect` must appear in the tool's text output.
-export function probeToolCall(argv, { env = process.env, cwd = process.cwd(), expect = 'ctx-ok', timeoutMs = 120000, stderr = 'inherit' } = {}) {
-  return new Promise((resolve) => {
+export function probeToolCall(argv, { env = process.env, cwd = process.cwd(), expect = 'ctx-ok', timeoutMs = 120000, stderr = 'inherit', platform = process.platform, resolve = (b) => whereAll(b, env), spawnFn = spawn } = {}) {
+  return new Promise((resolvePromise) => {
     const [cmd, ...args] = argv;
     let done = false;
     let buf = '';
     let called = false;
-    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', stderr], env, cwd, windowsHide: true });
+    const opts = { stdio: ['pipe', 'pipe', stderr], env, cwd, windowsHide: true };
+    const s = platform === 'win32' ? probeSpawn(cmd, args, env, platform, resolve) : null;
+    // Same PATH-only rule as probeInitialize (#640): never let libuv search the child's cwd.
+    if (s?.missing) { resolvePromise({ ok: false, error: `spawn ${cmd} ENOENT` }); return; }
+    const child = s ? spawnFn(s.file, s.args, { ...opts, ...s.opts }) : spawnFn(cmd, args, opts);
     const send = (msg) => { try { child.stdin.write(`${JSON.stringify(msg)}\n`); } catch { /* the exit handler reports it */ } };
-    const end = (r) => { if (done) return; done = true; clearTimeout(timer); child.removeAllListeners('exit'); child.kill(); resolve(r); };
+    const end = (r) => { if (done) return; done = true; clearTimeout(timer); child.removeAllListeners('exit'); child.kill(); resolvePromise(r); };
     const timer = setTimeout(() => end({ ok: false, error: `no tool reply in ${timeoutMs / 1000}s` }), timeoutMs);
     child.on('error', (e) => end({ ok: false, error: e.message }));
     child.on('exit', (code) => end({ ok: false, error: `exited (${code}) before replying to the tool call` }));
