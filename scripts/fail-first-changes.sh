@@ -17,13 +17,22 @@ ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 base=$1
 head=$2
 
-git -C "$ROOT" diff --name-only --no-renames --diff-filter=AM "$base...$head" -- 'tests/*.test.mjs' |
+if ! git -C "$ROOT" rev-parse --verify -q "$base^{commit}" >/dev/null || ! git -C "$ROOT" rev-parse --verify -q "$head^{commit}" >/dev/null; then
+  echo "fail-first-changes: bad base or head" >&2
+  exit 2
+fi
+
+tests_raw=$(git -C "$ROOT" diff --name-only --no-renames --diff-filter=AM "$base...$head" -- 'tests/*.test.mjs')
+code_raw=$(git -C "$ROOT" diff --name-only --no-renames --diff-filter=ACMRD "$base...$head" -- scripts/ tools/ bin/ install.sh install.ps1)
+
+printf '%s\n' "$tests_raw" |
   while IFS= read -r file; do
-    printf 'tests: %s\n' "$file"
+    if [ -n "$file" ]; then printf 'tests: %s\n' "$file"; fi
   done
 
-if git -C "$ROOT" diff --name-only --no-renames --diff-filter=ACMRD "$base...$head" -- scripts/ tools/ bin/ install.sh install.ps1 | grep -q .; then
+if [ -n "$code_raw" ]; then
   echo "code: yes"
 else
   echo "code: no"
 fi
+

@@ -134,6 +134,14 @@ test('fail-first-changes: renames, install scripts and docs-only diffs', skips, 
   assert.match(r.stdout, /^code: no$/m);
 });
 
+test('fail-first-changes fails closed when the base commit is missing', skips, () => {
+  const { dir } = makeRepo();
+  const r = changes(dir, 'deadbeef', 'HEAD');
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(r.stdout, /^code:/m);
+  assert.match(r.stderr, /bad base or head/);
+});
+
 test('fail-first: the CI job runs only on pull requests with no expressions in run blocks', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const lines = ci.split('\n');

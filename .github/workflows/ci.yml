@@ -83,6 +83,7 @@ jobs:
           node-version: 22
       - name: Changed tests fail on the base commit
         run: |
+          [ -n "$BASE_SHA" ] || { echo "no base sha"; exit 1; }
           changes="$(bash scripts/fail-first-changes.sh "$BASE_SHA" HEAD)"
           tests="$(printf '%s\n' "$changes" | sed -n 's/^tests: //p')"
           code="$(printf '%s\n' "$changes" | sed -n 's/^code: //p')"
