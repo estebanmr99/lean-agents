@@ -873,3 +873,7 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
   - `git tag --list --sort=-v:refname` (pre-existing, #590; git 2.0.0, absent in 1.9.5): <https://github.com/git/git/blob/v2.0.0/Documentation/git-tag.txt>
   - So the gate needs git 2.0.0 or later. `git -C <path>` (git 1.8.5) is not used: the gate changes directory instead.
   - Ran on the local git shown by `git --version` on macOS (arm64). Not run on the `ubuntu-latest` runner yet.
+
+## Fail-first check (#644, 2026-11-28)
+
+- `scripts/fail-first.sh` uses `git worktree add --detach` and `git worktree remove --force` (git 2.17.0; `worktree remove` is the new command in that release): <https://git-scm.com/docs/git-worktree>, checked 2026-11-28. So the script needs git 2.17 or later; `ubuntu-latest` ships a newer git.

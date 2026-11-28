@@ -15,7 +15,7 @@ paths) from the agent's memory at run time; this skill holds only the generic st
 5. Watch: one batch monitor (PR opened, worker exit/error prefix, CI done). Check: no stray watchers; a dead worker is cleaned up within 1 h.
 6. Verify PR: HEAD equals PR head, read the diff, `npm ci && npm test` on default Node and Node 22, `check-private.sh`. Check: counts posted in a PR comment; never paste private memory details (models, budgets, paths) into PR comments or issues.
 7. Review: code, security (cwd/PATH), PO vs "Done when"; the header carries `date -u` + SHA; a different model for data-sensitive PRs. Check: 3 verdicts recorded; the security reviewer rejects a PR that adds an external CLI flag without its minimum-version line.
-8. Fix round: all findings in one worker message; each MEDIUM+ finding gets a test that fails on the pre-fix SHA; same-agent re-review. Check: re-review approves and names the tests; before writing a fix spec for a CI-only failure the coordinator reproduces it on `origin/main` in a clean temp HOME on Node 22 and quotes the failing line.
+8. Fix round: all findings in one worker message; each MEDIUM+ finding gets a test that fails on the pre-fix SHA; same-agent re-review. Check: `bash scripts/fail-first.sh <pre-fix sha> <test files>` prints `FAILS-ON-BASE` for that test, the CI `fail-first` job is green, and the re-review approves and names the tests; before writing a fix spec for a CI-only failure the coordinator reproduces it on `origin/main` in a clean temp HOME on Node 22 and quotes the failing line.
 9. Coordinator edits only conflicts, release/docs and assertion-keeping harness fixes; each one is re-reviewed; no spec branches on the Node version and "never narrow an assertion" also covers the specs the coordinator writes. Check: a PR comment lists the coordinator commits + the reviewer's OK.
 10. Merge gate: required checks green on the head SHA (a known flake is rerun once, with an issue filed), findings ledger complete, REST squash merge. Check: merge API message + ledger comment.
 11. Cleanup + carry-over: close the terminal, remove the worktree, move leftovers with a comment, update pending-status. Check: `git worktree list` is clean and milestones are ≤5.
@@ -29,7 +29,7 @@ paths) from the agent's memory at run time; this skill holds only the generic st
 ## Scripts
 
 - `scripts/release-gate.sh` before tagging; `scripts/changelog.mjs <version>` folds `changes/<issue>.md` fragments.
-- `scripts/prove-on-main.sh` (after #517) for reproducing a CI-only failure on `origin/main`.
+- `scripts/fail-first.sh <base-sha> <test-file>...` proves a test fails on the base commit (the CI `fail-first` job runs it on every PR).
 
 ## Shell traps
 

@@ -54,4 +54,5 @@ area: adapters|5319e7|scripts/lib/adapters and per-agent output
 version-watch|ededed|Opened by the daily version watch
 audit|c5def5|Medium+ audit finding; an open one blocks the release workflow
 release-proof|bfdadc|Audit issue closed by the release run itself; does not block the release audit gate
+no-fail-first|ededed|Code-only PR with no test that can fail on base (refactor only)
 EOF
