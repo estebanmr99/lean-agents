@@ -18,6 +18,8 @@ ISSUE=$1; SUFFIX=$2; ENGINE=$3; SPEC=$4
 case $ISSUE in ''|*[!0-9]*) echo "issue must be a number" >&2; exit 2 ;; esac
 [ -n "$SUFFIX" ] || { echo "branch suffix is empty" >&2; exit 2; }
 [ -f "$SPEC" ] || { echo "no spec $SPEC" >&2; exit 2; }
+SPEC_BASE=$(basename "$SPEC")
+case $SPEC_BASE in *[!A-Za-z0-9._-]*) echo "spec basename '$SPEC_BASE' has unsafe characters" >&2; exit 2 ;; esac
 grep -q 'LOCAL GATE before every push' "$SPEC" \
   || { echo "REFUSE: spec lacks the rules header (LOCAL GATE line)" >&2; exit 6; }
 
@@ -36,32 +38,35 @@ case $MS in
   v[0-9]*) ;;
   *) echo "REFUSE: #$ISSUE is in '${MS:-no milestone}', not a release milestone" >&2; exit 7 ;;
 esac
-COUNT=$(gh issue list --repo "$REPO" --milestone "$MS" --state all --json number -q 'length')
-[ "${COUNT:-0}" -le 5 ] || { echo "REFUSE: milestone $MS holds $COUNT issues (max 5)" >&2; exit 7; }
+COUNT=$(gh issue list --repo "$REPO" --milestone "$MS" --state all --json number -q 'length') \
+  || { echo "REFUSE: cannot count issues in milestone $MS" >&2; exit 7; }
+case $COUNT in ''|*[!0-9]*) echo "REFUSE: bad issue count '$COUNT' for milestone $MS" >&2; exit 7 ;; esac
+[ "$COUNT" -le 5 ] || { echo "REFUSE: milestone $MS holds $COUNT issues (max 5)" >&2; exit 7; }
 
 # Token: only this repo's contents/pull requests. Never print it or put it on a command line.
+# Every failure below refuses (exit 9); the check never falls through.
 TOKFILE=${LEAN_WORKER_TOKEN_FILE:-}
 [ -n "$TOKFILE" ] && [ -r "$TOKFILE" ] || { echo "REFUSE: LEAN_WORKER_TOKEN_FILE is missing or unreadable" >&2; exit 9; }
 TOKEN=$(cat "$TOKFILE")
 [ -n "$TOKEN" ] || { echo "REFUSE: worker token file is empty" >&2; exit 9; }
-SCOPES=$(GH_TOKEN="$TOKEN" gh api -i user 2>/dev/null | tr -d '\r' | sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes: *//p')
-if [ -n "$SCOPES" ]; then
-  # Classic token: refuse workflow, any admin:*, delete_repo and write:packages.
-  for scope in $(printf '%s' "$SCOPES" | tr ',' ' '); do
-    case $scope in
-      workflow|delete_repo|write:packages|admin:*)
-        echo "REFUSE: token scope '$scope' is too broad (need contents and pull requests only)" >&2
-        exit 9 ;;
-    esac
-  done
-else
-  # Fine-grained tokens send no X-OAuth-Scopes. Probe an administration endpoint:
-  # if it succeeds the token has admin access and must be refused. VERIFY upstream.
-  if GH_TOKEN="$TOKEN" gh api "repos/$REPO/actions/permissions" >/dev/null 2>&1; then
-    echo "REFUSE: token can read repository administration settings" >&2
-    exit 9
-  fi
+
+# gh api -i user must succeed and answer 200, else the token was never checked.
+USER_OUT=$(GH_TOKEN="$TOKEN" gh api -i user 2>/dev/null) || { echo "REFUSE: token check 'gh api -i user' failed" >&2; exit 9; }
+printf '%s\n' "$USER_OUT" | grep -qE '^HTTP/[0-9.]+ 200' \
+  || { echo "REFUSE: token check did not return HTTP 200" >&2; exit 9; }
+# Any X-OAuth-Scopes header (case-insensitive) means a classic token, which spans every repo.
+if printf '%s\n' "$USER_OUT" | grep -qiE '^X-OAuth-Scopes:'; then
+  echo "REFUSE: classic tokens span every repo; use a fine-grained token for this repo" >&2
+  exit 9
 fi
+# Fine-grained: probe an administration endpoint. 403/404 means no admin access; 200 means admin.
+PROBE=$(GH_TOKEN="$TOKEN" gh api -i "repos/$REPO/actions/permissions" 2>/dev/null)
+STATUS=$(printf '%s\n' "$PROBE" | sed -n 's/^HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -1)
+case $STATUS in
+  403|404) ;;
+  200) echo "REFUSE: token can read repository administration settings" >&2; exit 9 ;;
+  *) echo "REFUSE: token admin probe returned '${STATUS:-no status}', expected 403 or 404" >&2; exit 9 ;;
+esac
 
 # Engine mapping lives in the coordination folder, never in the repo.
 AGENT=; MODEL=
@@ -72,13 +77,18 @@ if [ -f "$COORD/engines.conf" ]; then
   done < "$COORD/engines.conf"
 fi
 [ -n "$AGENT" ] || { echo "unknown engine '$ENGINE' (add it to $COORD/engines.conf)" >&2; exit 2; }
+if [ "$AGENT" != opencode2 ]; then
+  echo "REFUSE: only OpenCode workers are supported; claude has no deny rules" >&2
+  exit 2
+fi
 
 mkdir -p "$LOGS"
 mkdir -p "$COMMON/info"
 NAME=s$ISSUE
 BRANCH=session-$ISSUE-$SUFFIX
 
-git -C "$ROOT" fetch -q origin
+git -C "$ROOT" fetch -q origin \
+  || { echo "REFUSE: git fetch origin failed in $ROOT" >&2; exit 3; }
 MAIN=$(git -C "$ROOT" rev-parse origin/main)
 orca worktree create --name "$NAME" --repo "path:$ROOT" --base-branch origin/main \
   --branch "$BRANCH" --issue "$ISSUE" --setup skip --no-parent --json > "$LOGS/$NAME.wt.json"
@@ -92,7 +102,8 @@ LOG=$LOGS/$(basename "$SPEC" .md).log
 
 # Issue text is data: fence it, and drop any line that could fake a marker.
 DATA=$(gh issue view "$ISSUE" --repo "$REPO" --json title,body \
-  -q '"Title: \(.title)\n\n\(.body)"' 2>/dev/null || true)
+  -q '"Title: \(.title)\n\n\(.body)"' 2>/dev/null) \
+  || { echo "REFUSE: cannot read issue #$ISSUE for the data fence" >&2; exit 2; }
 RAW=$(mktemp "${TMPDIR:-/tmp}/lean-coord-data.XXXXXX")
 printf '%s\n' "$DATA" > "$RAW"
 CLEAN=
@@ -123,7 +134,7 @@ Then stop and wait; do not close this session."
 case $AGENT in
   opencode*)
     printf '{\n  "model": "%s",\n  "small_model": "%s",\n  "default_agent": "build",\n  "agents": {\n' "$MODEL" "$MODEL" > "$WT/opencode.json"
-    P=', "permissions": [ {"action":"shell","resource":"*","effect":"allow"}, {"action":"shell","resource":"git push --force*","effect":"deny"}, {"action":"shell","resource":"git push -f*","effect":"deny"}, {"action":"shell","resource":"git push origin main*","effect":"deny"}, {"action":"shell","resource":"gh pr merge*","effect":"deny"}, {"action":"shell","resource":"gh workflow run*","effect":"deny"}, {"action":"shell","resource":"gh release*","effect":"deny"}, {"action":"shell","resource":"gh secret*","effect":"deny"}, {"action":"shell","resource":"gh api -X*","effect":"deny"}, {"action":"shell","resource":"gh api --method*","effect":"deny"} ]'
+    P=', "permissions": [ {"action":"shell","resource":"*","effect":"allow"}, {"action":"shell","resource":"git push --force*","effect":"deny"}, {"action":"shell","resource":"git push --force-with-lease*","effect":"deny"}, {"action":"shell","resource":"git push -f*","effect":"deny"}, {"action":"shell","resource":"git push origin main*","effect":"deny"}, {"action":"shell","resource":"git push origin HEAD:main*","effect":"deny"}, {"action":"shell","resource":"gh pr merge*","effect":"deny"}, {"action":"shell","resource":"gh workflow run*","effect":"deny"}, {"action":"shell","resource":"gh workflow enable*","effect":"deny"}, {"action":"shell","resource":"gh workflow disable*","effect":"deny"}, {"action":"shell","resource":"gh release*","effect":"deny"}, {"action":"shell","resource":"gh secret*","effect":"deny"}, {"action":"shell","resource":"gh api -X*","effect":"deny"}, {"action":"shell","resource":"gh api --method*","effect":"deny"}, {"action":"shell","resource":"gh api -f*","effect":"deny"}, {"action":"shell","resource":"gh api -F*","effect":"deny"}, {"action":"shell","resource":"gh api --field*","effect":"deny"}, {"action":"shell","resource":"gh api --raw-field*","effect":"deny"} ]'
     for a in plan build explore research review debug title; do
       printf '    "%s": { "model": "%s"%s },\n' "$a" "$MODEL" "$P"
     done | sed '$ s/,$//' >> "$WT/opencode.json"

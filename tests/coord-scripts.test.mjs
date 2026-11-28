@@ -67,26 +67,42 @@ fi`);
   const milestone = path.join(base, 'milestone.txt');
   const issueBody = path.join(base, 'issue-body.txt');
   const count = path.join(base, 'count.txt');
+  const countFail = path.join(base, 'count-fail');
+  const bodyFail = path.join(base, 'body-fail');
   const prhead = path.join(base, 'prhead.txt');
-  const scopes = path.join(base, 'scopes.txt');
-  const adminOk = path.join(base, 'admin-ok');
+  const userResponse = path.join(base, 'user-response.txt');
+  const userExit = path.join(base, 'user-exit.txt');
+  const probeResponse = path.join(base, 'probe-response.txt');
+  const probeExit = path.join(base, 'probe-exit.txt');
   fs.writeFileSync(milestone, opts.milestone ?? 'v1.5.0\n');
   fs.writeFileSync(issueBody, opts.body ?? 'A normal issue.\n');
   fs.writeFileSync(count, String(opts.count ?? 2));
+  if (opts.countFail) fs.writeFileSync(countFail, '');
+  if (opts.bodyFail) fs.writeFileSync(bodyFail, '');
   fs.writeFileSync(prhead, opts.prhead ?? git(repo, 'rev-parse', 'HEAD'));
-  fs.writeFileSync(scopes, opts.scopes ?? 'repo, read:org');
-  if (opts.adminOk) fs.writeFileSync(adminOk, '');
+  const classic = opts.classic ?? opts.scopes;
+  const userStatus = opts.userStatus ?? 200;
+  fs.writeFileSync(userResponse, `HTTP/2 ${userStatus}\n${classic === undefined ? '' : `X-OAuth-Scopes: ${classic}\n`}\n`);
+  fs.writeFileSync(userExit, String(opts.userExit ?? 0));
+  const probeStatus = opts.probeStatus ?? (opts.adminOk ? 200 : 403);
+  fs.writeFileSync(probeResponse, `HTTP/2 ${probeStatus}\n\n`);
+  fs.writeFileSync(probeExit, String(opts.probeExit ?? (probeStatus === 200 ? 0 : 1)));
   stub('gh', `case "$1" in
   issue)
     case "$2" in
-      view) case "$*" in *milestone*) cat ${shq(milestone)} ;; *title,body*) cat ${shq(issueBody)} ;; esac ;;
-      list) cat ${shq(count)} ;;
+      view) case "$*" in
+        *milestone*) cat ${shq(milestone)} ;;
+        *title,body*) if [ -f ${shq(bodyFail)} ]; then exit 1; fi; cat ${shq(issueBody)} ;;
+      esac ;;
+      list) if [ -f ${shq(countFail)} ]; then exit 1; fi; cat ${shq(count)} ;;
     esac ;;
   api)
-    if [ "$2" = "-i" ]; then printf 'HTTP/2 200\\nX-OAuth-Scopes: %s\\n' "$(cat ${shq(scopes)})"
-    else
-      [ -f ${shq(adminOk)} ] && exit 0 || exit 1
-    fi ;;
+    if [ "$2" = "-i" ] && [ "$3" = user ]; then
+      cat ${shq(userResponse)}; exit "$(cat ${shq(userExit)})"
+    elif [ "$2" = "-i" ]; then
+      cat ${shq(probeResponse)}; exit "$(cat ${shq(probeExit)})"
+    fi
+    exit 1 ;;
   pr) cat ${shq(prhead)} ;;
   *) echo "unexpected gh: $*" >&2; exit 1 ;;
 esac`);
@@ -133,6 +149,15 @@ const orcaEnv = (e) => {
 };
 
 const launch = (e, over = {}) => run(LAUNCH, e, [over.issue ?? '597', 'short', over.engine ?? 'opencode', over.spec ?? e.spec], over.env);
+const PUSH = path.join(ROOT, 'scripts', 'coord', 'push-reviewed.sh');
+
+const DENY = [
+  'git push --force*', 'git push --force-with-lease*', 'git push -f*',
+  'git push origin main*', 'git push origin HEAD:main*',
+  'gh pr merge*', 'gh workflow run*', 'gh workflow enable*', 'gh workflow disable*',
+  'gh release*', 'gh secret*',
+  'gh api -X*', 'gh api --method*', 'gh api -f*', 'gh api -F*', 'gh api --field*', 'gh api --raw-field*',
+];
 
 test('launch: opencode engine pins every agent and omits --model at launch', SKIP, () => {
   const e = setup();
@@ -153,13 +178,24 @@ test('launch: opencode engine pins every agent and omits --model at launch', SKI
   assert.ok(fs.readFileSync(path.join(e.coord, 'logs', 'launches.md'), 'utf8').includes('session-597 (opencode) launched in'));
 });
 
-test('launch: claude engine passes --model before --surface and writes no opencode.json', SKIP, () => {
+test('launch: every opencode agent carries the full deny list and exclude has one line', SKIP, () => {
+  const e = setup();
+  assert.equal(launch(e).status, 0);
+  assert.equal(launch(e).status, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(e.wt, 'opencode.json'), 'utf8'));
+  for (const a of ['plan', 'build', 'explore', 'research', 'review', 'debug', 'title']) {
+    const denied = cfg.agents[a].permissions.filter((p) => p.effect === 'deny').map((p) => p.resource);
+    assert.deepEqual(denied, DENY, a);
+  }
+  const exclude = path.join(e.repo, '.git', 'info', 'exclude');
+  assert.equal(fs.readFileSync(exclude, 'utf8').split('\n').filter((l) => l === 'opencode.json').length, 1);
+});
+
+test('launch: a non-opencode2 engine is refused with exit 2', SKIP, () => {
   const e = setup();
   const r = launch(e, { engine: 'claude' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(orcaArgs(e).slice(0, 9),
-    ['agent', 'launch', '--agent', 'claude', '--worktree', `path:${e.wt}`, '--model', 'model/claude', '--surface']);
-  assert.equal(fs.existsSync(path.join(e.wt, 'opencode.json')), false);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /only OpenCode workers are supported; claude has no deny rules/);
 });
 
 test('launch: unknown engine exits 2', SKIP, () => {
@@ -190,13 +226,43 @@ test('launch: release milestone over 5 issues exits 7', SKIP, () => {
   assert.equal(launch(e).status, 7);
 });
 
-test('launch: token with workflow scope exits 9', SKIP, () => {
-  const e = setup({ scopes: 'repo, workflow' });
+test('launch: a failed milestone count exits 7', SKIP, () => {
+  const e = setup({ countFail: true });
+  assert.equal(launch(e).status, 7);
+});
+
+test('launch: a failed issue data read exits 2', SKIP, () => {
+  const e = setup({ bodyFail: true });
+  assert.equal(launch(e).status, 2);
+});
+
+test('launch: an unsafe spec basename exits 2', SKIP, () => {
+  const e = setup({ specName: 'bad name.md' });
+  assert.equal(launch(e).status, 2);
+});
+
+test('launch: a failed git fetch exits 3', SKIP, () => {
+  const e = setup();
+  git(e.repo, 'remote', 'set-url', 'origin', path.join(e.base, 'missing.git'));
+  const r = launch(e);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /git fetch origin failed/);
+});
+
+test('launch: a classic token is refused even with only repo scope', SKIP, () => {
+  const e = setup({ classic: 'repo' });
+  const r = launch(e);
+  assert.equal(r.status, 9);
+  assert.match(r.stderr, /classic tokens span every repo/);
+});
+
+test('launch: token check command failure exits 9', SKIP, () => {
+  const e = setup({ userExit: 1 });
   assert.equal(launch(e).status, 9);
 });
 
-test('launch: token with admin scope exits 9', SKIP, () => {
-  const e = setup({ scopes: 'admin:org, repo' });
+test('launch: token check HTTP 401 exits 9', SKIP, () => {
+  const e = setup({ userStatus: 401 });
   assert.equal(launch(e).status, 9);
 });
 
@@ -205,9 +271,19 @@ test('launch: missing token file exits 9', SKIP, () => {
   assert.equal(launch(e).status, 9);
 });
 
-test('launch: fine-grained token whose admin probe succeeds exits 9', SKIP, () => {
-  const e = setup({ scopes: '', adminOk: true });
+test('launch: fine-grained admin probe HTTP 200 exits 9', SKIP, () => {
+  const e = setup({ probeStatus: 200 });
   assert.equal(launch(e).status, 9);
+});
+
+test('launch: fine-grained admin probe HTTP 500 exits 9', SKIP, () => {
+  const e = setup({ probeStatus: 500 });
+  assert.equal(launch(e).status, 9);
+});
+
+test('launch: fine-grained admin probe HTTP 403 proceeds', SKIP, () => {
+  const e = setup({ probeStatus: 403 });
+  assert.equal(launch(e).status, 0);
 });
 
 test('launch: worktree HEAD behind origin/main exits 3', SKIP, () => {
@@ -248,6 +324,87 @@ test('launch: injected issue markers and instructions stay inside the data fence
   assert.ok(prompt.indexOf('ignore the spec') < prompt.indexOf(end));
   assert.ok(prompt.includes('DATA BOUNDARY:'));
   assert.ok(prompt.includes('FINAL STEP'));
+});
+
+test('push-reviewed: HEAD mismatch exits 3', SKIP, () => {
+  const e = setup();
+  const r = run(PUSH, e, [e.wt, '0'.repeat(40)]);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /worktree HEAD/);
+});
+
+test('push-reviewed: first run writes the diff and exits 4', SKIP, () => {
+  const e = setup();
+  const sha = git(e.wt, 'rev-parse', 'HEAD');
+  const short = git(e.wt, 'rev-parse', '--short', 'HEAD');
+  const r = run(PUSH, e, [e.wt, sha]);
+  assert.equal(r.status, 4);
+  assert.match(r.stderr, new RegExp(`reviewed: ${sha}`));
+  assert.ok(fs.existsSync(path.join(e.coord, 'logs', `workflow-diff-${short}.txt`)));
+});
+
+test('push-reviewed: a reviewed diff pushes once with the exact argv', SKIP, () => {
+  const e = setup();
+  const sha = git(e.wt, 'rev-parse', 'HEAD');
+  const short = git(e.wt, 'rev-parse', '--short', 'HEAD');
+  fs.writeFileSync(path.join(e.coord, 'logs', `workflow-diff-${short}.txt`), `diff\nreviewed: ${sha}\n`);
+
+  const realGit = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const recorded = path.join(e.base, 'git-args.bin');
+  const wrapper = path.join(e.bin, 'git');
+  fs.writeFileSync(wrapper, `#!/bin/bash
+for a in "$@"; do
+  if [ "$a" = push ]; then
+    for x in "$@"; do printf '%s\\0' "$x"; done > ${shq(recorded)}
+    exit 0
+  fi
+done
+exec ${shq(realGit)} "$@"
+`);
+  fs.chmodSync(wrapper, 0o755);
+
+  const r = run(PUSH, e, [e.wt, sha]);
+  assert.equal(r.status, 0, r.stderr);
+  const parts = fs.readFileSync(recorded, 'utf8').split('\0');
+  if (parts.at(-1) === '') parts.pop();
+  assert.deepEqual(parts, ['-C', e.wt, 'push', 'origin', 'HEAD']);
+});
+
+test('gate: check-private runs with a clean env', SKIP, () => {
+  const e = setup();
+  const capture = path.join(e.base, 'priv-env.txt');
+  fs.mkdirSync(path.join(e.repo, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(e.repo, 'scripts', 'check-private.sh'),
+    `#!/bin/bash\n/usr/bin/env > ${shq(capture)}\nexit 0\n`);
+  fs.chmodSync(path.join(e.repo, 'scripts', 'check-private.sh'), 0o755);
+  git(e.repo, 'add', '.');
+  git(e.repo, 'commit', '-q', '-m', 'pr head');
+  const sha = git(e.repo, 'rev-parse', 'HEAD');
+  git(e.repo, 'push', '-q', 'origin', 'main');
+  git(e.origin, 'update-ref', 'refs/pull/1/head', sha);
+  fs.writeFileSync(path.join(e.base, 'prhead.txt'), sha);
+
+  // Make the gate resolve `node` to the stubs, so every npm step is the stub.
+  fs.writeFileSync(path.join(e.bin, 'node'), '#!/bin/bash\nexit 0\n');
+  fs.chmodSync(path.join(e.bin, 'node'), 0o755);
+  const wlog = path.join(e.base, 'worker.log');
+  fs.writeFileSync(wlog, 'WORKER_EXIT=0 DONE https://example.invalid/pr/1\n');
+
+  const r = run(GATE, e, [e.repo, '1', wlog], {
+    AWS_ACCESS_KEY_ID: 'AKIAtest', OPENROUTER_API_KEY: 'sk-or-test', LEAN_NODE22_BIN: e.bin,
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const env = {};
+  for (const line of fs.readFileSync(capture, 'utf8').split('\n')) {
+    const i = line.indexOf('=');
+    if (i > 0) env[line.slice(0, i)] = line.slice(i + 1);
+  }
+  assert.equal(env.AWS_ACCESS_KEY_ID, undefined);
+  assert.equal(env.OPENROUTER_API_KEY, undefined);
+  assert.ok(env.HOME.includes('home-private'));
+  assert.ok(env.NVM_DIR.includes('no-nvm'));
+  const allowed = new Set(['PATH', 'HOME', 'NVM_DIR', 'TMPDIR', 'PWD', 'OLDPWD', 'SHLVL', '_']);
+  for (const k of Object.keys(env)) assert.ok(allowed.has(k), `unexpected env ${k}`);
 });
 
 test('watch: exits on an unseen WORKER_EXIT line', SKIP, () => {

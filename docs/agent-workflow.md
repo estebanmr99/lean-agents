@@ -34,7 +34,8 @@ Pick the tier by the work, not by the session's size. Tiers, not model IDs: map 
   ```bash
   scripts/coord/launch.sh <issue> <branch-suffix> <engine> <spec-file>
   ```
-  It creates the worktree, checks that its HEAD equals `origin/main`, fences the issue text as data, strips cloud and SSH variables from the launch environment, and refuses a token with `workflow` or admin scopes. Watch with `scripts/coord/watch.sh`; gate a finished PR with `scripts/coord/gate.sh <worktree> <pr> <worker-log>`.
+  It creates the worktree, checks that its HEAD equals `origin/main`, fences the issue text as data, strips cloud and SSH variables from the launch environment, and refuses a token with `workflow` or admin scopes. `HOME` stays on the allowlist, so the worker can still read files under its home; the token is visible in `env`'s argv for an instant (accepted, noted). Watch with `scripts/coord/watch.sh`; gate a finished PR with `scripts/coord/gate.sh <worktree> <pr> <worker-log>`.
+- Workflow changes: a worker whose change touches `.github/workflows/` commits locally and ends with `WORKER_EXIT=0 DONE local-commit <branch>` (the worker token has no Workflows permission). The coordinator runs `scripts/coord/push-reviewed.sh <worktree> <sha>`, reads `logs/workflow-diff-<short>.txt`, appends `reviewed: <sha>` and reruns it to push.
 - Fallback: a plain worktree plus a terminal:
   ```bash
   git worktree add ../myrepo-s12 -b session-12-short main
