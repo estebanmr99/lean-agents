@@ -30,12 +30,18 @@ Pick the tier by the work, not by the session's size. Tiers, not model IDs: map 
 ## Running workers
 
 - At most **two** workers at a time. Never two that edit the same files: compare their plans, and run those one after the other.
-- One worktree per worker (plain git):
+- Default: Orca agents launched by [`scripts/coord/launch.sh`](../scripts/coord/launch.sh):
+  ```bash
+  scripts/coord/launch.sh <issue> <branch-suffix> <engine> <spec-file>
+  ```
+  It creates the worktree, checks that its HEAD equals `origin/main`, fences the issue text as data, strips cloud and SSH variables from the launch environment, and refuses a token with `workflow` or admin scopes. Watch with `scripts/coord/watch.sh`; gate a finished PR with `scripts/coord/gate.sh <worktree> <pr> <worker-log>`.
+- Fallback: a plain worktree plus a terminal:
   ```bash
   git worktree add ../myrepo-s12 -b session-12-short main
   cd ../myrepo-s12 && claude --permission-mode plan "$(cat .git/lean-coord/session-12.md)"   # or your agent's command
   ```
   With Orca: `orca worktree create` and `orca terminal create --command '<agent command>'` do the same two steps; any terminal that can print its screen works with the watcher.
+- Token: the owner creates a fine-grained token for this repository only (Contents and Pull requests read/write, Issues read, nothing else) and points `LEAN_WORKER_TOKEN_FILE` at it. The launcher reads it, never prints it and never puts it on a command line.
 - Watch with [`skills/coordinate/coord-watch.sh`](../skills/coordinate/coord-watch.sh) in the background. It exits with the reason: plan written, new PR URL, question or menu, usage limit, error, or turn ended. `--file <transcript>` reads a log file; `--read '<command>'` runs your terminal's read command. Do not poll by hand.
 
 ## CI and merging
