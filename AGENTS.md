@@ -15,6 +15,7 @@ Instructions for coding agents (Claude Code, OpenCode, Copilot CLI) that work **
 | Engine tests (temp HOME, no external commands) | `npm test` |
 | Shell lint | `shellcheck install.sh scripts/check-private.sh tests/*.sh` |
 | Privacy check (run before every commit) | `bash scripts/check-private.sh` |
+| Prove a new test fails on the base commit | `bash scripts/fail-first.sh <base-sha> tests/<file>.test.mjs` |
 | Try the installer safely | `node scripts/lean.mjs --home "$(mktemp -d)" --no-exec --yes --dry-run --agents claude,opencode-v2 --all-tools` |
 | Real OpenCode 2 check (needs `opencode` on PATH) | `bash tests/real-opencode.sh` |
 | Real OpenCode 1.x check (needs `opencode` 1.x on PATH) | `bash tests/real-opencode-v1.sh` |

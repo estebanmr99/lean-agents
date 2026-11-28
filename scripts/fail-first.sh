@@ -3,8 +3,14 @@
 #
 #   bash scripts/fail-first.sh <base-sha> <test-file>...
 #
+# The rule is "at least one changed test file fails on base": exit 0 when at
+# least one does; exit 1 when every one passes on base.
+#
 # A test that does not compile on base (for example an import error) counts as
 # a failure on base, the same as an assertion failure.
+#
+# Adding the `no-fail-first` label does not re-run the CI job; push again or
+# re-run the job after labelling.
 #
 # Test-only: FAIL_FIRST_NPM replaces the `npm ci` command so tests can skip the
 # install (`FAIL_FIRST_NPM=:`).

@@ -83,11 +83,16 @@ jobs:
           node-version: 22
       - name: Changed tests fail on the base commit
         run: |
-          changed_tests="$(git diff --name-only --diff-filter=AM "$BASE_SHA...HEAD" -- 'tests/*.test.mjs')"
-          changed_code="$(git diff --name-only --diff-filter=AM "$BASE_SHA...HEAD" -- scripts/ tools/ bin/)"
-          if [ -n "$changed_tests" ]; then
-            bash scripts/fail-first.sh "$BASE_SHA" $changed_tests
-          elif [ -n "$changed_code" ]; then
+          changes="$(bash scripts/fail-first-changes.sh "$BASE_SHA" HEAD)"
+          tests="$(printf '%s\n' "$changes" | sed -n 's/^tests: //p')"
+          code="$(printf '%s\n' "$changes" | sed -n 's/^code: //p')"
+          if [ -n "$tests" ]; then
+            args=()
+            while IFS= read -r file; do
+              args+=("$file")
+            done <<< "$tests"
+            bash scripts/fail-first.sh "$BASE_SHA" "${args[@]}"
+          elif [ "$code" = yes ]; then
             if [ "$SKIP" = true ]; then
               echo "code changed with no new failing test; no-fail-first label is set"
               exit 0

@@ -24,6 +24,7 @@ function makeRepo() {
   fs.writeFileSync(path.join(dir, 'src.mjs'), 'export const value = 1;\n');
   fs.mkdirSync(path.join(dir, 'scripts'));
   fs.copyFileSync(SCRIPT, path.join(dir, 'scripts', 'fail-first.sh'));
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'fail-first-changes.sh'), path.join(dir, 'scripts', 'fail-first-changes.sh'));
   git(dir, 'add', '.');
   git(dir, 'commit', '-q', '-m', 'base');
   const base = git(dir, 'rev-parse', 'HEAD');
@@ -53,6 +54,13 @@ function run(dir, ...args) {
   });
 }
 
+function changes(dir, base, head) {
+  return spawnSync('bash', [path.join(dir, 'scripts', 'fail-first-changes.sh'), base, head], {
+    cwd: dir,
+    encoding: 'utf8',
+  });
+}
+
 const skips = process.platform === 'win32' ? { skip: 'fail-first.sh is a bash script' } : {};
 
 test('fail-first: a test for the fix fails on base', skips, () => {
@@ -79,6 +87,51 @@ test('fail-first: bad arguments exit 2 with usage', skips, () => {
     assert.match(r.stderr, /^usage: fail-first\.sh /);
     assert.equal(git(dir, 'worktree', 'list').split('\n').length, 1);
   }
+});
+
+test('fail-first-changes: renames, install scripts and docs-only diffs', skips, () => {
+  const { dir } = makeRepo();
+  const commit = (msg) => {
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', msg);
+    return git(dir, 'rev-parse', 'HEAD');
+  };
+  let base = git(dir, 'rev-parse', 'HEAD');
+
+  fs.mkdirSync(path.join(dir, 'docs'));
+  fs.writeFileSync(path.join(dir, 'docs', 'x.md'), 'x\n');
+  let head = commit('docs');
+  let r = changes(dir, base, head);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^code: no$/m);
+  assert.doesNotMatch(r.stdout, /^tests:/m);
+  base = head;
+
+  fs.writeFileSync(path.join(dir, 'install.sh'), '#!/bin/sh\n');
+  head = commit('install.sh');
+  r = changes(dir, base, head);
+  assert.match(r.stdout, /^code: yes$/m);
+  assert.doesNotMatch(r.stdout, /^tests:/m);
+  base = head;
+
+  fs.writeFileSync(path.join(dir, 'scripts', 'a.sh'), '#!/bin/sh\n');
+  base = commit('add scripts/a.sh');
+  git(dir, 'mv', 'scripts/a.sh', 'scripts/b.sh');
+  fs.appendFileSync(path.join(dir, 'scripts', 'b.sh'), '# edit\n');
+  head = commit('rename and edit scripts/b.sh');
+  r = changes(dir, base, head);
+  assert.match(r.stdout, /^code: yes$/m);
+  base = head;
+
+  fs.writeFileSync(path.join(dir, 'tests', 'r.test.mjs'), "import { test } from 'node:test';\ntest('r', () => {});\n");
+  base = commit('add tests/r.test.mjs');
+  git(dir, 'mv', 'tests/r.test.mjs', 'tests/s.test.mjs');
+  fs.appendFileSync(path.join(dir, 'tests', 's.test.mjs'), "test('s', () => {});\n");
+  head = commit('rename and edit tests/s.test.mjs');
+  r = changes(dir, base, head);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^tests: tests\/s\.test\.mjs$/m);
+  assert.match(r.stdout, /^code: no$/m);
 });
 
 test('fail-first: the CI job runs only on pull requests with no expressions in run blocks', () => {
