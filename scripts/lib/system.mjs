@@ -9,9 +9,22 @@ import { allowedEnv } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
 
 const isWin = process.platform === 'win32';
+// Only a local drive-letter path is trusted: a relative or UNC value lets Windows find the file in the child's cwd (#640).
+const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+const envValue = (env, name) => {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+  return key ? env[key] : undefined;
+};
 
 // Windows OS tools live outside PATH (#636): a bare name would be searched in the current folder first.
-export const sys32 = (...parts) => path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', ...parts);
+export const sys32 = (...parts) => path.win32.join(
+  DRIVE_PATH.test(envValue(process.env, 'SystemRoot') ?? '') ? envValue(process.env, 'SystemRoot') : 'C:\\Windows',
+  'System32', ...parts,
+);
+export const comspec = (env = process.env) => {
+  const value = envValue(env, 'ComSpec');
+  return value && DRIVE_PATH.test(value) ? value : sys32('cmd.exe');
+};
 
 // `where` searches the current folder before PATH (#630); on Windows, drop a cwd match unless the cwd is on PATH.
 export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = fs.realpathSync.native) {
@@ -53,7 +66,7 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
   if (/\.exe$/i.test(full)) return { file: full, args, opts: {} };
   // The file in plain quotes (a Windows path cannot hold `"`): a ^-escaped path breaks the shim's own %~dp0.
   const line = [`"${full}"`, ...args.map(cmdArg)].join(' ');
-  return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
+  return { file: comspec(), args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
 export const spawnFor = (argv, opts = {}) => {
@@ -68,9 +81,9 @@ export const spawnFor = (argv, opts = {}) => {
 // Windows .cmd/.bat files run through cmd.exe /d /s /c "<quoted file> <args>" (#475): no shell option, and a path with a cmd
 // metacharacter is refused (null) instead of being quoted. Args are fixed words from callers, so they need no quoting.
 const CMD_UNSAFE = /["&|<>^%]/;
-export function cmdInvocation(file, args = [], comspec = process.env.ComSpec || 'cmd.exe') {
+export function cmdInvocation(file, args = [], shell = comspec()) {
   if (CMD_UNSAFE.test(file) || args.some((a) => !/^[\w.=-]+$/.test(a))) return null;
-  return { file: comspec, argv: ['/d', '/s', '/c', `"${[`"${file}"`, ...args].join(' ')}"`] };
+  return { file: shell, argv: ['/d', '/s', '/c', `"${[`"${file}"`, ...args].join(' ')}"`] };
 }
 
 // The version string as the binary prints it, pre-release tag included (2.0.1-beta): what an undo must reinstall.
