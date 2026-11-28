@@ -18,50 +18,50 @@ const readState = (home) => JSON.parse(fs.readFileSync(stateFile(home), 'utf8'))
 const writeState = (home, state) => fs.writeFileSync(stateFile(home), JSON.stringify(state, null, 2));
 const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
-// Installs gsd + caveman, then records a harmless gsd undo (a node no-op) as the real install would record npx.
+const meterFile = (home) => path.join(home, '.config', 'opencode', 'plugins', 'lean-copilot-usage', 'tui.js');
+
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-rm-'));
-  const r = run(home, ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'rtk,context-mode,gsd,caveman']);
+  const r = run(home, ['--no-exec', '--yes', '--agents', 'opencode-v2', '--tools', 'rtk,context-mode,copilot-usage,caveman', '--network', 'on']);
   assert.equal(r.status, 0, r.stderr);
   const s = readState(home);
-  s.commands.push({ tool: 'gsd', desc: 'GSD Core (claude)', run: [], undo: [[process.execPath, '-e', '0', '--', '--global', '--uninstall']], ok: true });
+  s.commands.push({ tool: 'copilot-usage', desc: 'copilot-usage helper', run: [], undo: [[process.execPath, '-e', '0', '--', '--global', '--uninstall']], ok: true });
   s.commands.push({ tool: 'caveman', desc: 'caveman', run: [], undo: [[process.execPath, '-e', '0', '--', 'keep-me']], ok: true });
-  fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
+  writeState(home, s);
   return home;
 }
-const defaults = (home) => path.join(home, '.gsd', 'defaults.json');
 
-test('--remove-tools gsd: plan shows its undo, apply reverts it, other records stay', () => {
+test('--remove-tools copilot-usage: plan shows its undo, apply reverts it, other records stay', () => {
   const home = setup();
   const before = readState(home);
-  assert.ok(fs.existsSync(defaults(home)));
-  const dry = run(home, ['--remove-tools', 'gsd', '--dry-run']);
+  assert.ok(fs.existsSync(meterFile(home)));
+  const dry = run(home, ['--remove-tools', 'copilot-usage', '--dry-run']);
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /--global --uninstall/);
   assert.doesNotMatch(dry.stdout, /keep-me/);
   assert.deepEqual(readState(home), before, 'dry run changes nothing');
-  assert.ok(fs.existsSync(defaults(home)));
+  assert.ok(fs.existsSync(meterFile(home)));
 
-  const r = run(home, ['--remove-tools', 'gsd', '--yes']);
+  const r = run(home, ['--remove-tools', 'copilot-usage', '--yes']);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.ok(!fs.existsSync(defaults(home)), 'json edit reverted');
+  assert.ok(!fs.existsSync(meterFile(home)), 'plugin file reverted');
   const after = readState(home);
-  assert.ok(!after.options.tools.includes('gsd'));
-  assert.deepEqual(after.options.tools, before.options.tools.filter((t) => t !== 'gsd'));
-  assert.deepEqual(after.files, before.files.filter((f) => f.tool !== 'gsd'));
-  assert.deepEqual(after.commands, before.commands.filter((c) => c.tool !== 'gsd'));
+  assert.ok(!after.options.tools.includes('copilot-usage'));
+  assert.deepEqual(after.options.tools, before.options.tools.filter((t) => t !== 'copilot-usage'));
+  assert.deepEqual(after.files, before.files.filter((f) => f.tool !== 'copilot-usage'));
+  assert.deepEqual(after.commands, before.commands.filter((c) => c.tool !== 'copilot-usage'));
 
   const upd = run(home, ['--update', '--no-exec', '--yes', '--dry-run']);
   assert.equal(upd.status, 0, upd.stderr);
-  assert.doesNotMatch(upd.stdout, /gsd/i);
+  assert.doesNotMatch(upd.stdout, /copilot-usage/i);
 
   // round trip: add back, then uninstall undoes the rest
-  assert.equal(run(home, ['--add-tools', 'gsd', '--no-exec', '--yes']).status, 0);
-  assert.ok(fs.existsSync(defaults(home)));
-  assert.ok(readState(home).options.tools.includes('gsd'));
+  assert.equal(run(home, ['--add-tools', 'copilot-usage', '--no-exec', '--yes']).status, 0);
+  assert.ok(fs.existsSync(meterFile(home)));
+  assert.ok(readState(home).options.tools.includes('copilot-usage'));
   const u = run(home, ['--uninstall', '--yes']);
   assert.equal(u.status, 0, u.stderr + u.stdout);
-  assert.ok(!fs.existsSync(defaults(home)));
+  assert.ok(!fs.existsSync(meterFile(home)));
   assert.ok(!fs.existsSync(stateFile(home)), 'uninstall archived the state');
 });
 
@@ -78,85 +78,7 @@ test('--remove-tools nope: unknown tool lists valid names, exit 2', () => {
   const home = setup();
   const r = run(home, ['--remove-tools', 'nope', '--yes']);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /unknown tools: nope \(available: .*gsd/);
-});
-
-test('--remove-tools ponytail: its own file is reverted, other tools stay', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-rm-pony-'));
-  const i = run(home, ['--no-exec', '--yes', '--agents', 'opencode-v2', '--tools', 'ponytail']);
-  assert.equal(i.status, 0, i.stderr);
-  // With --home, Windows keeps ponytail's config under <home>\AppData\Roaming (opencode-v2.mjs ponytailConfig).
-  const pony = process.platform === 'win32' ? path.join(home, 'AppData', 'Roaming', 'ponytail', 'config.json') : path.join(home, '.config', 'ponytail', 'config.json');
-  const agent = path.join(home, '.config', 'opencode', 'agents', 'debug.md');
-  assert.ok(fs.existsSync(pony));
-  assert.ok(fs.existsSync(agent));
-
-  const r = run(home, ['--remove-tools', 'ponytail', '--yes']);
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.ok(!fs.existsSync(pony), 'ponytail config reverted');
-  assert.ok(fs.existsSync(agent), 'another tool\'s file stays');
-  assert.ok(!readState(home).options.tools.includes('ponytail'));
-  assert.match(r.stdout, /Removed: ponytail\./);
-});
-
-test('--remove-tools ponytail: a home folder ending in -ponytail does not claim other tools\' untagged files', () => {
-  const home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-rm-')), 'home-ponytail');
-  fs.mkdirSync(home);
-  const i = run(home, ['--no-exec', '--yes', '--agents', 'opencode-v2', '--tools', 'ponytail,i-have-adhd']);
-  assert.equal(i.status, 0, i.stderr);
-  const s = readState(home);
-  const others = s.files.filter((f) => f.tool === 'i-have-adhd');
-  assert.ok(others.length > 0, 'i-have-adhd installed files');
-  for (const f of others) delete f.tool;
-  writeState(home, s);
-  const paths = others.map((f) => f.path);
-
-  const r = run(home, ['--remove-tools', 'ponytail', '--yes']);
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  const after = readState(home);
-  for (const p of paths) {
-    assert.ok(fs.existsSync(p), `other tool's file stays: ${p}`);
-    assert.ok(after.files.some((f) => f.path === p), `other tool's record stays: ${p}`);
-  }
-});
-
-test('--remove-tools gsd: a 1.3.0 untagged file record is attributed and reverted', () => {
-  const home = setup();
-  const s = readState(home);
-  const rec = s.files.find((f) => f.tool === 'gsd');
-  assert.ok(rec, 'setup has a gsd file record');
-  delete rec.tool;
-  writeState(home, s);
-
-  // The command keeps its `tool` tag, as a real 1.3.0 install records it.
-  const r = run(home, ['--remove-tools', 'gsd', '--yes']);
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /Removed: gsd/);
-  assert.doesNotMatch(r.stdout, /earlier install/);
-  assert.ok(!fs.existsSync(defaults(home)), 'untagged gsd file reverted');
-  const after = readState(home);
-  assert.ok(!after.options.tools.includes('gsd'), 'gsd no longer saved');
-  assert.ok(!after.files.some((f) => f.tool === 'gsd' || f.path === defaults(home)), 'no gsd file record left');
-  assert.ok(!after.commands.some((c) => c.tool === 'gsd'), 'no gsd command record left');
-});
-
-test('--remove-tools gsd: tagged and untagged gsd files are both reverted', () => {
-  const home = setup();
-  const extra = path.join(home, '.gsd', 'extra.txt');
-  fs.mkdirSync(path.dirname(extra), { recursive: true });
-  fs.writeFileSync(extra, 'extra\n');
-  const s = readState(home);
-  s.files.push({ kind: 'file', path: extra, created: true, hash: sha('extra\n') });
-  writeState(home, s);
-
-  const r = run(home, ['--remove-tools', 'gsd', '--yes']);
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /Removed: gsd/);
-  assert.ok(!fs.existsSync(defaults(home)), 'tagged gsd file reverted');
-  assert.ok(!fs.existsSync(extra), 'untagged gsd file reverted');
-  const after = readState(home);
-  assert.ok(!after.options.tools.includes('gsd'), 'gsd no longer saved');
-  assert.ok(!after.files.some((f) => f.tool === 'gsd' || f.path === extra), 'no gsd file record left');
+  assert.match(r.stderr, /unknown tools: nope \(available: .*serena/);
 });
 
 test('--remove-tools: a saved tool with no record warns and stays saved', () => {
@@ -173,22 +95,15 @@ test('--remove-tools: a saved tool with no record warns and stays saved', () => 
   assert.ok(readState(home).options.tools.includes('caveman'), 'caveman stays saved');
 });
 
-test('--remove-tools gsd: a file left because the user edited it keeps its record', () => {
+test('--remove-tools copilot-usage: a file left because the user edited it keeps its record', () => {
   const home = setup();
-  const file = path.join(home, '.gsd', 'keep.txt');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const original = 'installed\n';
-  fs.writeFileSync(file, original);
-  const s = readState(home);
-  s.files.push({ tool: 'gsd', kind: 'file', path: file, created: true, hash: sha(original) });
-  writeState(home, s);
-  const edited = 'my own edit\n';
-  fs.writeFileSync(file, edited);
+  const edited = '// user custom edit\n';
+  fs.writeFileSync(meterFile(home), edited);
 
-  const r = run(home, ['--remove-tools', 'gsd', '--yes']);
+  const r = run(home, ['--remove-tools', 'copilot-usage', '--yes']);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(fs.readFileSync(file, 'utf8'), edited, 'the edit survives byte for byte');
-  assert.ok(readState(home).files.some((f) => f.path === file), 'the record stays for --uninstall');
+  assert.equal(fs.readFileSync(meterFile(home), 'utf8'), edited, 'the edit survives byte for byte');
+  assert.ok(readState(home).files.some((f) => f.path === meterFile(home)), 'the record stays for --uninstall');
 });
 
 test('--remove-tools: a failed undo command stays recorded and fails the run', () => {

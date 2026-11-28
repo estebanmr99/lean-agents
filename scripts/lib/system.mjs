@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { npmSpec, bunPin, rtkPin } from './pins.mjs';
+import { npmSpec, bunPin } from './pins.mjs';
 import { allowedEnv } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
 
@@ -152,14 +152,11 @@ export function detectAgents() {
   const claude = version('claude');
   if (claude) found.claude = claude;
   const oc = version('opencode');
-  if (oc) found[oc.startsWith('1.') ? 'opencode-v1' : 'opencode-v2'] = oc;
-  const copilot = version('copilot');
-  if (copilot) found['copilot-cli'] = copilot;
+  if (oc && !oc.startsWith('1.')) found['opencode-v2'] = oc;
   const agy = agyVersion(os.homedir());
   if (agy) found.antigravity = agy;
   const code = version('code') || version('code-insiders');
   if (code) found['vscode-copilot'] = code;
-  // The Cursor installer links both `agent` and `cursor-agent`; the second name is unambiguous.
   const cursor = version('cursor-agent');
   if (cursor) found.cursor = cursor;
   return found;
@@ -184,14 +181,10 @@ export function prereqFor(tool, pm) {
     case 'playwright':
     case 'playwright-extension':
     case 'caveman':
-    case 'codeburn':
-    case 'autoskills':
-    case 'gsd':
       return { bin: 'npx', install: null, manual: 'https://nodejs.org/' };
     case 'gh':
       return { bin: 'gh', install: brew('gh') ?? winget('GitHub.cli'), manual: 'https://cli.github.com/' };
     case 'git':
-    case 'i-have-adhd':
       return { bin: 'git', install: brew('git') ?? winget('Git.Git'), manual: 'https://git-scm.com/downloads' };
     default:
       return null;
@@ -279,52 +272,21 @@ export function bunInstall(home, dir, platform, pm, arch = process.arch) {
   if (platform === 'darwin') {
     return pm === 'brew' ? { tool: 'bun', desc: 'install bun', run: [['brew', 'install', 'oven-sh/bun/bun']], undo: [['brew', 'uninstall', 'bun']], optional: true } : null;
   }
+  if (platform !== 'win32') return null;
   const { version, sha256 } = bunPin();
-  const name = `bun-${platform === 'win32' ? 'windows' : 'linux'}-${arch === 'arm64' ? 'aarch64' : 'x64'}`;
+  const name = `bun-windows-${arch === 'arm64' ? 'aarch64' : 'x64'}`;
   if (!sha256[name.slice(4)]) return null;
   const zip = path.join(dir, `${name}-${version}.zip`);
-  const download = [platform === 'win32' ? 'curl.exe' : 'curl', '-fsSL', '-o', zip, ...CURL_RETRY, `https://github.com/oven-sh/bun/releases/download/bun-v${version}/${name}.zip`];
+  const download = ['curl.exe', '-fsSL', '-o', zip, ...CURL_RETRY, `https://github.com/oven-sh/bun/releases/download/bun-v${version}/${name}.zip`];
   const verify = [process.execPath, VERIFY, zip, sha256[name.slice(4)]];
-  // Undo removes only the binary this install put there, then the dirs it made if they are empty: ~/.bun may hold the user's cache or global packages.
-  const exe = platform === 'win32' ? 'bun.exe' : 'bun';
-  const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(require("os").homedir(), ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "${exe}")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
-  if (platform === 'win32') {
-    const bin = path.join(bunDir, 'bin');
-    const tmp = path.join(dir, `${name}-${version}`);
-    // .NET ZipFile, not Expand-Archive: powershell 5.1 started from pwsh 7 loads the 7.x Archive module and fails. Stop: any error exits non-zero.
-    const ps = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath '${psQ(tmp)}') { Remove-Item -Recurse -Force -LiteralPath '${psQ(tmp)}' }; [System.IO.Compression.ZipFile]::ExtractToDirectory('${psQ(zip)}', '${psQ(tmp)}'); New-Item -ItemType Directory -Force '${psQ(bin)}' | Out-Null; Move-Item -Force '${psQ(path.join(tmp, name, 'bun.exe'))}' '${psQ(path.join(bin, 'bun.exe'))}'; Remove-Item -Recurse -Force '${psQ(tmp)}'; ${psAddPath(bin)}`;
-    return {
-      tool: 'bun', desc: `install bun ${version}`, optional: true,
-      run: [download, verify, psRun(ps)],
-      undo: [rm, psRun(psRemovePath(bin))],
-    };
-  }
+  const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(require("os").homedir(), ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "bun.exe")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
+  const bin = path.join(bunDir, 'bin');
+  const tmp = path.join(dir, `${name}-${version}`);
+  const ps = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath '${psQ(tmp)}') { Remove-Item -Recurse -Force -LiteralPath '${psQ(tmp)}' }; [System.IO.Compression.ZipFile]::ExtractToDirectory('${psQ(zip)}', '${psQ(tmp)}'); New-Item -ItemType Directory -Force '${psQ(bin)}' | Out-Null; Move-Item -Force '${psQ(path.join(tmp, name, 'bun.exe'))}' '${psQ(path.join(bin, 'bun.exe'))}'; Remove-Item -Recurse -Force '${psQ(tmp)}'; ${psAddPath(bin)}`;
   return {
     tool: 'bun', desc: `install bun ${version}`, optional: true,
-    run: [download, verify, ['mkdir', '-p', path.join(bunDir, 'bin')], ['unzip', '-q', '-j', '-o', zip, `${name}/bun`, '-d', path.join(bunDir, 'bin')]],
-    undo: [rm],
-  };
-}
-
-export function rtkInstall(home, dir, platform, arch = process.arch) {
-  if (platform !== 'linux') return null;
-  const P = path.posix; // Linux steps, even when planned (tests) on Windows
-  const { version, sha256 } = rtkPin();
-  const aarch = arch === 'arm64' || arch === 'aarch64' ? 'aarch64' : (arch === 'x64' || arch === 'x86_64' ? 'x64' : null);
-  if (!aarch) return null;
-  const hash = sha256?.[`linux-${aarch}`];
-  if (!hash) return null;
-  const triple = `${aarch === 'aarch64' ? 'aarch64' : 'x86_64'}-unknown-linux-musl`;
-  const tarball = P.join(dir, `rtk-${triple}-${version}.tar.gz`);
-  const download = ['curl', '-fsSL', '--create-dirs', '-o', tarball, ...CURL_RETRY, `https://github.com/rtk-ai/rtk/releases/download/${version}/rtk-${triple}.tar.gz`];
-  const verify = [process.execPath, VERIFY, tarball, hash];
-  const binDir = P.join(home, '.local', 'bin');
-  const bin = P.join(binDir, 'rtk');
-  const rm = [process.execPath, '-e', 'require("fs").rmSync(process.argv[1], { force: true })', bin]; // only the binary: ~/.local/bin holds other tools
-  return {
-    tool: 'rtk', desc: `install rtk ${version}`, optional: true,
-    run: [download, verify, ['mkdir', '-p', binDir], ['tar', '-xzf', tarball, '-C', binDir, 'rtk']],
-    undo: [rm],
+    run: [download, verify, psRun(ps)],
+    undo: [rm, psRun(psRemovePath(bin))],
   };
 }
 

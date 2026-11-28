@@ -5,9 +5,24 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { diffPins, toolVersionsTable } from './lib/pins-diff.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+function diffPins(prev, next) {
+  const before = prev?.pins ?? {};
+  const after = next?.pins ?? {};
+  const rows = [];
+  for (const [k, v] of Object.entries(after)) {
+    const old = before[k]?.version ?? null;
+    if (old !== v.version) rows.push({ key: k, from: old, to: v.version });
+  }
+  return rows;
+}
+
+function toolVersionsTable(rows) {
+  if (!rows.length) return '';
+  return ['| Tool | Before | After |', '| --- | --- | --- |', ...rows.map((r) => `| \`${r.key}\` | ${r.from ?? '—'} | ${r.to} |`)].join('\n');
+}
 
 export function releaseNotes(changelog, version) {
   const lines = changelog.split('\n');

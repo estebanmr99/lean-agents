@@ -39,10 +39,10 @@ export const toolPins = () => Object.entries(PINS).filter(([, p]) => ['tool', 'c
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));
 
 // Pin keys that differ from the tool name lean-agents saves in state.json options.tools.
-const PIN_TOOL = { 'playwright-mcp': 'playwright', 'gsd-core': 'gsd', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
+const PIN_TOOL = { 'playwright-mcp': 'playwright', 'context-mode-plugin': 'context-mode' };
 export const pinTool = (key) => PIN_TOOL[key] ?? key;
-// True when the saved options use this pin; the Skills CLI and the lean-update skill ride along with every install.
-export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update'
+// True when the saved options use this pin; the Skills CLI rides along with skill installs.
+export const pinInUse = (key, options) => key === 'skills-cli'
   || (key === 'orca-cli' ? (options.terminals ?? []).includes('orca')
     : key === 'warp-opencode' ? (options.terminals ?? []).includes('warp')
       : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));

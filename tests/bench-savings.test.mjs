@@ -7,8 +7,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseTokenUsage, finalText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
-import { buildSummary } from '../scripts/lib/summary-data.mjs';
-import { renderSummary } from '../scripts/lib/summary-html.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Built at runtime so the secret scanner does not see a literal key-shaped string; not a real key.
@@ -192,12 +190,6 @@ test('doctor Active setup row content and summary line', () => {
   assert.match(setupRow.detail, /rules 23 bytes \(\~6 tokens\)/);
   assert.match(setupRow.detail, /tools on: rtk, context-mode/);
   assert.match(setupRow.detail, /subagents: 2/);
-
-  const model = buildSummary({ state, rows: collect, home });
-  assert.strictEqual(model.summary.activeSetup, setupRow.detail, 'summary-data model missing activeSetup');
-
-  const html = renderSummary({ model, home });
-  assert.match(html, /<li><strong>Active setup:<\/strong> rules 23 bytes/);
   
   fs.rmSync(home, { recursive: true, force: true });
 });

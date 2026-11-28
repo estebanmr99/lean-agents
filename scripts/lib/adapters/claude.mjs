@@ -8,7 +8,7 @@ import { tierFor, modelFor } from '../render.mjs';
 import { privacyOf, updaterMode } from '../network.mjs';
 import { marketplaceSource, skillSource, skillsCli } from '../pins.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
-import { mcpServers } from '../migrate.mjs';
+import { mcpServers } from '../inventory.mjs';
 
 // Also the key of its record in state.json: removing the entry replaces that record (empty undo), so --uninstall does not remove it twice.
 const CTX_MCP = 'Context Mode MCP server (user scope)';
@@ -62,7 +62,7 @@ function marketplaceMove(dir, name, repo) {
   return { edit: { path: ['extraKnownMarketplaces', name, 'source', 'ref'], value: ref, mode: 'set', marketplace: name, keepIfChanged: true } };
 }
 
-export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdCommand }) {
+export function claudeAdapter({ home, core, profile, opts, rulesPath }) {
   const dir = path.join(home, '.claude');
   const actions = [];
   const commands = [];
@@ -90,8 +90,6 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   // A DISABLE_AUTOUPDATER already in the environment is the user's own choice, so it is respected too.
   const updater = updaterMode(opts);
   if (updater && !(updater === 'setIfAbsent' && (opts.env ?? process.env).DISABLE_AUTOUPDATER !== undefined)) edits.push({ path: ['env', 'DISABLE_AUTOUPDATER'], value: '1', mode: updater });
-  // Opt-in only (#304): experimental, and a session started with it resumes only with it on. User settings only; project settings ignore it.
-  if (tools.includes('code-mode')) edits.push({ path: ['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'], value: '1', mode: 'setIfAbsent' });
   const pluginWrites = [];
   const settingsAction = { kind: 'json', path: path.join(dir, 'settings.json'), edits };
   actions.push(settingsAction);
@@ -138,18 +136,6 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const repo = marketplaceSource('context-mode-plugin');
     addPlugin('context-mode', 'Context Mode plugin', repo, 'context-mode@context-mode');
     pluginWrites.push(...pluginKeys('context-mode@context-mode', repo));
-  }
-  if (tools.includes('ponytail')) {
-    const repo = marketplaceSource('ponytail-plugin');
-    addPlugin('ponytail', 'Ponytail plugin', repo, 'ponytail@ponytail');
-    pluginWrites.push(...pluginKeys('ponytail@ponytail', repo));
-  }
-  if (tools.includes('i-have-adhd')) {
-    const repo = marketplaceSource('i-have-adhd');
-    addPlugin('i-have-adhd', 'i-have-adhd plugin', repo, 'i-have-adhd@i-have-adhd');
-    commands.push(adhdCommand);
-    pluginWrites.push(...pluginKeys('i-have-adhd@i-have-adhd', repo));
-    if (opts.adhdAlways) actions.push({ kind: 'file', tool: 'i-have-adhd', path: path.join(dir, '.i-have-adhd-always'), content: '' , force: true });
   }
   for (const name of ['serena', 'playwright']) {
     if (!tools.includes(name)) continue;

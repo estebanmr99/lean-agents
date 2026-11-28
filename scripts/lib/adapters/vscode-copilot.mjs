@@ -1,54 +1,69 @@
-// VS Code Copilot adapter. VS Code reads the same user rules, agents and skills as Copilot CLI
-// (~/.copilot, ~/.agents/skills), so those are skipped when copilot-cli is installed too.
+// VS Code Copilot adapter (macOS and Windows). Writes user rules/agents under ~/.copilot and MCP/settings in Code/User.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { OWNED_MARK } from '../fsops.mjs';
+import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
-import { renderCopilotAgent, skills } from './copilot-cli.mjs';
-import { skillSource } from '../pins.mjs';
+import { skillSource, skillsCli } from '../pins.mjs';
 
-// Read at import, before isolate() points HOME and USERPROFILE at --home.
 const REAL_HOME = os.homedir();
 
-// edition: 'Code' (stable) or 'Code - Insiders'.
+const TOOLS = {
+  'read-only': ['read', 'search'],
+  'git-read': ['read', 'search', 'execute'],
+  'read-write': null,
+};
+
+export function renderCopilotAgent(agent, profile, web) {
+  const tier = tierFor(profile, agent.name, agent.tier);
+  const model = modelFor(profile, tier)?.model.replace('github-copilot/', '');
+  const tools = TOOLS[agent.access] && [...TOOLS[agent.access], ...(agent.name === 'research' && web ? ['web'] : [])];
+  const lines = ['---', `# ${OWNED_MARK} (tier: ${tier})`, `name: ${agent.name}`, `description: ${agent.description}`];
+  if (model) lines.push(`model: ${model}`);
+  if (tools) lines.push(`tools: ${JSON.stringify(tools)}`);
+  lines.push('---', '', agent.body, '');
+  return lines.join('\n');
+}
+
+export const skills = (tool, desc, repo, names) => ({
+  tool,
+  desc,
+  run: [['npx', '-y', skillsCli(), 'add', repo, '--skill', ...names, '-a', 'github-copilot', '-g', '-y']],
+  filesOnly: true,
+  undo: [['npx', '-y', skillsCli(), 'remove', ...names, '-g', '-y']],
+});
+
 export function vscodeUserDir(home, edition = 'Code') {
   if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', edition, 'User');
   if (process.platform !== 'win32') return path.join(configHome(home), edition, 'User');
-  // Only the real home may use %APPDATA%: --home must keep every write inside the temp dir.
   const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
   return path.join(appData, edition, 'User');
 }
 
-// Stable always (as before 1.2.1); Insiders too when its folder exists, so a machine with only Insiders is configured.
 export function vscodeUserDirs(home) {
   const insiders = vscodeUserDir(home, 'Code - Insiders');
   return [vscodeUserDir(home), ...(fs.existsSync(path.dirname(insiders)) ? [insiders] : [])];
 }
 
-// `servers` entries for a VS Code mcp.json, user or workspace.
 export function vscodeServers(core, tools) {
   return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
     return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy);
   });
 }
 
-export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCommand }) {
+export function vscodeCopilotAdapter({ home, core, profile, opts, rules }) {
   const tools = opts.tools;
   const actions = [];
   const commands = [];
-  if (!opts.agents.includes('copilot-cli')) {
-    const dir = envDir(home, 'COPILOT_HOME', path.join(home, '.copilot'));
-    actions.push({ kind: 'block', path: path.join(dir, 'copilot-instructions.md'), body: rules });
-    for (const agent of core.agents) {
-      actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.agent.md`), content: renderCopilotAgent(agent, profile, opts.network.outbound !== 'off') });
-    }
-    if (tools.includes('caveman')) {
-      commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
-    }
-    if (tools.includes('i-have-adhd')) {
-      commands.push(skills('i-have-adhd', 'i-have-adhd skill for VS Code Copilot', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
-    }
+  const dir = envDir(home, 'COPILOT_HOME', path.join(home, '.copilot'));
+  actions.push({ kind: 'block', path: path.join(dir, 'copilot-instructions.md'), body: rules });
+  for (const agent of core.agents) {
+    actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.agent.md`), content: renderCopilotAgent(agent, profile, opts.network.outbound !== 'off') });
+  }
+  if (tools.includes('caveman')) {
+    commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
   }
   for (const user of vscodeUserDirs(home)) {
     const edits = vscodeServers(core, tools);

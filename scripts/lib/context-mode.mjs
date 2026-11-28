@@ -4,7 +4,7 @@ export const CTX_AGENT_IDS = ['claude-code', 'codex', 'gemini', 'qwen', 'copilot
 
 // MCP clients lean-agents writes Context Mode for, mapped to their AGENT_IDS entry.
 const AGENT = {
-  claude: 'claude-code', 'claude-code': 'claude-code', 'copilot-cli': 'copilot-cli',
+  claude: 'claude-code', 'claude-code': 'claude-code',
   vscode: 'vscode', 'vscode-insiders': 'vscode', opencode: 'opencode',
 };
 

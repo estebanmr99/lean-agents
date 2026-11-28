@@ -3,8 +3,7 @@
 import path from 'node:path';
 import { OWNED_MARK, sha } from './fsops.mjs';
 import { loadCore, renderRules, loadProfile } from './render.mjs';
-import { renderCopilotAgent } from './adapters/copilot-cli.mjs';
-import { vscodeServers } from './adapters/vscode-copilot.mjs';
+import { renderCopilotAgent, vscodeServers } from './adapters/vscode-copilot.mjs';
 import { cursorServers, renderCursorAgent } from './adapters/cursor.mjs';
 
 const POINTER = 'Follow the shared rules in `AGENTS.md` at the repository root.';

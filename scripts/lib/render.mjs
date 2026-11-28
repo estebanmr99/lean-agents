@@ -22,13 +22,19 @@ export function loadCore(root) {
 export function useToolNode(core, toolNode, nvm) {
   const s = core.mcp['context-mode'];
   if (nvm && s?.node_command) {
-    const v = nvm.win ? path.join(nvm.dir, 'v{semver}') : path.join(nvm.dir, 'versions', 'node', 'v{semver}');
-    const node = nvm.win ? path.join(v, 'node.exe') : path.join(v, 'bin', 'node');
-    const cli = path.join(nvm.win ? path.join(v, 'node_modules') : path.join(v, 'lib', 'node_modules'), 'context-mode', 'cli.mjs');
+    const P = nvm.win ? path.win32 : path;
+    const v = nvm.win ? P.join(nvm.dir, 'v{semver}') : P.join(nvm.dir, 'versions', 'node', 'v{semver}');
+    const node = nvm.win ? P.join(v, 'node.exe') : P.join(v, 'bin', 'node');
+    const cli = P.join(nvm.win ? P.join(v, 'node_modules') : P.join(v, 'lib', 'node_modules'), 'context-mode', 'cli.mjs');
     s.legacy = [...(s.legacy ?? []), [node, cli, 'server'], [node, cli, 'server', '--agent', '*']];
   }
   if (!toolNode || !s?.node_command) return core;
-  s.command = s.node_command.map((a) => a.replace('{node}', toolNode.node).replace(/^\{modules\}\/(.*)$/, (_, rest) => path.join(toolNode.modules, rest)));
+  const P = toolNode.direct && /[\\/]node\.exe$/i.test(toolNode.node) ? path.win32 : path;
+  s.command = s.node_command.map((a) => a.replace('{node}', toolNode.node).replace(/^\{modules\}\/(.*)$/, (_, rest) => P.join(toolNode.modules, ...rest.split('/'))));
+  if (toolNode.direct) {
+    const cli = P.join(toolNode.modules, 'context-mode', 'cli.mjs');
+    s.legacy = [...(s.legacy ?? []), [toolNode.node, cli, 'server'], [toolNode.node, cli, 'server', '--agent', '*']];
+  }
   return core;
 }
 

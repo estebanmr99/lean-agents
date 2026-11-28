@@ -10,12 +10,12 @@ import { managedUserHash, sha, userHash } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAIN = path.join(ROOT, 'scripts', 'lean.mjs');
-const SETUP = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'ponytail', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
+const SETUP = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
 
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const settings = path.join(home, '.claude', 'settings.json');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home };
+  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
   const run = (...args) => spawnSync(process.execPath, [MAIN, '--home', home, ...args], { encoding: 'utf8', env });
   const inst = run(...SETUP);
   assert.equal(inst.status, 0, inst.stdout + inst.stderr);
@@ -23,14 +23,14 @@ function setup() {
   const state = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const read = () => JSON.parse(fs.readFileSync(settings, 'utf8'));
   const write = (j) => fs.writeFileSync(settings, `${JSON.stringify(j, null, 2)}\n`);
-  const row = () => run('--doctor').stdout.split('\n').find((l) => /^(ok|changed|error)\s+\S*\.claude[\\/]settings\.json/.test(l));
+  const row = () => run('--doctor', '--no-exec').stdout.split('\n').find((l) => /^(ok|changed|error)\s+\S*\.claude[\\/]settings\.json/.test(l));
   return { home, settings, run, state, read, write, row };
 }
 
 test('a repo ignore hides only the marketplace source, so an edit in the entry still shows (#526)', () => {
   const t = setup();
   const cfg = t.read();
-  cfg.extraKnownMarketplaces.ponytail.autoUpdate = false;
+  cfg.extraKnownMarketplaces['context-mode'].autoUpdate = false;
   t.write(cfg);
   assert.match(t.row(), /edited since install/, 'autoUpdate inside the ignored marketplace entry is a user edit');
 });
@@ -52,8 +52,7 @@ test('a source-only marketplace entry hashes exactly like the old whole-entry dr
   const entry = st.files.find((f) => f.path === t.settings);
   const text = fs.readFileSync(t.settings, 'utf8');
   const noEntry = JSON.parse(text);
-  delete noEntry.extraKnownMarketplaces.ponytail;
-  // Both hashes must match the state the old algorithm wrote, and the managed hash must ignore the empty entry too.
+  delete noEntry.extraKnownMarketplaces['context-mode'];
   assert.equal(userHash(text, entry.ignore), userHash(JSON.stringify(noEntry), entry.ignore));
   assert.equal(managedUserHash(text, entry.ignore, [['model']]), managedUserHash(JSON.stringify(noEntry), entry.ignore, [['model']]));
   const old = JSON.parse(text);

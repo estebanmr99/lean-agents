@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { antigravityFootprint } from '../scripts/lib/system.mjs';
-import { inventory } from '../scripts/lib/adopt.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 
 const j = path.join;
@@ -22,18 +21,6 @@ test('footprint: empty HOME finds nothing, seeded HOME finds folders and the ext
   assert.deepEqual(antigravityFootprint(home), []);
   seed(home);
   assert.deepEqual(names(antigravityFootprint(home)), ['antigravity-ide', 'antigravity-cli', 'antigravity (legacy)', 'vscode extension Google.google-antigravity']);
-});
-
-test('adopt lists them as user-owned, keep, and writes nothing', async () => {
-  const home = tmp();
-  seed(home);
-  const tree = () => fs.readdirSync(home, { recursive: true }).sort().join();
-  const before = tree();
-  const r = await inventory({ home, env: { PATH: '' }, platform: process.platform, realHome: '/nowhere' });
-  const ide = r.items.filter((i) => i.kind === 'ide');
-  assert.equal(ide.length, 4);
-  assert.ok(ide.every((i) => i.owner === 'user' && i.action === 'keep' && i.client === 'antigravity'));
-  assert.equal(tree(), before);
 });
 
 function doctorRows(home, opts = {}) {

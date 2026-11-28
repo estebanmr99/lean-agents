@@ -19,7 +19,7 @@ function run(node, args, extra = {}) {
 }
 
 test('below the floor, read-only paths warn once and keep running', () => {
-  for (const args of [['--help'], ['--version'], ['--doctor'], ['--upgrade-agent', 'opencode', '--dry-run'], ['--adopt']]) {
+  for (const args of [['--help'], ['--version'], ['--doctor']]) {
     const r = run('22.12.0', args);
     // --doctor exits 1 on an empty home (nothing installed); it must still run and report.
     if (args[0] === '--doctor') assert.match(r.stdout, /not installed/);
@@ -37,10 +37,6 @@ test('below the floor, writing paths exit 1 unless LEAN_AGENTS_ALLOW_OLD_NODE=1'
   assert.equal(r.status, 1);
   assert.match(r.stderr, /older than/);
   assert.equal(run('22.12.0', ['--uninstall', '--yes']).status, 1);
-  // --backup copies files: a write path, unlike the plain --upgrade-agent listing.
-  const bk = run('22.12.0', ['--upgrade-agent', 'opencode', '--backup', '--yes']);
-  assert.equal(bk.status, 1);
-  assert.match(bk.stderr, /older than/);
   const ok = run('22.12.0', args, { LEAN_AGENTS_ALLOW_OLD_NODE: '1' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stderr, /older than/);
@@ -52,12 +48,10 @@ test('at the floor, nothing is printed', () => {
   assert.doesNotMatch(r.stderr, /older than/);
 });
 
-test('below the floor, --usage and --feedback-draft run and warn', () => {
-  for (const args of [['--usage', '--outbound', 'off'], ['--feedback-draft', '--failed-command', 'x']]) {
-    const r = run('22.12.0', args);
-    assert.equal(r.status, 0, `${args[0]}: ${r.stderr}`);
-    assert.match(r.stderr, /older than/);
-  }
+test('below the floor, --usage runs and warns', () => {
+  const r = run('22.12.0', ['--usage', '--outbound', 'off']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /older than/);
 });
 
 // A user cannot fake a higher Node: the real (here preloaded as old) version still trips the guard.

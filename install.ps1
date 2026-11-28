@@ -32,8 +32,7 @@ param(
   [switch]$Uninstall,
   [switch]$Doctor,
   [string]$Project,
-  [string]$Migrate,
-  # Other engine flags pass through as they are (--no-exec, --adhd-always, --ponytail-mode lite).
+  # Other engine flags pass through as they are (--no-exec, --add-tools, --remove-tools).
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 
@@ -333,8 +332,6 @@ if (-not $DryRun -and (Test-Path (Join-Path $rtkDir 'rtk.exe'))) {
   if (-not (Test-Command 'rtk')) { $env:Path += ";$rtkDir" }
 }
 
-# -Everything (#179 PR2) is not wired yet. When the engine has its --everything preset, add the switch to param()
-# and `Everything = '--everything'` to $switches below; until then `--everything` passes through $Rest.
 $engineArgs = @()
 $switches = [ordered]@{ DryRun = '--dry-run'; Yes = '--yes'; AllTools = '--all-tools'; NoTools = '--no-tools'; NoCore = '--no-core'; NoBun = '--no-bun'; NoApp = '--no-app'; CursorApp = '--cursor-app'; NoGh = '--no-gh'; Update = '--update'; Uninstall = '--uninstall'; Doctor = '--doctor' }
 foreach ($name in $switches.Keys) { if ($PSBoundParameters[$name]) { $engineArgs += $switches[$name] } }
@@ -343,7 +340,6 @@ foreach ($name in $lists.Keys) { if ($PSBoundParameters[$name]) { $engineArgs +=
 $values = [ordered]@{ Privacy = '--privacy'; ModelProfile = '--profile'; Lang = '--lang' }
 foreach ($name in $values.Keys) { if ($PSBoundParameters[$name]) { $engineArgs += $values[$name], $PSBoundParameters[$name] } }
 if ($Project) { $engineArgs += '--project', $Project }
-if ($Migrate) { $engineArgs += '--migrate', $Migrate }
 if ($Rest) { $engineArgs += $Rest }
 
 & node (Join-Path $Src 'scripts\lean.mjs') @engineArgs

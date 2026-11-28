@@ -20,20 +20,9 @@ const userFiles = (home) => ({
     '.claude/agents/explore.md': 'my explorer\n',
     '.claude/skills/caveman/SKILL.md': 'my skill\n',
   },
-  'opencode-v1': {
-    '.config/opencode/opencode.jsonc': jsonc(`"mcp": ${JSON.stringify(mine)}`),
-    '.config/opencode/agents/explore.md': 'my explorer\n',
-    '.agents/skills/caveman/SKILL.md': 'my skill\n',
-  },
   'opencode-v2': {
     '.config/opencode/opencode.jsonc': jsonc(`"mcp": { "servers": ${JSON.stringify(mine)} }`),
     '.config/opencode/agents/explore.md': 'my explorer\n',
-    '.agents/skills/caveman/SKILL.md': 'my skill\n',
-  },
-  'copilot-cli': {
-    '.copilot/mcp-config.json': jsonc(`"mcpServers": ${JSON.stringify(mine)}`),
-    '.copilot/copilot-instructions.md': '# My rules\n',
-    '.copilot/agents/explore.agent.md': 'my explorer\n',
     '.agents/skills/caveman/SKILL.md': 'my skill\n',
   },
   antigravity: {
@@ -134,15 +123,14 @@ function randomCase(seed, home) {
     '.claude/CLAUDE.md': r() < 0.5 ? '# My rules\n\n- be brief\n' : 'no trailing newline',
     '.config/opencode/opencode.jsonc': randomJsonc(r, [['theme', 'dark'], ['instructions', ['mine.md']], ['plugin', ['my-plugin@1.0.0']], ['mcp', { mine: { type: 'local', command: ['mine'] } }]]),
     '.config/opencode/AGENTS.md': '# Mine\n',
-    '.copilot/mcp-config.json': randomJsonc(r, [['mcpServers', { mine: server }]]),
     '.cursor/mcp.json': randomJsonc(r, [['mcpServers', { mine: server }]]),
     [path.relative(home, path.join(vscodeUserDir(home), 'mcp.json'))]: randomJsonc(r, [['servers', { mine: server }], ['inputs', []]]),
     '.zshrc': 'export PATH="$HOME/bin:$PATH"\n',
   };
   const kept = Object.fromEntries(Object.entries(files).filter(() => r() < 0.75));
-  const agents = AGENTS.filter(() => r() < 0.5).filter((a, _, xs) => a !== 'opencode-v1' || !xs.includes('opencode-v2')); // the engine refuses both: same files
+  const agents = AGENTS.filter(() => r() < 0.5);
   if (!agents.length) agents.push(AGENTS[Math.floor(r() * AGENTS.length)]);
-  const args = ['--yes', '--no-exec', '--agents', agents.join(','), '--privacy', r() < 0.5 ? 'standard' : 'strict', ...(r() < 0.5 ? ['--all-tools'] : ['--tools', 'serena,code-mode'])];
+  const args = ['--yes', '--no-exec', '--agents', agents.join(','), '--privacy', r() < 0.5 ? 'standard' : 'strict', ...(r() < 0.5 ? ['--all-tools'] : ['--tools', 'serena,caveman'])];
   return { files: kept, args };
 }
 

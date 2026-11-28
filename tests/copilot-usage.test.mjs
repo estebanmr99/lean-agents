@@ -48,24 +48,6 @@ const engine = (home, args) => {
   return r.stdout;
 };
 
-test('opencode-v1: plugin file and tui.json entry are added, kept once, and undone', () => {
-  const home = tmp('home');
-  const dir = path.join(home, '.config', 'opencode');
-  fs.mkdirSync(dir, { recursive: true });
-  const mine = { plugin: ['@tarquinen/opencode-dcp@3.2.1', 'file:///orca/status-shim.js'] };
-  fs.writeFileSync(path.join(dir, 'tui.json'), JSON.stringify(mine));
-  const args = ['--agents', 'opencode-v1', '--tools', 'copilot-usage', '--network', 'on'];
-  engine(home, args);
-  engine(home, args);
-  const file = path.join(dir, 'plugins', 'lean-copilot-usage', 'tui.js');
-  assert.match(fs.readFileSync(file, 'utf8'), /^\/\/ managed by lean-agents\n/);
-  const tui = JSON.parse(fs.readFileSync(path.join(dir, 'tui.json'), 'utf8'));
-  assert.deepEqual(tui.plugin, [...mine.plugin, pathToFileURL(file).href]);
-  engine(home, ['--uninstall']);
-  assert.ok(!fs.existsSync(file));
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'tui.json'), 'utf8')).plugin, mine.plugin);
-});
-
 // 2.x discovers plugins/<dir>/tui.js on its own: the file is written and tui.json is left alone.
 test('opencode-v2: plugin file only (no tui.json entry), undone by --uninstall', () => {
   const home = tmp('home');
@@ -81,7 +63,7 @@ test('opencode-v2: plugin file only (no tui.json entry), undone by --uninstall',
 
 test('--outbound off skips copilot-usage with a note and writes nothing', () => {
   const home = tmp('home');
-  const out = engine(home, ['--agents', 'opencode-v1', '--tools', 'copilot-usage', '--outbound', 'off']);
+  const out = engine(home, ['--agents', 'opencode-v2', '--tools', 'copilot-usage', '--outbound', 'off']);
   assert.match(out, /copilot-usage skipped/);
   assert.ok(!fs.existsSync(path.join(home, '.config', 'opencode', 'plugins', 'lean-copilot-usage')));
 });
@@ -301,16 +283,6 @@ test('--usage under --outbound off prints a skip note and makes no call', () => 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /usage skipped/);
   assert.ok(!/credits left/.test(r.stdout));
-});
-
-test('fresh HOME: install creates tui.json, uninstall removes it (the empty plugin folder stays: fsops removes files only)', () => {
-  const home = tmp('home');
-  const dir = path.join(home, '.config', 'opencode');
-  engine(home, ['--agents', 'opencode-v1', '--tools', 'copilot-usage', '--network', 'on']);
-  assert.ok(fs.existsSync(path.join(dir, 'tui.json')));
-  engine(home, ['--uninstall']);
-  assert.ok(!fs.existsSync(path.join(dir, 'tui.json')));
-  assert.ok(!fs.existsSync(path.join(dir, 'plugins', 'lean-copilot-usage', 'tui.js')));
 });
 
 // Claude Code gets no copilot-usage file or edit (#593); --update retires what 1.3.0 wrote.

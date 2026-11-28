@@ -3,8 +3,16 @@
 //   node scripts/verify-pins.mjs        (GITHUB_TOKEN raises the GitHub API rate limit)
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { tagSha } from './version-watch.mjs';
 import { fetchWithRetry } from './lib/retry.mjs';
+
+async function tagSha(repo, tag, get) {
+  const ref = await get(`https://api.github.com/repos/${repo}/git/ref/tags/${encodeURIComponent(tag)}`);
+  if (ref.object?.type === 'tag') {
+    const obj = await get(ref.object.url);
+    return obj.object?.sha;
+  }
+  return ref.object?.sha;
+}
 
 const FILE = fileURLToPath(new URL('../core/pins.json', import.meta.url));
 

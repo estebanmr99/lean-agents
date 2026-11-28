@@ -6,9 +6,8 @@
 # This is exploratory: it prints the evidence for every case. Only case (b) is asserted, because that is
 # the one the follow-up needs proven before it can ship a default (opencode#57656 vs opencode#38799).
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('v1', 'v2')] [string]$Major,
-  # OpenCode 2.x names the tool "shell" (confirmed locally on 2.1.4); 1.19.0 may still call it "bash".
-  [string]$ToolName = $(if ($Major -eq 'v1') { 'bash' } else { 'shell' })
+  [ValidateSet('v2')] [string]$Major = 'v2',
+  [string]$ToolName = 'shell'
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot

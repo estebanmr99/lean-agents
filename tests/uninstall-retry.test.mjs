@@ -1,5 +1,4 @@
-// --uninstall after a failed undo (#287): the failed command stays in state.json for a retry, nothing is archived until it passes,
-// and --uninstall-agent vscode-copilot resolves the <lean-node> placeholder. Throwaway HOME; stubs are node itself.
+// --uninstall after a failed undo (#287): the failed command stays in state.json for a retry, nothing is archived until it passes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { UNDO_NODE } from '../scripts/lib/prereqs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-uninstall-')));
@@ -55,12 +53,4 @@ test('a state with one ok:false command whose undo fails: --uninstall --yes fini
   assert.match(first.stdout, /\(it did not finish, so there may be nothing to remove\)/);
   assert.equal(archived(home).length, 1);
   assert.equal(fs.existsSync(stateFile(home)), false);
-});
-
-test('--uninstall-agent vscode-copilot runs an undo that starts with the <lean-node> placeholder', () => {
-  const home = installed([{ agent: 'vscode-copilot', undo: [[UNDO_NODE, '-e', 'process.exit(0)']] }]);
-  const r = lean(home, ['--uninstall-agent', 'vscode-copilot'], true);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.doesNotMatch(r.stdout, /failed/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).commands, []);
 });

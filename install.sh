@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lean-agents bootstrap for macOS, Linux and Git Bash on Windows.
+# lean-agents bootstrap for macOS and Git Bash on Windows (Linux is community-only).
 # Makes sure Node.js 22.20+ exists (Homebrew, or a checksum-verified Node.js download kept in its own folder), downloads the latest release (npm tarball), checks it against
 # the release's SHA256SUMS, then hands over to the Node engine (scripts/lean.mjs), which shows the full
 # plan before changing anything. Node users can skip this: npx lean-agents@latest
