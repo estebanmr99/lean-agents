@@ -1755,12 +1755,14 @@ test('Antigravity app and CLI install only through verified ids, else print the 
 });
 
 test('core/pins.json: every pin has version, date and a CI job that exists; no plan fetches @latest or an unpinned skill', () => {
-  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const ci = ['ci.yml', 'fresh-machine.yml'].map((f) => fs.readFileSync(path.join(ROOT, '.github', 'workflows', f), 'utf8')).join('\n');
   for (const [key, p] of Object.entries(PINS)) {
     // Installer scripts are pinned by SHA256, not by a version number.
     if (p.version !== 'script' && key !== 'warp-app') assert.match(p.version, /^v?\d+\.\d+\.\d+$/, key);
     assert.match(p.verified, /^\d{4}-\d{2}-\d{2}$/, key);
-    assert.ok(new RegExp(`^  ${p.ci}:`, 'm').test(ci), `${key}: no CI job ${p.ci}`);
+    // A pin may name a job in ci.yml, or a workflow file such as fresh-machine.yml whose jobs cover it.
+    const workflow = path.join(ROOT, '.github', 'workflows', `${p.ci}.yml`);
+    assert.ok(new RegExp(`^  ${p.ci}:`, 'm').test(ci) || fs.existsSync(workflow), `${key}: no CI job ${p.ci}`);
   }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const tools = 'serena,playwright,playwright-extension,caveman,i-have-adhd,dcp,codeburn,gsd,autoskills,context-mode';

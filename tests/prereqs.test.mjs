@@ -35,7 +35,7 @@ test('user Node >=22.20 is kept: Node 24 is added under nvm, never replaced', ()
 
 test('Mac without nvm: installer keeps the shell profile alone and undo removes only the nvm dir', () => {
   const nvm = by(planPrereqs(bare('darwin')), 'nvm');
-  assert.ok(nvm.commands[1].includes('PROFILE=/dev/null'));
+  assert.ok(nvm.commands[2].includes('PROFILE=/dev/null'));
   assert.equal(nvm.undo[0][3], '/tmp/x/.nvm');
   assert.equal(nvm.undo[0][4], '/tmp/x', 'the recorded home the undo checks the dir against');
   assert.ok(!nvm.undo[0].includes('rm'));
@@ -48,7 +48,7 @@ test('Linux: no Xcode or Homebrew, git and unzip manual when no apt, uv by scrip
   assert.match(by(steps, 'git').manual, /^https:\/\/git-scm\.com\//);
   assert.deepEqual(by(steps, 'unzip').commands, []);
   assert.match(by(steps, 'unzip').manual, /^https:\/\/infozip\.sourceforge\.net\//);
-  assert.equal(by(steps, 'uv').commands.length, 2);
+  assert.equal(by(steps, 'uv').commands.length, 3);
   const rtk = by(steps, 'rtk');
   assert.equal(rtk.commands.length, 4);
   assert.match(rtk.commands[0].join(' '), /curl.*rtk-x86_64-unknown-linux-musl-v1\.2\.0\.tar\.gz.*github\.com\/rtk-ai\/rtk\/releases\/download\/v1\.2\.0\/rtk-x86_64-unknown-linux-musl\.tar\.gz/);
@@ -158,7 +158,9 @@ test('proxy env names ride along on steps that download; no values', () => {
 test('planning is pure: the same probe gives the same plan and does not mutate it', () => {
   const p = bare('darwin', { done: ['prereq:nvm'] });
   const snap = JSON.stringify(p);
-  assert.deepEqual(planPrereqs(p), planPrereqs(p));
+  const plan = planPrereqs(p);
+  assert.deepEqual(planPrereqs(JSON.parse(snap)), plan);
+  assert.equal(by(plan, 'nvm').skipIf, 'finished in an earlier run');
   assert.equal(JSON.stringify(p), snap);
 });
 

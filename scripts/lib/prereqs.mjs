@@ -12,10 +12,16 @@ import { satisfies, compare, minVersion, nvmInstallArgv } from './node-runtime.m
 
 const VERIFY_SHA = fileURLToPath(new URL('./verify-sha256.mjs', import.meta.url));
 
-// nvm-sh install script and nvm-windows setup: versions and the setup hash come from tests/ci-downloads.json (checked 2026-11-11).
-// The install.sh hash is not pinned anywhere yet. VERIFY
-const NVM_VERSION = 'v0.41.0';
-const NVM_INSTALL_URL = `https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh`;
+// A download pin without its url or sha256 must stop the planner at import time: never plan an unverified download.
+const downloadPin = (key) => {
+  const p = PINS[key];
+  if (!p?.url || !p?.sha256) throw new Error(`${key} in core/pins.json needs a url and a sha256: refusing to plan an unverified download`);
+  return p;
+};
+const NVM_INSTALLER = downloadPin('nvm-installer');
+const UV_INSTALLER = downloadPin('uv-installer');
+
+// nvm-windows setup: version and hash are checked against tests/ci-downloads.json (2026-11-11).
 const NVM_WIN = {
   url: 'https://github.com/coreybutler/nvm-windows/releases/download/v2.0.1/nvm-2.0.1-x64-setup.exe',
   sha256: '2ba6ab6290fdc7d1e608e76c97577ca6e1df772b2d59ab8ebc01e10788de8e57',
@@ -25,9 +31,7 @@ const NVM_WIN_INSTALL_24 = ['powershell', '-NoProfile', '-NonInteractive', '-Com
   "foreach ($n in 'NVM_HOME', 'NVM_SYMLINK') { $v = [Environment]::GetEnvironmentVariable($n, 'User'); if (-not $v) { $v = [Environment]::GetEnvironmentVariable($n, 'Machine') }; if ($v) { Set-Item \"env:$n\" $v } }; " +
   "if (-not $env:NVM_HOME) { Write-Error 'NVM_HOME is not set: nvm-windows did not install'; exit 1 }; & (Join-Path $env:NVM_HOME 'nvm.exe') install 24; exit $LASTEXITCODE"];
 // Homebrew installer: commit and sha256 pinned in core/pins.json. VERIFY (unattended behaviour).
-// The uv installer is unpinned (current script). VERIFY
 const BREW = PINS['homebrew-installer'];
-const UV_INSTALL_URL = 'https://astral.sh/uv/install.sh';
 
 // Newest `engines.node` floor among the pinned tools; Node 24 is installed under nvm only when nothing meets it.
 const toolFloor = () => ['context-mode', 'gsd-core'].map((k) => PINS[k]?.node).filter(Boolean)
@@ -149,8 +153,8 @@ export function planPrereqs(probe) {
     const script = P.join(tmp, 'nvm-install.sh');
     add({
       id: 'nvm', label: 'nvm', why: 'Node manager: lets the tools get Node 24 without touching your Node.',
-      // PROFILE=/dev/null keeps the installer away from the shell profile; the engine finds $NVM_DIR itself. Script hash VERIFY.
-      commands: [fetch(NVM_INSTALL_URL, script), ['env', `NVM_DIR=${nvmDir}`, 'PROFILE=/dev/null', 'bash', script]],
+      // PROFILE=/dev/null keeps the installer away from the shell profile; the engine finds $NVM_DIR itself.
+      commands: [fetch(NVM_INSTALLER.url, script), [node, VERIFY_SHA, script, NVM_INSTALLER.sha256], ['env', `NVM_DIR=${nvmDir}`, 'PROFILE=/dev/null', 'bash', script]],
       undo: nvmDirExisted ? [] : nvmUndo(nvmDir, home, minVersion(floor)[0]),
       skipIf: has.nvm ? 'nvm is installed' : null,
     });
@@ -171,7 +175,7 @@ export function planPrereqs(probe) {
 
   const uvScript = P.join(tmp, 'uv-install.sh');
   tool('uv', 'uv', 'Runs Serena (uvx).', has.uv,
-    !win && !pm ? [fetch(UV_INSTALL_URL, uvScript), ['sh', uvScript]] : route(['brew', 'install', 'uv'], 'astral-sh.uv', 'https://docs.astral.sh/uv/getting-started/installation/'), // direct script unpinned: VERIFY
+    !win && !pm ? [fetch(UV_INSTALLER.url, uvScript), [node, VERIFY_SHA, uvScript, UV_INSTALLER.sha256], ['sh', uvScript]] : route(['brew', 'install', 'uv'], 'astral-sh.uv', 'https://docs.astral.sh/uv/getting-started/installation/'),
     pm === 'brew' ? { undo: [['brew', 'uninstall', 'uv']] } : pm === 'winget' ? { undo: [['winget', 'uninstall', '--id', 'astral-sh.uv', '-e']] } : {});
   const rtk = !win && !pm ? (probe.rtkInstall ?? rtkInstall)(home, tmp, platform, arch) : null;
   tool('rtk', 'RTK', 'Compresses command output for the agents.', has.rtk,
