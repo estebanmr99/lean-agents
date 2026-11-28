@@ -7,7 +7,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { parse } from 'jsonc-parser';
-import { configHome, envDir, sys32 } from './system.mjs';
+import { configHome, envDir, sys32, comspec } from './system.mjs';
 import { configPath } from './adapters/opencode-v2.mjs';
 import { PINS } from './pins.mjs';
 
@@ -220,7 +220,7 @@ export async function probePlugins(home, { bin = 'opencode', fsx = fs, spawnFn =
     const port = await freePort();
     const password = `probe-${process.pid}-${port}`;
     const serve = ['serve', '--hostname', '127.0.0.1', '--port', String(port)];
-    child = spawnFn(win ? env.ComSpec ?? 'cmd.exe' : bin, win ? ['/d', '/c', bin, ...serve] : serve, {
+    child = spawnFn(win ? comspec(env) : bin, win ? ['/d', '/c', bin, ...serve] : serve, {
       cwd: tmp, stdio: 'ignore', env: { PATH: env.PATH, HOME: tmp, USERPROFILE: tmp, ...(win ? winEnv(tmp, env) : {}), ...xdg, OPENCODE_SERVER_PASSWORD: password },
     });
     let spawnError = null;

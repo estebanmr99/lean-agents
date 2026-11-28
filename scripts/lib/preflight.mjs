@@ -71,8 +71,10 @@ export function findCopies(bin, { path: pathVar, platform = process.platform, en
 export const parseRegPath = (text) => text.match(/^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im)?.[1] ?? '';
 
 const REG_KEYS = { user: 'HKCU\\Environment', machine: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment' };
+// A relative or empty SystemRoot/SYSTEMROOT is not trusted: a bare reg.exe would be looked up in the cwd (#640).
+export const regPath = (env = process.env) => path.win32.join([env.SystemRoot, env.SYSTEMROOT].find((r) => typeof r === 'string' && path.win32.isAbsolute(r)) || 'C:\\Windows', 'System32', 'reg.exe');
 export function readWinPathFromRegistry(env = process.env) {
-  const reg = path.win32.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', 'reg.exe');
+  const reg = regPath(env);
   const get = (key) => { const r = spawnSync(reg, ['query', key, '/v', 'Path'], { encoding: 'utf8', timeout: 10000 }); return r.status === 0 ? parseRegPath(r.stdout) : ''; };
   return { user: get(REG_KEYS.user), machine: get(REG_KEYS.machine) };
 }

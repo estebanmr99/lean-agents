@@ -14,6 +14,9 @@ const isWin = process.platform === 'win32';
 // A relative or empty SystemRoot is not trusted; fall back to the standard install folder (#640).
 export const sys32 = (...parts) => path.win32.join(typeof process.env.SystemRoot === 'string' && path.win32.isAbsolute(process.env.SystemRoot) ? process.env.SystemRoot : 'C:\\Windows', 'System32', ...parts);
 
+// A relative or empty ComSpec is not trusted: cmd.exe would be looked up (and found in the cwd) by libuv (#640).
+export const comspec = (env = process.env) => (typeof env.ComSpec === 'string' && path.win32.isAbsolute(env.ComSpec) ? env.ComSpec : sys32('cmd.exe'));
+
 // `where` searches the current folder before PATH (#630); on Windows, drop a cwd match unless the cwd is on PATH.
 export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = fs.realpathSync.native) {
   // os.tmpdir() and PATH may spell a folder in 8.3 short form while `where` prints the long form (#630).
@@ -54,7 +57,7 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
   if (/\.exe$/i.test(full)) return { file: full, args, opts: {} };
   // The file in plain quotes (a Windows path cannot hold `"`): a ^-escaped path breaks the shim's own %~dp0.
   const line = [`"${full}"`, ...args.map(cmdArg)].join(' ');
-  return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
+  return { file: comspec(), args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
 export const spawnFor = (argv, opts = {}) => {
@@ -69,9 +72,9 @@ export const spawnFor = (argv, opts = {}) => {
 // Windows .cmd/.bat files run through cmd.exe /d /s /c "<quoted file> <args>" (#475): no shell option, and a path with a cmd
 // metacharacter is refused (null) instead of being quoted. Args are fixed words from callers, so they need no quoting.
 const CMD_UNSAFE = /["&|<>^%]/;
-export function cmdInvocation(file, args = [], comspec = process.env.ComSpec || 'cmd.exe') {
+export function cmdInvocation(file, args = [], runner = comspec()) {
   if (CMD_UNSAFE.test(file) || args.some((a) => !/^[\w.=-]+$/.test(a))) return null;
-  return { file: comspec, argv: ['/d', '/s', '/c', `"${[`"${file}"`, ...args].join(' ')}"`] };
+  return { file: runner, argv: ['/d', '/s', '/c', `"${[`"${file}"`, ...args].join(' ')}"`] };
 }
 
 // The version string as the binary prints it, pre-release tag included (2.0.1-beta): what an undo must reinstall.

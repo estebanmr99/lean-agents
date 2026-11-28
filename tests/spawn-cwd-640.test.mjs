@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { probeSpawn, probeToolCall } from '../scripts/lib/inventory.mjs';
 import { git, gitArgv, orcaArgv, orcaAvailable } from '../scripts/lib/parallel.mjs';
-import { sys32 } from '../scripts/lib/system.mjs';
+import { sys32, cmdInvocation, spawnArgs } from '../scripts/lib/system.mjs';
 import { taskkillPath as pluginTaskkill } from '../scripts/lib/plugin-health.mjs';
 import { taskkillPath as proxyTaskkill } from '../tools/code-mode-proxy/upstream.mjs';
 
@@ -86,11 +86,36 @@ test('#640: production orcaAvailable() spawns the absolute .exe resolved on win3
   assert.equal(r, true);
 });
 
+test('a missing or relative ComSpec never runs a cmd.exe from the cwd', async () => {
+  const { comspec } = await import('../scripts/lib/system.mjs');
+  const old = process.env.ComSpec;
+  try {
+    delete process.env.ComSpec;
+    assert.equal(path.win32.isAbsolute(comspec()), true);
+    assert.equal(comspec().endsWith('\\System32\\cmd.exe'), true);
+    const s = spawnArgs('npm', [], 'win32', () => ['C:\\x\\npm.cmd']);
+    assert.equal(path.win32.isAbsolute(s.file), true);
+    assert.equal(s.file.endsWith('\\System32\\cmd.exe'), true);
+    assert.equal(cmdInvocation('C:\\x\\npm.cmd', [], undefined).file.endsWith('\\System32\\cmd.exe'), true);
+    process.env.ComSpec = 'evil\\cmd.exe';
+    assert.equal(comspec().startsWith('C:\\Windows'), true);
+    assert.equal(comspec({ ComSpec: 'evil\\cmd.exe' }).startsWith('C:\\Windows'), true);
+    assert.equal(spawnArgs('npm', [], 'win32', () => ['C:\\x\\npm.cmd']).file.startsWith('C:\\Windows'), true);
+    assert.equal(comspec({ ComSpec: 'D:\\Tools\\cmd.exe' }), 'D:\\Tools\\cmd.exe');
+  } finally {
+    if (old === undefined) delete process.env.ComSpec; else process.env.ComSpec = old;
+  }
+});
+
 test('#640: a relative SystemRoot falls back to C:\\Windows for sys32 and both taskkill paths', async () => {
+  const { regPath } = await import('../scripts/lib/preflight.mjs');
   const old = process.env.SystemRoot;
   process.env.SystemRoot = 'evil';
   try {
     assert.equal(sys32('taskkill.exe').startsWith('C:\\Windows'), true);
+    assert.equal(regPath({ SystemRoot: 'evil' }).startsWith('C:\\Windows'), true);
+    assert.equal(regPath({ SYSTEMROOT: 'evil' }).startsWith('C:\\Windows'), true);
+    assert.equal(regPath({ SystemRoot: 'D:\\Tools' }), 'D:\\Tools\\System32\\reg.exe');
     assert.equal(pluginTaskkill().startsWith('C:\\Windows'), true);
     const proxy = await import('../tools/code-mode-proxy/upstream.mjs?systemroot=evil-640');
     assert.equal(proxy.taskkillPath().startsWith('C:\\Windows'), true);
