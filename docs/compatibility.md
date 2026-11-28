@@ -880,8 +880,10 @@ Pinned by full commit SHA; the tag is the trailing comment in each workflow.
 
 | Action | Tag | SHA | Release date | Checked |
 | --- | --- | --- | --- | --- |
-| `github/codeql-action` (`init`, `analyze`, `upload-sarif`) | v4.39.3 | `33d7b85da1a04171e211befe2c739303b9a4c066` | 2026-11-14 or earlier (the coordinator confirmed 14+ days old on 2026-11-28; exact date **VERIFY**) | 2026-11-28 |
-| `ossf/scorecard-action` | v2.5.0 | `fa7117db83c52d787ae5a89f350999701505d78e` | 2026-11-14 or earlier (as above; exact date **VERIFY**) | 2026-11-28 |
-| `google/osv-scanner-action/osv-scanner-action` | v2.7.1 | `32d3cd482bdadfb38b186c0ad1b031902d55d932` | 2026-11-14 or earlier (as above; exact date **VERIFY**) | 2026-11-28 |
+| `github/codeql-action` (`init`, `analyze`, `upload-sarif`) | v4.39.3 | `33d7b85da1a04171e211befe2c739303b9a4c066` | 2026-11-04 | 2026-11-28 |
+| `ossf/scorecard-action` | v2.5.0 | `fa7117db83c52d787ae5a89f350999701505d78e` | 2026-10-12 | 2026-11-28 |
+| `google/osv-scanner-action/osv-scanner-action` | v2.7.1 | `32d3cd482bdadfb38b186c0ad1b031902d55d932` | 2026-11-11 | 2026-11-28 |
+
+Dates checked by the coordinator through the GitHub releases API on 2026-11-28.
 
 `npm audit signatures` verifies the registry signatures of every installed dependency and fails on a missing or invalid one. It needs npm 8.15+ (**VERIFY**: not re-checked against the live docs here) and a reachable registry. Source: <https://docs.npmjs.com/cli/commands/npm-audit>, checked 2026-11-28.

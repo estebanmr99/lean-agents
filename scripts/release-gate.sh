@@ -79,6 +79,7 @@ fi
 
 ok=$(gh run list --repo "$repo" --commit "$sha" --workflow ci.yml --json conclusion --jq 'map(select(.conclusion == "success")) | length')
 [ "${ok:-0}" -gt 0 ] || { echo "::error::no successful ci.yml run for $sha" >&2; exit 1; }
+# OSV runs inside ci.yml's supply-chain job (push to main), so a green ci.yml run covers it; no second OSV call here.
 
 # Same result for the CodeQL scan; ci.yml green does not cover a separate workflow.
 codeql_ok=$(gh run list --repo "$repo" --commit "$sha" --workflow codeql.yml --json conclusion --jq 'map(select(.conclusion == "success")) | length')

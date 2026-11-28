@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const SCRIPT = path.resolve(import.meta.dirname, '..', 'scripts', 'release-gate.sh');
+const RELEASE_WORKFLOW = path.resolve(import.meta.dirname, '..', '.github', 'workflows', 'release.yml');
 // The gate is bash 3.2, like macOS; Windows has no bash to run it against.
 const SKIP = process.platform === 'win32' && 'the gate is a bash script; release.yml runs it on ubuntu-latest';
 const PASSING_AUDIT = '# Audit 9.9.9\n\n## Summary\n\n- ok\n\n## Findings and issues\n\n- none\n';
@@ -181,6 +182,16 @@ test('fails when npm audit signatures exits 1', SKIP, () => {
   const r = gate(dir);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /npm audit signatures failed for this checkout/);
+});
+
+// release.yml's gate step runs `npm audit signatures`, so the lockfile packages must be installed before it.
+test('release.yml installs package-lock before it runs release-gate.sh', () => {
+  const text = fs.readFileSync(RELEASE_WORKFLOW, 'utf8');
+  const install = text.indexOf('\n      - run: npm ci\n');
+  const gateStep = text.indexOf('bash scripts/release-gate.sh');
+  assert.notEqual(install, -1, 'no `- run: npm ci` step in release.yml');
+  assert.notEqual(gateStep, -1, 'no release-gate.sh step in release.yml');
+  assert.ok(install < gateStep, 'release.yml runs release-gate.sh before npm ci');
 });
 
 // #587: a checkout behind the gated SHA would gate its own stale pins, so it fails before any gh call.
