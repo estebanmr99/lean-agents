@@ -8,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { applyJsonEdits, revertJsonEdits, plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
-import { diffModels } from '../scripts/models-refresh.mjs';
 import { releaseNotes } from '../scripts/release.mjs';
 import { prereqFor, antigravityPrereqs, bunInstall, bunPathCommand } from '../scripts/lib/system.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
@@ -16,10 +15,9 @@ import { detectTerminals, terminalCommands, gitBashActions, stillNeeded, shellNo
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { shellEdit } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { npmSpec, PINS } from '../scripts/lib/pins.mjs';
-import { compare as compareVersions } from '../scripts/lib/node-runtime.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'vertex-gemini', '--adhd-always', '--ponytail-mode', 'lite'];
+const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'vertex-gemini'];
 
 // The host Node must not decide whether Context Mode is planned (it needs Node 24.15+); child engines inherit this.
 process.env.LEAN_AGENTS_NODE ??= '24.22.2';
@@ -123,7 +121,7 @@ test('--uninstall --dry-run lists what it undoes without running commands', () =
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
 
   const out = lean(home, ['--uninstall', '--yes', '--no-exec', '--dry-run']);
-  assert.match(out, /This restores \d+ files and undoes 3 commands\./);
+  assert.match(out, /This restores \d+ files and undoes 2 commands\./);
   assert.match(out, /- undo: do another thing \(claude\)/);
   assert.match(out, /- undo: do something/);
   assert.doesNotMatch(out, /do without undo/);
@@ -200,40 +198,7 @@ test('rules say when to use each installed tool', () => {
   assert.doesNotMatch(rules, /Serena|\{\{/);
 });
 
-test('OpenCode 1.x gets singular keys, no Context Mode MCP, and a clean uninstall', () => {
-  const home = userHome();
-  const before = snapshot(home);
-  assert.match(lean(home, ['--dry-run', '--yes', '--no-exec', '--agents', 'opencode-v1', '--tools', 'context-mode', '--lang', 'en']), /npm install -g context-mode@\d/);
-  const args = ['--yes', '--no-exec', '--agents', 'opencode-v1', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'anthropic-api', '--ponytail-mode', 'lite'];
-  lean(home, args);
-  const oc = parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8'), [], { allowTrailingComma: true });
-  assert.equal(oc.agent.plan.model, 'anthropic/claude-opus-5-5');
-  assert.ok(oc.mcp.serena.enabled && oc.mcp.playwright.enabled);
-  assert.equal(oc.mcp['context-mode'], undefined);
-  assert.deepEqual(oc.plugin, [npmSpec('context-mode'), npmSpec('ponytail'), npmSpec('opencode-dcp')]);
-  assert.equal(oc.compaction.reserved, 40000);
-  assert.equal(oc.autoupdate, false);
-  assert.equal(oc.experimental.openTelemetry, false);
-  assert.deepEqual(oc.disabled_providers, ['opencode']);
-  assert.equal(oc.agents ?? oc.plugins ?? oc.update ?? oc.policies, undefined, 'no 2.x keys');
-  const dcp = parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'dcp.jsonc'), 'utf8'));
-  assert.deepEqual([dcp.compress.minContextLimit, dcp.compress.maxContextLimit], [100000, 160000]);
-
-  lean(home, ['--uninstall', '--yes', '--no-exec']);
-  const now = snapshot(home);
-  const left = Object.keys(now).filter((f) => !f.startsWith('.config/lean-agents/'));
-  assert.deepEqual(left.sort(), Object.keys(before).sort(), 'no files may be left behind');
-  assert.equal(now['.config/opencode/opencode.jsonc'], before['.config/opencode/opencode.jsonc']);
-});
-
-test('OpenCode 1.x and 2.x cannot be configured together', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v1,opencode-v2'], { encoding: 'utf8' });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /pick one/);
-});
-
-test('unknown tools are rejected and DCP only applies to OpenCode 1.x', () => {
+test('unknown tools are rejected and --all-tools includes active optional tools', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const base = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--privacy', 'standard', '--lang', 'en', '--profile', 'anthropic-api'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...base, '--tools', 'playwrite'], { encoding: 'utf8' });
@@ -241,7 +206,7 @@ test('unknown tools are rejected and DCP only applies to OpenCode 1.x', () => {
   assert.match(r.stderr, /unknown tools: playwrite/);
   lean(home, [...base, '--all-tools']);
   const { tools } = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8')).options;
-  assert.ok(tools.includes('playwright') && !tools.includes('dcp'));
+  assert.ok(tools.includes('playwright') && tools.includes('serena') && tools.includes('copilot-usage'));
 });
 
 test('json edits round-trip', () => {
@@ -255,13 +220,12 @@ test('json edits round-trip', () => {
   assert.equal(revertJsonEdits(text, applied), original);
 });
 
-test('XDG_CONFIG_HOME inside --home moves the OpenCode and Ponytail config', () => {
+test('XDG_CONFIG_HOME inside --home moves the OpenCode config', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const xdg = path.join(home, 'xdg');
   lean(home, [...ALL, '--agents', 'opencode-v2'], { ...process.env, XDG_CONFIG_HOME: xdg });
   assert.ok(fs.existsSync(path.join(xdg, 'opencode', 'opencode.jsonc')));
   assert.ok(fs.existsSync(path.join(xdg, 'opencode', 'agents', 'planner.md')));
-  if (process.platform !== 'win32') assert.ok(fs.existsSync(path.join(xdg, 'ponytail', 'config.json')));
   assert.ok(!fs.existsSync(path.join(home, '.config', 'opencode')));
 });
 
@@ -276,9 +240,8 @@ test('XDG_CONFIG_HOME outside --home is ignored, so a test run cannot escape', (
 test('a failed install command exits 1 and still records state', { skip: process.platform === 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  for (const name of ['rtk', 'context-mode']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // the lean-update skill install
-  const args = ['--yes', '--agents', 'opencode-v1', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
+  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.2.0" && exit 0\nexit 1\n', { mode: 0o755 });
+  const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /2 step\(s\) failed/);
@@ -317,33 +280,30 @@ test('--update replaces a stale settings.json hash from before #470; a user key 
   const settings = path.join(home, '.claude', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, '{"model":"opus"}\n');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home };
+  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
-  const setup = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'ponytail', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
+  const setup = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const inst = run(...setup);
   assert.equal(inst.status, 0, inst.stdout + inst.stderr);
 
-  // A 1.2.1 state: the hash came from the json step, before `claude plugin` added the keys below.
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   for (const f of state.files) if (f.path === settings) { delete f.userHash; delete f.ignore; }
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
   const before = parse(fs.readFileSync(settings, 'utf8'));
-  // ponytail only: on Node < 24.15 context-mode runs as an MCP server and its plugin keys are not ours.
-  before.enabledPlugins = { 'ponytail@ponytail': true };
+  before.enabledPlugins = { 'context-mode@context-mode': true };
   before.extraKnownMarketplaces = {
-    ponytail: { source: { source: 'github', repo: 'DietrichGebert/ponytail' } },
+    'context-mode': { source: { source: 'github', repo: 'mksglu/context-mode', ref: PINS['context-mode-plugin'].version } },
   };
   fs.writeFileSync(settings, `${JSON.stringify(before, null, 2)}\n`);
-  const row = () => run('--doctor').stdout.split('\n').find((l) => /^(ok|changed|error)\s+\S*\.claude[\\/]settings\.json/.test(l));
+  const row = () => run('--doctor', '--no-exec').stdout.split('\n').find((l) => /^(ok|changed|error)\s+\S*\.claude[\\/]settings\.json/.test(l));
   assert.match(row(), /edited since install/, 'the stale hash must show before --update');
 
   const upd = run('--update', '--no-exec', '--yes');
   assert.equal(upd.status, 0, upd.stdout + upd.stderr);
   assert.doesNotMatch(row(), /edited since install/);
 
-  // A key lean-agents does not write is still the user's edit.
   const after = parse(fs.readFileSync(settings, 'utf8'));
   after.myOwnKey = 1;
   fs.writeFileSync(settings, `${JSON.stringify(after, null, 2)}\n`);
@@ -353,10 +313,9 @@ test('--update replaces a stale settings.json hash from before #470; a user key 
 test('--update refreshes the user hash only when the file is exactly lean-agents\' JSON plus plugin keys (#492)', () => {
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const plugins = {
-    enabledPlugins: { 'context-mode@context-mode': true, 'ponytail@ponytail': true },
+    enabledPlugins: { 'context-mode@context-mode': true },
     extraKnownMarketplaces: {
-      'context-mode': { source: { source: 'github', repo: 'mksglu/context-mode' } },
-      ponytail: { source: { source: 'github', repo: 'DietrichGebert/ponytail' } },
+      'context-mode': { source: { source: 'github', repo: 'mksglu/context-mode', ref: PINS['context-mode-plugin'].version } },
     },
   };
   const setup = () => {
@@ -364,11 +323,10 @@ test('--update refreshes the user hash only when the file is exactly lean-agents
     const settings = path.join(home, '.claude', 'settings.json');
     fs.mkdirSync(path.dirname(settings), { recursive: true });
     fs.writeFileSync(settings, '{"model":"opus"}\n');
-    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home };
+    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
     const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
-    const inst = run('--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode,ponytail', '--privacy', 'standard', '--lang', 'en', '--profile', 'none');
+    const inst = run('--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none');
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
-    // A 1.2.1 state: no user-only hash, so --doctor compares the whole file.
     const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
     const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     for (const f of state.files) if (f.path === settings) { delete f.userHash; delete f.ignore; }
@@ -379,7 +337,7 @@ test('--update refreshes the user hash only when the file is exactly lean-agents
       fs.writeFileSync(settings, `${JSON.stringify(j, null, 2)}\n`);
       return j;
     };
-    const row = () => run('--doctor').stdout.split('\n').find((l) => /^(ok|changed|error)\s+\S*\.claude[\\/]settings\.json/.test(l));
+    const row = () => run('--doctor', '--no-exec').stdout.split('\n').find((l) => /^(ok|changed|error)\s+\S*\.claude[\\/]settings\.json/.test(l));
     const update = () => {
       const r = run('--update', '--no-exec', '--yes');
       assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -387,23 +345,20 @@ test('--update refreshes the user hash only when the file is exactly lean-agents
     return { home, settings, run, write, row, update };
   };
 
-  // (a) A user key present before --update is not blessed by the hash refresh.
   const a = setup();
   a.write({ myOwnKey: 1 });
   assert.match(a.row(), /edited since install/, 'the stale hash shows before --update');
   a.update();
   assert.match(a.row(), /edited since install/, 'a user key before --update still shows edited');
 
-  // (b) A user hook present before --update is not blessed either.
   const b = setup();
   b.write({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'echo mine' }] }] } });
   b.update();
   assert.match(b.row(), /edited since install/, 'a user hook before --update still shows edited');
 
-  // (c) A changed marketplace repo is an edit, not one of our keys.
   const c = setup();
   const cj = c.write();
-  cj.extraKnownMarketplaces.ponytail.source.repo = 'someone/other';
+  cj.extraKnownMarketplaces['context-mode'].source.repo = 'someone/other';
   fs.writeFileSync(c.settings, `${JSON.stringify(cj, null, 2)}\n`);
   c.update();
   assert.match(c.row(), /edited since install/, 'a changed marketplace repo still shows edited');
@@ -443,7 +398,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
     fs.writeFileSync(path.join(bin, 'rtk'), `#!/bin/sh\necho "rtk ${v}"\n`, { mode: 0o755 });
-    const args = ['--yes', '--dry-run', '--json', '--agents', 'opencode-v1', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
+    const args = ['--yes', '--dry-run', '--json', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
     assert.equal(r.status, 0, r.stderr);
     return { rtkSteps: JSON.parse(r.stdout).commands.filter((c) => c.run.some((a) => a[0] === 'rtk')).length, err: r.stderr };
@@ -457,7 +412,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 0.42.0"\n', { mode: 0o755 });
-  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v1', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
+  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
   const doc = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor'], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.match(doc.stdout, /rtk on PATH.*0\.42\.0, older than v1\.2\.0/);
 });
@@ -466,32 +421,15 @@ test('winget installs accept agreements, or they stop at a prompt without a TTY'
   for (const tool of ['rtk', 'serena']) assert.ok(prereqFor(tool, 'winget').install[0].includes('--accept-package-agreements'));
 });
 
-const NEW = ['--yes', '--no-exec', '--agents', 'copilot-cli,antigravity', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'none', '--adhd-always', '--ponytail-mode', 'off'];
+const NEW = ['--yes', '--no-exec', '--agents', 'antigravity', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'];
 
-test('Copilot CLI and Antigravity: files, kept user values, full uninstall', () => {
+test('Antigravity: files, kept user values, full uninstall', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const copilot = path.join(home, '.copilot');
   const gemini = path.join(home, '.gemini', 'config');
-  fs.mkdirSync(copilot, { recursive: true });
   fs.mkdirSync(gemini, { recursive: true });
-  fs.writeFileSync(path.join(copilot, 'copilot-instructions.md'), '# mine\n');
-  fs.writeFileSync(path.join(copilot, 'mcp-config.json'), '{\n  "mcpServers": { "playwright": { "type": "http", "url": "https://mine" } }\n}\n');
   fs.writeFileSync(path.join(gemini, 'mcp_config.json'), '{\n  // keep me\n  "mcpServers": {}\n}\n');
   const before = snapshot(home);
   lean(home, NEW);
-
-  const rules = fs.readFileSync(path.join(copilot, 'copilot-instructions.md'), 'utf8');
-  assert.match(rules, /^# mine/);
-  assert.match(rules, /lean-agents:start/);
-  const mcp = JSON.parse(fs.readFileSync(path.join(copilot, 'mcp-config.json'), 'utf8')).mcpServers;
-  assert.equal(mcp.playwright.url, 'https://mine');
-  assert.equal(mcp.serena.type, 'local');
-  assert.equal(mcp.serena.command, 'uvx');
-  assert.ok(!mcp['context-mode'], 'Context Mode comes from the plugin, never also as MCP');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(copilot, 'settings.json'), 'utf8')).autoUpdate, false);
-  const agent = fs.readFileSync(path.join(copilot, 'agents', 'explore.agent.md'), 'utf8');
-  assert.match(agent, /^model: claude-haiku-5\.5$/m);
-  assert.match(agent, /^tools: \["read","search"\]$/m);
 
   assert.match(fs.readFileSync(path.join(gemini, 'rules', 'lean-agents.md'), 'utf8'), /managed by lean-agents/);
   const agy = fs.readFileSync(path.join(gemini, 'agents', 'planner.md'), 'utf8');
@@ -509,12 +447,10 @@ test('Copilot CLI and Antigravity: files, kept user values, full uninstall', () 
 test('--all-tools leaves out opt-in tools; --tools adds them', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const all = lean(home, [...NEW, '--dry-run']);
-  assert.ok(!all.includes('gsd-core'));
-  assert.match(all, /tools: .*codeburn/);
-  assert.ok(!/tools: .*autoskills/.test(all));
-  const some = lean(home, [...NEW, '--dry-run', '--tools', 'gsd,autoskills']);
-  assert.match(some, /@opengsd\/gsd-core@\d[\d.]* --copilot --global/);
-  assert.match(some, /@opengsd\/gsd-core@\d[\d.]* --antigravity --global/);
+  assert.ok(!/tools: .*playwright-extension/.test(all));
+  assert.match(all, /tools: .*serena/);
+  const some = lean(home, [...NEW, '--dry-run', '--tools', 'playwright-extension']);
+  assert.match(some, /tools: .*playwright-extension/);
 });
 
 test('--no-core installs only the listed tools, and --update keeps it', () => {
@@ -545,42 +481,15 @@ test('--update --dry-run --no-exec runs no version probe and survives an unreada
   assert.deepEqual(fs.readdirSync(home).filter((n) => n.startsWith('probed-')), []);
 });
 
-test('GSD plans --cursor and skips agents without an installer instead of crashing', () => {
+test('Context Mode v2: Antigravity skips with a note', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const out = lean(home, ['--no-exec', '--yes', '--dry-run', '--agents', 'cursor,vscode-copilot', '--tools', 'gsd']);
-  assert.match(out, /@opengsd\/gsd-core@\d[\d.]* --cursor --global/);
-  assert.match(out, /no installer for vscode-copilot: skipped/);
-});
-
-test('Context Mode v2: Copilot CLI adds only the MCP server (undo: mcp remove), Antigravity skips with a note', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'copilot-cli,antigravity', '--tools', 'context-mode', '--lang', 'en']);
-  assert.match(out, /\$ node .*copilot-context-mode\.mjs/);
-  assert.match(out, /context-mode setup --print copilot-cli/);
+  const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'antigravity', '--tools', 'context-mode', '--lang', 'en']);
   assert.match(out, /no Antigravity agent id in v2\.1\.7/);
   assert.ok(!/plugin install/.test(out));
 });
 
-test('--uninstall leaves Copilot mcp-config.json valid (mcpServers present) or removes the file lean-agents created', () => {
-  const run = (home, before) => {
-    const file = path.join(home, '.copilot', 'mcp-config.json');
-    if (before) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, before); }
-    lean(home, ['--yes', '--no-exec', '--agents', 'copilot-cli', '--tools', 'serena', '--lang', 'en']);
-    // `copilot mcp add` / `remove` rewrite the file, so it no longer matches lean-agents' hash.
-    fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\n`);
-    lean(home, ['--uninstall', '--yes', '--no-exec']);
-    return file;
-  };
-  const created = run(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-')));
-  assert.ok(!fs.existsSync(created), 'a file lean-agents created is removed');
-  const kept = run(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-')), '{ "other": 1 }\n');
-  const after = JSON.parse(fs.readFileSync(kept, 'utf8'));
-  assert.equal(after.other, 1);
-  assert.deepEqual(after.mcpServers, {});
-});
-
 test('--doctor reports a skipped Context Mode as a note, not an error', () => {
-  const state = { version: 'test', options: { agents: ['copilot-cli'], tools: ['rtk', 'context-mode'], privacy: 'standard' }, files: [], commands: [] };
+  const state = { version: 'test', options: { agents: ['opencode-v2'], tools: ['rtk', 'context-mode'], privacy: 'standard' }, files: [], commands: [] };
   const rows = [];
   const log = console.log;
   console.log = (line) => rows.push(String(line));
@@ -604,13 +513,12 @@ function fakeNvm(versions, home) {
 }
 const oldNode = (nvm, extra = {}) => ({ ...process.env, LEAN_AGENTS_NODE: '22.20.0', NVM_DIR: nvm, ...extra });
 
-test('the engine drops Context Mode and GSD on an old Node without nvm, with the one-line reason', () => {
+test('the engine drops Context Mode on an old Node without nvm, with the one-line reason', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const plan = (node) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'copilot-cli', '--tools', 'context-mode,gsd', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: node, NVM_DIR: path.join(home, 'no-nvm') });
+  const plan = (node) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: node, NVM_DIR: path.join(home, 'no-nvm') });
   const old = plan('22.23.4');
   assert.match(old, /context-mode needs Node >=24\.15\.0, found 22\.23\.4: skipped\. Install nvm or Node 24\.15\+, then run --update\./);
-  assert.match(old, /gsd needs Node >=24\.0\.0, found 22\.23\.4: skipped/);
-  assert.ok(!/tools: .*(context-mode|gsd)/.test(old));
+  assert.ok(!/tools: .*context-mode/.test(old));
   const current = plan('24.22.2');
   assert.ok(!/needs Node/.test(current));
   assert.match(current, /tools: .*context-mode/);
@@ -714,125 +622,22 @@ test('a Node that nvm has to install is planned with nvm install <major>, an unc
   assert.ok(!fs.existsSync(path.join(nvm, 'versions', 'node', 'v24.22.2')), 'a dry run installs nothing');
 });
 
-test('copilot-context-mode.mjs finds the package next to the linked command, and says where it looked when it cannot', { skip: process.platform === 'win32' }, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-cm-'));
-  const nodeDir = path.dirname(process.execPath);
-  const tools = path.join(tmp, 'tools');
-  fs.mkdirSync(tools);
-  // Only node and npm: a real global context-mode on the developer's PATH must not leak in.
-  for (const bin of ['node', 'npm']) fs.symlinkSync(path.join(nodeDir, bin), path.join(tools, bin));
-  const stub = path.join(tmp, 'stub');
-  fs.mkdirSync(stub);
-  fs.writeFileSync(path.join(stub, 'copilot'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${tmp}/calls.txt"\n`, { mode: 0o755 });
-  const run = (extra) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'copilot-context-mode.mjs')], {
-    encoding: 'utf8',
-    env: { ...process.env, HOME: tmp, NPM_CONFIG_PREFIX: path.join(tmp, 'elsewhere'), PATH: [...extra, stub, tools].join(path.delimiter) },
-  });
-  // Windows-style layout: the shim sits next to node_modules, and `npm root -g` points somewhere else.
-  const prefix = path.join(tmp, 'prefix');
-  fs.mkdirSync(path.join(prefix, 'node_modules', 'context-mode'), { recursive: true });
-  fs.writeFileSync(path.join(prefix, 'node_modules', 'context-mode', 'server.mjs'), '');
-  fs.writeFileSync(path.join(prefix, 'context-mode'), '#!/bin/sh\n', { mode: 0o755 });
-  const found = run([prefix]);
-  assert.equal(found.status, 0, found.stderr);
-  assert.match(fs.readFileSync(path.join(tmp, 'calls.txt'), 'utf8'), new RegExp(`mcp add context-mode -- .*${path.join('prefix', 'node_modules', 'context-mode', 'server.mjs').replace(/[\\/]/g, '[\\\\/]')} --agent copilot-cli`));
-  const missing = run([]);
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /context-mode 2 not found under npm root -g \(looked in: .*elsewhere.*\); run npm i -g context-mode@2\.1\.4/);
-});
-
-test('GSD defaults use profile models, and existing defaults survive uninstall', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const file = path.join(home, '.gsd', 'defaults.json');
-  fs.mkdirSync(path.dirname(file));
-  const mine = '{\n  "model_overrides": { "gsd-planner": "mine" }\n}\n';
-  fs.writeFileSync(file, mine);
-  lean(home, [...NEW, '--agents', 'copilot-cli', '--tools', 'gsd']);
-  const on = JSON.parse(fs.readFileSync(file, 'utf8')).model_overrides;
-  assert.equal(on['gsd-planner'], 'mine');
-  assert.equal(on['gsd-debugger'], 'claude-opus-5.5');
-  assert.equal(on['gsd-plan-checker'], 'claude-haiku-5.5');
-  lean(home, ['--uninstall', '--yes', '--no-exec']);
-  assert.equal(fs.readFileSync(file, 'utf8'), mine);
-});
-
-test('every GSD defaults file maps agents to tiers of its profile', () => {
-  const dirs = fs.readdirSync(path.join(ROOT, 'profiles'), { withFileTypes: true }).filter((e) => e.isDirectory());
-  assert.ok(dirs.length >= 6);
-  for (const d of dirs) {
-    const profile = JSON.parse(fs.readFileSync(path.join(ROOT, 'profiles', `${d.name}.json`), 'utf8'));
-    const gsd = JSON.parse(fs.readFileSync(path.join(ROOT, 'profiles', d.name, 'gsd-defaults.json'), 'utf8'));
-    for (const tier of Object.values(gsd.model_overrides)) assert.ok(profile.tiers[tier], `${d.name}: ${tier}`);
-  }
-});
-
-test('adhd-skill flips the flag in every installed copy and back', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const a = path.join(home, '.claude', 'plugins', 'cache', 'i-have-adhd', 'i-have-adhd', '0.4.1', 'skills', 'i-have-adhd', 'SKILL.md');
-  const b = path.join(home, '.agents', 'skills', 'i-have-adhd', 'SKILL.md');
-  const text = '---\nname: i-have-adhd\ndisable-model-invocation: true\n---\nbody\n';
-  for (const f of [a, b]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
-  const script = (mode, h) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'adhd-skill.mjs'), mode, h], { encoding: 'utf8' }).status;
-  assert.equal(script('on', home), 0);
-  for (const f of [a, b]) assert.match(fs.readFileSync(f, 'utf8'), /disable-model-invocation: false/);
-  assert.equal(script('off', home), 0);
-  for (const f of [a, b]) assert.equal(fs.readFileSync(f, 'utf8'), text);
-  assert.equal(script('on', fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'))), 1, 'a missing skill must fail the install');
-});
-
-test('diffModels skips models the profile already uses and models with other outputs (issue #6)', () => {
-  const text = { output: ['text'] };
-  const catalog = { acme: { models: {
-    'k-3': { id: 'k-3', family: 'k', release_date: '2026-01-01', modalities: text },
-    'k-3.1-pro': { id: 'k-3.1-pro', family: 'k', release_date: '2026-02-01', modalities: text },
-    'f-1': { id: 'f-1', family: 'f', release_date: '2026-01-01', modalities: text },
-    'f-image': { id: 'f-image', family: 'f', release_date: '2026-03-01', modalities: { output: ['text', 'image'] } },
-  } } };
-  const tiers = { balanced: { model: 'acme/k-3' }, strong: { model: 'acme/k-3.1-pro' }, fast: { model: 'acme/f-1' } };
-  assert.deepEqual(diffModels([{ name: 'p', tiers }], catalog), { missing: [], newer: [] });
-  catalog.acme.models['f-2'] = { id: 'f-2', family: 'f', release_date: '2026-02-01' };
-  assert.deepEqual(diffModels([{ name: 'p', tiers }], catalog).newer, [{ profile: 'p', model: 'acme/f-1', latest: 'acme/f-2' }]);
-});
-
-test('diffModels reports missing IDs and newer family members, and skips aliases', () => {
-  const catalog = { acme: { models: {
-    'a-1': { id: 'a-1', family: 'a', release_date: '2026-01-01' },
-    'a-2': { id: 'a-2', family: 'a', release_date: '2026-02-01' },
-    'a-3': { id: 'a-3', family: 'a', release_date: '2026-03-01' },
-    'b-1': { id: 'b-1', family: 'b', release_date: '2026-09-01' },
-  } } };
-  const tiers = { fast: { model: 'acme/a-1' }, balanced: { model: 'acme/b-1' }, strong: { model: 'acme/gone' }, alias: { model: 'opus' } };
-  assert.deepEqual(diffModels([{ name: 'p', tiers }], catalog), {
-    missing: [{ profile: 'p', model: 'acme/gone' }],
-    newer: [{ profile: 'p', model: 'acme/a-1', latest: 'acme/a-3' }],
-  });
-});
-
 test('--home reaches child tools, and a failed undo exits 1', { skip: process.platform === 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const real = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-real-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   const rtk = path.join(bin, 'rtk');
-  fs.writeFileSync(rtk, '#!/bin/sh\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'context-mode'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // the lean-update skill install
+  fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.2.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
   const env = { ...process.env, HOME: real, XDG_CONFIG_HOME: path.join(real, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   const engine = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
-  const r = engine(['--yes', '--agents', 'opencode-v1', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
-  assert.equal(r.status, 0, r.stdout);
+  const r = engine(['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(!fs.existsSync(path.join(real, 'rtk-ran')));
   assert.equal(fs.readFileSync(path.join(home, 'rtk-ran'), 'utf8').trim(), path.join(home, '.config'));
 
   assert.notEqual(engine(['--uninstall', '--yes', '--no-exec']).status, 0, 'undo commands would be lost');
   fs.writeFileSync(rtk, '#!/bin/sh\nexit 1\n');
   assert.equal(engine(['--uninstall', '--yes']).status, 1);
-});
-
-test('GSD ignores --profile when no OpenCode agent is selected', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  lean(home, [...NEW, '--agents', 'copilot-cli', '--tools', 'gsd', '--profile', 'anthropic-api']);
-  const models = JSON.parse(fs.readFileSync(path.join(home, '.gsd', 'defaults.json'), 'utf8')).model_overrides;
-  assert.equal(models['gsd-debugger'], 'claude-opus-5.5');
 });
 
 test('--home drops XDG cache, data and state dirs outside it', () => {
@@ -885,8 +690,6 @@ const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--lang', 'en', '--profile
 const SWITCHES = {
   claude: (s) => Object.keys(parse(s['.claude/settings.json']).env).filter((k) => /^DISABLE_|NONESSENTIAL|DO_NOT_TRACK/.test(k)).sort(),
   'opencode-v2': (s) => { const c = parse(s['.config/opencode/opencode.jsonc'] ?? '{}'); return { share: c.share, update: c.update, policies: c.policies }; },
-  'opencode-v1': (s) => { const c = parse(s['.config/opencode/opencode.jsonc'] ?? '{}'); return { share: c.share, autoupdate: c.autoupdate, otel: c.experimental?.openTelemetry, disabled: c.disabled_providers }; },
-  'copilot-cli': (s) => parse(s['.copilot/settings.json'] ?? '{}').autoUpdate,
 };
 const switchesFor = (agents, flags) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
@@ -897,12 +700,10 @@ const switchesFor = (agents, flags) => {
 
 test('--network off turns every telemetry, update and outbound switch off and is recorded', () => {
   const deny = [{ effect: 'deny', action: 'provider.use', resource: 'opencode' }];
-  assert.deepEqual(switchesFor(['claude', 'opencode-v2', 'copilot-cli'], ['--network', 'off']), {
+  assert.deepEqual(switchesFor(['claude', 'opencode-v2'], ['--network', 'off']), {
     claude: ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'DISABLE_AUTOUPDATER', 'DISABLE_BUG_COMMAND', 'DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK'],
     'opencode-v2': { share: 'disabled', update: 'disable', policies: deny },
-    'copilot-cli': false,
   });
-  assert.deepEqual(switchesFor(['opencode-v1'], ['--network', 'off'])['opencode-v1'], { share: 'disabled', autoupdate: false, otel: false, disabled: ['opencode'] });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   lean(home, [...NET_BASE, '--agents', 'claude', '--network', 'off']);
   const { options } = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
@@ -911,10 +712,9 @@ test('--network off turns every telemetry, update and outbound switch off and is
 });
 
 test('--privacy strict equals --network off; --network on and the --yes default set no switch', () => {
-  const agents = ['claude', 'opencode-v2', 'copilot-cli'];
+  const agents = ['claude', 'opencode-v2'];
   assert.deepEqual(switchesFor(agents, ['--privacy', 'strict']), switchesFor(agents, ['--network', 'off']));
-  // Self-updaters are off for every managed install, whatever the network choice (#182).
-  const none = { claude: ['DISABLE_AUTOUPDATER'], 'opencode-v2': { share: undefined, update: 'disable', policies: undefined }, 'copilot-cli': false };
+  const none = { claude: ['DISABLE_AUTOUPDATER'], 'opencode-v2': { share: undefined, update: 'disable', policies: undefined } };
   assert.deepEqual(switchesFor(agents, ['--network', 'on']), none);
   assert.deepEqual(switchesFor(agents, []), none);
 });
@@ -922,7 +722,7 @@ test('--privacy strict equals --network off; --network on and the --yes default 
 test('the research agent keeps its web tools unless outbound is off', () => {
   const research = (flags) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-    lean(home, [...NET_BASE, '--agents', 'claude,copilot-cli', ...flags]);
+    lean(home, [...NET_BASE, '--agents', 'claude,vscode-copilot', ...flags]);
     const s = snapshot(home);
     return [s['.claude/agents/research.md'], s['.copilot/agents/research.agent.md']];
   };
@@ -953,26 +753,20 @@ test('--project drops the research agent web tools when outbound is off', () => 
 test('--network off still plans the tools you pick (privacy.md: the preset sets switches, it does not filter tools)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--lang', 'en', '--profile', 'anthropic-api', '--agents', 'claude', '--all-tools', '--network', 'off']);
-  for (const t of ['serena', 'codeburn', 'ponytail']) assert.match(out, new RegExp(t, 'i'));
+  for (const t of ['serena', 'playwright', 'caveman']) assert.match(out, new RegExp(t, 'i'));
 });
 
 test('one category flag overrides the preset', () => {
   const r = switchesFor(['claude', 'opencode-v2'], ['--network', 'off', '--auto-update', 'on']);
-  // an explicit --auto-update on writes no updater switch (#284)
   assert.deepEqual(r.claude, ['DISABLE_BUG_COMMAND', 'DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
   assert.equal(r['opencode-v2'].update, undefined);
-  const all = switchesFor(['claude', 'opencode-v1', 'copilot-cli'], ['--auto-update', 'on']);
-  assert.ok(!all.claude.includes('DISABLE_AUTOUPDATER') && all['opencode-v1'].autoupdate === undefined && all['copilot-cli'] === undefined);
-  // the choice is saved, so --update keeps it
+  const all = switchesFor(['claude', 'opencode-v2'], ['--auto-update', 'on']);
+  assert.ok(!all.claude.includes('DISABLE_AUTOUPDATER') && all['opencode-v2'].update === undefined);
   const kept2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   lean(kept2, [...NET_BASE, '--agents', 'claude', '--auto-update', 'on']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(kept2, '.config', 'lean-agents', 'state.json'), 'utf8')).options.keepUpdater, true);
   lean(kept2, ['--update', '--yes', '--no-exec']);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(kept2, '.claude', 'settings.json'), 'utf8')).env));
-  // a plain preset on keeps the managed default and says why
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  assert.match(lean(home, [...NET_BASE, '--agents', 'claude', '--network', 'on'], { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: home }), /auto-update: claude keep their own updater off because --update owns updates/);
-  // a DISABLE_AUTOUPDATER the user already exported is respected
   const envHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: envHome, DISABLE_AUTOUPDATER: '0' } });
   assert.equal(kept.status, 0, kept.stderr);
@@ -982,22 +776,21 @@ test('one category flag overrides the preset', () => {
   assert.match(bad.stderr, /--outbound takes on or off/);
 });
 
-test('self-updaters: off by default for opencode-v1, kept when the user set them, undone on uninstall (#182)', () => {
+test('self-updaters: off by default, kept when the user set them, undone on uninstall (#182)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   const cfg = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   fs.mkdirSync(path.dirname(cfg), { recursive: true });
-  fs.writeFileSync(cfg, '{ "autoupdate": true }\n');
-  const out = lean(home, [...NET_BASE, '--agents', 'opencode-v1,claude,copilot-cli']);
-  assert.equal(parse(fs.readFileSync(cfg, 'utf8')).autoupdate, true);
-  assert.match(out, /kept your values for: autoupdate/);
+  fs.writeFileSync(cfg, '{ "update": "notify" }\n');
+  const out = lean(home, [...NET_BASE, '--agents', 'opencode-v2,claude']);
+  assert.equal(parse(fs.readFileSync(cfg, 'utf8')).update, 'notify');
+  assert.match(out, /kept your values for: update/);
   lean(home, ['--uninstall', '--yes', '--no-exec']);
-  assert.equal(parse(fs.readFileSync(cfg, 'utf8')).autoupdate, true);
+  assert.equal(parse(fs.readFileSync(cfg, 'utf8')).update, 'notify');
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  lean(fresh, [...NET_BASE, '--agents', 'opencode-v1,claude,copilot-cli']);
+  lean(fresh, [...NET_BASE, '--agents', 'opencode-v2,claude']);
   const s = snapshot(fresh);
-  assert.equal(parse(s['.config/opencode/opencode.jsonc']).autoupdate, false);
+  assert.equal(parse(s['.config/opencode/opencode.jsonc']).update, 'disable');
   assert.equal(parse(s['.claude/settings.json']).env.DISABLE_AUTOUPDATER, '1');
-  assert.equal(parse(s['.copilot/settings.json']).autoUpdate, false);
   lean(fresh, ['--uninstall', '--yes', '--no-exec']);
   const after = snapshot(fresh);
   const left = Object.keys(after).filter((f) => !f.startsWith('.config/lean-agents/') && /autoupdate/i.test(after[f]));
@@ -1091,48 +884,6 @@ test('gh installs at user scope with brew or winget, only when asked for', () =>
   assert.ok(!present.includes(command), `does not reinstall a gh already on PATH:\n${present}`);
 });
 
-test('undocumented settings: asked only when relevant, kept when another agent set them up, never guessed', async () => {
-  const { unverifiedItems, notesFile } = await import('../scripts/lib/unverified.mjs');
-  const { preset } = await import('../scripts/lib/network.mjs');
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const o = (agents, tools, net) => ({ agents, tools, network: preset(net) });
-  const ids = (items) => items.map((i) => `${i.id}${i.kept ? ':kept' : ''}`);
-  assert.deepEqual(ids(unverifiedItems(o(['claude'], ['rtk'], 'on'), home, { platform: 'darwin', env: {} })), []);
-  assert.deepEqual(ids(unverifiedItems(o(['antigravity'], ['serena', 'playwright', 'gsd', 'autoskills', 'dcp'], 'off'), home, { platform: 'darwin', env: {} })),
-    ['antigravity', 'serena', 'download-hosts', 'dcp', 'gsd', 'autoskills']);
-  assert.deepEqual(ids(unverifiedItems(o(['claude'], ['gsd'], 'on'), home, { platform: 'win32', env: { https_proxy: 'http://p:1' } })), ['winget-proxy', 'download-hosts']);
-  fs.mkdirSync(path.join(home, '.serena'));
-  fs.writeFileSync(path.join(home, '.serena', 'serena_config.yml'), 'x: 1\n');
-  fs.mkdirSync(path.join(home, '.gsd'));
-  const gsd = path.join(home, '.gsd', 'defaults.json');
-  fs.writeFileSync(gsd, '{}\n');
-  const both = o(['claude'], ['serena', 'gsd'], 'off');
-  assert.deepEqual(ids(unverifiedItems(both, home, { platform: 'darwin', env: {} })), ['serena:kept', 'gsd:kept']);
-  assert.deepEqual(ids(unverifiedItems(both, home, { platform: 'darwin', env: {}, stateFiles: [{ path: gsd }] })), ['serena:kept', 'gsd']);
-
-  const item = { id: 'serena', label: 'Serena config' };
-  const line = notesFile(home, item, 'proxy http://u:s3cret@127.0.0.1:8080');
-  assert.equal(line.path, path.join(home, '.config', 'lean-agents', 'notes', 'serena.md'));
-  assert.match(line.content, /managed by lean-agents[\s\S]*Source: pasted\n\nproxy http:\/\/\*\*\*@127\.0\.0\.1:8080\n$/);
-  assert.match(notesFile(home, item, 'HTTPS_PROXY=u:pw@10.0.0.1:8080 password: hunter2').content, /HTTPS_PROXY=\*\*\*@10\.0\.0\.1:8080 password: \*\*\*\n$/);
-  // A relative name is pasted text, even when such a file exists (npm test runs in the repo root).
-  assert.match(notesFile(home, item, 'package.json').content, /Source: pasted\n\npackage\.json\n$/);
-  const src = path.join(home, 'it-notes.txt');
-  fs.writeFileSync(src, 'line 1\nline 2 http://a:b@c\n');
-  assert.match(notesFile(home, item, src).content, /Source: .*it-notes\.txt\n\nline 1\nline 2 http:\/\/\*\*\*@c\n$/);
-  assert.match(notesFile(home, item, '~/it-notes.txt').content, /Source: .*it-notes\.txt/); // literal-tilde: user-typed input path, not an expected OS path
-});
-
-test('--yes keeps every tool default for undocumented settings and writes no notes', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  // A host proxy adds the Windows-only winget-proxy item.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(https?|all)_proxy$/i.test(k)));
-  lean(home, ['--yes', '--no-exec', '--agents', 'antigravity', '--tools', 'serena,playwright', '--network', 'off', '--lang', 'en'], env);
-  const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
-  assert.deepEqual(state.options.unverified, { antigravity: 'default', serena: 'default', 'download-hosts': 'default' });
-  assert.ok(!fs.existsSync(path.join(home, '.config', 'lean-agents', 'notes')));
-});
-
 test('VS Code Copilot: user MCP and strict settings, shared ~/.copilot files written once, full uninstall', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const user = vscodeUserDir(home);
@@ -1140,7 +891,7 @@ test('VS Code Copilot: user MCP and strict settings, shared ~/.copilot files wri
   fs.writeFileSync(path.join(user, 'settings.json'), '{\n  // mine\n  "editor.fontSize": 14\n}\n');
   fs.writeFileSync(path.join(user, 'mcp.json'), '{\n  "servers": { "playwright": { "type": "http", "url": "https://mine" } }\n}\n');
   const before = snapshot(home);
-  const out = lean(home, ['--yes', '--no-exec', '--agents', 'vscode-copilot', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--adhd-always', '--ponytail-mode', 'off']);
+  const out = lean(home, ['--yes', '--no-exec', '--agents', 'vscode-copilot', '--all-tools', '--privacy', 'strict', '--lang', 'en']);
   assert.match(out, /Caveman skills for VS Code Copilot/);
 
   const mcp = parse(fs.readFileSync(path.join(user, 'mcp.json'), 'utf8')).servers;
@@ -1157,11 +908,6 @@ test('VS Code Copilot: user MCP and strict settings, shared ~/.copilot files wri
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   const after = Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
   assert.deepEqual(after, before);
-
-  // With Copilot CLI too, the shared ~/.copilot files and skills come from one adapter only.
-  const both = lean(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-')), ['--yes', '--no-exec', '--dry-run', '--agents', 'copilot-cli,vscode-copilot', '--all-tools', '--privacy', 'standard', '--lang', 'en', '--adhd-always', '--ponytail-mode', 'off']);
-  assert.equal(both.match(/copilot-instructions\.md/g).length, 1);
-  assert.doesNotMatch(both, /for VS Code Copilot/);
 });
 
 test('--project writes the team files into the repo, keeps user content, and undoes cleanly', () => {
@@ -1215,7 +961,7 @@ test('Cursor: subagents, MCP, kept user values, no global rules, full uninstall'
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'mcp.json'), '{\n  "mcpServers": { "serena": { "command": "mine" } }\n}\n');
   const before = snapshot(home);
-  const out = lean(home, ['--yes', '--no-exec', '--agents', 'cursor', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--adhd-always', '--ponytail-mode', 'off']);
+  const out = lean(home, ['--yes', '--no-exec', '--agents', 'cursor', '--all-tools', '--privacy', 'strict', '--lang', 'en']);
   assert.match(out, /rtk init -g --agent cursor/);
   assert.match(out, /skills@\d[\d.]* add JuliusBrussee\/caveman#[0-9a-f]{40} .* -a cursor -g/);
   assert.match(out, /Privacy Mode in Cursor/);
@@ -1257,25 +1003,24 @@ test('VS Code Insiders: its user dir gets MCP and strict settings when it exists
   assert.deepEqual(mine(), before);
 });
 
-test('with --home, %APPDATA% outside it is never written (Ponytail, VS Code)', { skip: process.platform !== 'win32' }, () => {
+test('with --home, %APPDATA% outside it is never written (VS Code)', { skip: process.platform !== 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-appdata-'));
-  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2,vscode-copilot', '--tools', 'ponytail,serena', '--privacy', 'strict', '--lang', 'en', '--profile', 'none', '--ponytail-mode', 'lite'], { ...process.env, APPDATA: appData });
+  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2,vscode-copilot', '--tools', 'serena', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'], { ...process.env, APPDATA: appData });
   assert.deepEqual(fs.readdirSync(appData), []);
   const roaming = path.join(home, 'AppData', 'Roaming');
-  assert.ok(fs.existsSync(path.join(roaming, 'ponytail', 'config.json')));
   assert.ok(fs.existsSync(path.join(roaming, 'Code', 'User', 'mcp.json')));
 });
 
 test('playwright-extension: opt-in, written for agents without a browser, never for Claude Code, and undone', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--profile', 'github-copilot', '--adhd-always', '--ponytail-mode', 'off'];
+  const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--profile', 'github-copilot'];
   const all = lean(home, [...args, '--agents', 'opencode-v2', '--all-tools', '--dry-run']);
   assert.ok(!/tools: .*playwright-extension/.test(all));
   assert.ok(!all.includes('Playwright Extension'));
 
   const before = snapshot(home);
-  const out = lean(home, [...args, '--agents', 'opencode-v2,copilot-cli,cursor,vscode-copilot,claude', '--tools', 'playwright-extension']);
+  const out = lean(home, [...args, '--agents', 'opencode-v2,cursor,vscode-copilot,claude', '--tools', 'playwright-extension']);
   assert.match(out, /chromewebstore\.google\.com\/detail\/playwright-extension\/mmlmfjhmonkocbjadbfplnigmagldckm/);
   assert.match(out, /docs\/browser-extension\.md/);
   assert.ok(!/claude mcp add .*playwright-extension/.test(out));
@@ -1283,70 +1028,36 @@ test('playwright-extension: opt-in, written for agents without a browser, never 
   const read = (...p) => parse(fs.readFileSync(path.join(...p), 'utf8'));
   const ext = ['-y', npmSpec('playwright-mcp'), '--extension'];
   assert.deepEqual(read(home, '.config', 'opencode', 'opencode.jsonc').mcp.servers['playwright-extension'].command, ['npx', ...ext]);
-  assert.deepEqual(read(home, '.copilot', 'mcp-config.json').mcpServers['playwright-extension'].args, ext);
   assert.deepEqual(read(home, '.cursor', 'mcp.json').mcpServers['playwright-extension'].args, ext);
   assert.deepEqual(read(vscodeUserDir(home), 'mcp.json').servers['playwright-extension'].args, ext);
-  for (const f of ['.copilot/mcp-config.json', '.cursor/mcp.json']) assert.ok(!read(home, f).mcpServers.playwright, f);
+  assert.ok(!read(home, '.cursor/mcp.json').mcpServers.playwright);
 
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   const after = Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
   assert.deepEqual(after, before);
-});
-
-test('code-mode (#304): opt-in, sets the Claude user env only when absent, warns, and is undone', () => {
-  const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--profile', 'none', '--agents', 'claude'];
-  const env = (h) => parse(fs.readFileSync(path.join(h, '.claude', 'settings.json'), 'utf8')).env ?? {};
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const all = lean(home, [...args, '--all-tools', '--dry-run']);
-  assert.ok(!/tools: .*code-mode/.test(all));
-
-  const before = snapshot(home);
-  const out = lean(home, [...args, '--tools', 'code-mode']);
-  assert.match(out, /resumes only with it on/);
-  assert.equal(env(home).CLAUDE_CODE_EXPERIMENTAL_CODE_MODE, '1');
-  lean(home, ['--uninstall', '--yes', '--no-exec']);
-  const after = Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
-  assert.deepEqual(after, before);
-
-  // The user's own value (here: off) is kept on install and on uninstall.
-  const mine = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  fs.mkdirSync(path.join(mine, '.claude'));
-  fs.writeFileSync(path.join(mine, '.claude', 'settings.json'), '{ "env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0" } }\n');
-  lean(mine, [...args, '--tools', 'code-mode']);
-  assert.equal(env(mine).CLAUDE_CODE_EXPERIMENTAL_CODE_MODE, '0');
-  lean(mine, ['--uninstall', '--yes', '--no-exec']);
-  assert.equal(env(mine).CLAUDE_CODE_EXPERIMENTAL_CODE_MODE, '0');
 });
 
 test('re-run (#304): --add-tools keeps the saved agents and profile, a plain re-run says it changes them', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--tools', 'serena', '--profile', 'vertex-gemini', '--lang', 'en']);
-  const add = lean(home, ['--yes', '--no-exec', '--dry-run', '--add-tools', 'code-mode']);
+  const add = lean(home, ['--yes', '--no-exec', '--dry-run', '--add-tools', 'caveman']);
   assert.match(add, /plan for claude, opencode-v2\n/);
-  assert.match(add, /tools: rtk, context-mode, serena, code-mode \| .*profile: vertex-gemini/);
-  if (compareVersions(PINS['claude-code'].version, '2.1.323') < 0) assert.match(add, /takes effect once the pin moves/);
+  assert.match(add, /tools: rtk, context-mode, serena, caveman \| .*profile: vertex-gemini/);
   assert.ok(!add.includes('Note: your saved setup'));
   const rerun = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--tools', 'serena']);
   assert.match(rerun, /Note: your saved setup is claude, opencode-v2 with profile vertex-gemini; this run changes it/);
   assert.ok(!lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2,claude', '--tools', 'serena', '--profile', 'vertex-gemini']).includes('Note: your saved setup'), 'same agents in another order');
 
-  lean(home, ['--yes', '--no-exec', '--add-tools', 'code-mode']);
+  lean(home, ['--yes', '--no-exec', '--add-tools', 'caveman']);
   const { options } = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
-  assert.deepEqual([options.agents, options.tools, options.profile], [['claude', 'opencode-v2'], ['rtk', 'context-mode', 'serena', 'code-mode'], 'vertex-gemini']);
+  assert.deepEqual([options.agents, options.tools, options.profile], [['claude', 'opencode-v2'], ['rtk', 'context-mode', 'serena', 'caveman'], 'vertex-gemini']);
   const run = (h, args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', h, ...args], { encoding: 'utf8' });
   assert.match(run(home, ['--yes', '--no-exec', '--dry-run', '--add-tools', 'nope']).stderr, /unknown tools: nope/);
   assert.match(run(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-')), ['--yes', '--no-exec', '--dry-run', '--add-tools', 'serena']).stderr, /nothing to update/);
 });
 
-test('bunInstall: pinned zip, SHA256 check before extraction, undo only for what it installs', () => {
-  const { version, sha256 } = PINS.bun;
-  const linux = bunInstall('/h', '/h/state', 'linux', null, 'x64');
-  assert.equal(linux.run[0].at(-1), `https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip`);
-  assert.deepEqual(linux.run[1].slice(2), [linux.run[0][3], sha256['linux-x64']]);
-  assert.deepEqual(linux.run[2], ['mkdir', '-p', path.join('/h', '.bun', 'bin')]);
-  assert.equal(linux.run[3][0], 'unzip');
-  assert.equal(linux.undo[0].at(-1), path.join('/h', '.bun'));
-  assert.match(bunInstall('/h', '/h/state', 'linux', null, 'arm64').run[0].at(-1), /bun-linux-aarch64\.zip$/);
+test('bunInstall: pinned zip on Windows, Homebrew on macOS, SHA256 check before extraction', () => {
+  const { sha256 } = PINS.bun;
   const mac = bunInstall('/h', '/h/state', 'darwin', 'brew');
   assert.deepEqual([mac.run, mac.undo], [[['brew', 'install', 'oven-sh/bun/bun']], [['brew', 'uninstall', 'bun']]]);
   assert.equal(bunInstall('/h', '/h/state', 'darwin', null), null);
@@ -1484,11 +1195,6 @@ test('terminals: nothing detected means no integration; --terminal adds Warp and
   lean(home, ['--uninstall', '--yes']);
   const after = snapshot(home);
   for (const k of Object.keys(before)) assert.equal(after[k], before[k], `${k} restored`);
-
-  const v1 = userHome();
-  lean(v1, ['--yes', '--no-exec', '--agents', 'opencode-v1', '--tools', 'rtk', '--terminal', 'warp']);
-  const oc1 = parse(fs.readFileSync(path.join(v1, '.config', 'opencode', 'opencode.jsonc'), 'utf8'), [], { allowTrailingComma: true });
-  assert.ok(oc1.plugin.includes(npmSpec('warp-opencode')));
 });
 
 test('terminals: all-off network prints the Warp and Orca privacy switches', () => {
@@ -1498,88 +1204,6 @@ test('terminals: all-off network prints the Warp and Orca privacy switches', () 
 });
 
 const NO_PROXY_ENV = { HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY: '', http_proxy: '', https_proxy: '', all_proxy: '', no_proxy: '' };
-
-test('--update apps: adoption, hint (not JSON), no dry-run prompt, newer never downgraded, uninstall keeps an adopted app', () => {
-  const home = userHome();
-  const orcaApp = path.join(home, 'Applications', 'Orca.app');
-  fs.mkdirSync(orcaApp, { recursive: true });
-  const base = ['--yes', '--no-exec', '--agents', 'claude', '--no-tools', '--network', 'off', '--lang', 'en', '--profile', 'none'];
-  const childEnv = (versions) => ({
-    PATH: process.env.PATH,
-    HOME: home,
-    NVM_DIR: process.env.NVM_DIR ?? path.join(home, '.nvm'),
-    ...(versions && { LEAN_AGENTS_APP_VERSIONS: JSON.stringify(versions) }),
-  });
-  const run = (args, versions) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: childEnv(versions) });
-  const ok = (args, versions) => { const r = run(args, versions); assert.equal(r.status, 0, r.stderr || r.stdout); return r; };
-
-  ok(base);
-  // Non-interactive without the flag: one hint through the normal update-note channel.
-  const dry = ok(['--update', '--yes', '--no-exec', '--dry-run'], { orca: '1.4.257' }).stdout;
-  assert.match(dry, /Orca app 1\.4\.257 -> 1\.4\.280 is not managed: run --update --install-terminal orca to update it/);
-  // --json stdout stays one JSON object; the hint goes to stderr.
-  const json = ok(['--update', '--yes', '--no-exec', '--dry-run', '--json'], { orca: '1.4.257' });
-  assert.match(json.stderr, /is not managed: run --update --install-terminal orca/);
-  assert.doesNotMatch(json.stdout, /not managed/);
-  assert.doesNotThrow(() => JSON.parse(json.stdout));
-  // A dry run without --yes plans and never waits for an answer.
-  const planned = ok(['--update', '--no-exec', '--dry-run'], { orca: '1.4.257' }).stdout;
-  assert.match(planned, /Dry run: nothing was changed/);
-  assert.match(planned, /is not managed: run --update --install-terminal orca/);
-  // Newer than the pin: no row and no downgrade.
-  const newer = ok(['--update', '--install-terminal', 'orca', '--yes', '--no-exec', '--dry-run'], { orca: '1.4.300' }).stdout;
-  assert.doesNotMatch(newer, /orca app 1\.4\.300/);
-  assert.doesNotMatch(newer, /-> 1\.4\.280/);
-
-  // --install-terminal adopts it: state remembers it as adopted and managed.
-  ok(['--update', '--install-terminal', 'orca', '--yes', '--no-exec'], { orca: '1.4.257' });
-  const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
-  assert.ok(state.options.installTerminals.includes('orca'));
-  assert.ok(state.options.adoptedTerminals.includes('orca'));
-  assert.ok(fs.existsSync(orcaApp));
-
-  // Undo never removes an adopted app: no Orca undo command is planned.
-  const undo = ok(['--uninstall', '--yes', '--no-exec', '--dry-run']).stdout;
-  assert.doesNotMatch(undo, /Orca\.app/);
-  assert.ok(fs.existsSync(orcaApp), 'the adopted app stays on disk');
-});
-
-test('--update apps: an answered "no" is remembered, not asked again, and --install-terminal overrides it', () => {
-  const home = userHome();
-  fs.mkdirSync(path.join(home, 'Applications', 'Orca.app'), { recursive: true });
-  const base = ['--yes', '--no-exec', '--agents', 'claude', '--no-tools', '--network', 'off', '--lang', 'en', '--profile', 'none'];
-  const askEnv = (answer) => ({
-    PATH: process.env.PATH,
-    HOME: home,
-    NVM_DIR: process.env.NVM_DIR ?? path.join(home, '.nvm'),
-    LEAN_AGENTS_APP_VERSIONS: JSON.stringify({ orca: '1.4.257' }),
-    LEAN_AGENTS_TEST: '1',
-    LEAN_AGENTS_TEST_FORCE_ASK: '1',
-    LEAN_AGENTS_TEST_APP_ANSWERS: answer,
-  });
-  const run = (args, answer) => {
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: askEnv(answer) });
-    assert.equal(r.status, 0, r.stderr || r.stdout);
-    return r.stdout;
-  };
-  const state = () => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8')).options;
-  run(base, '');
-
-  const first = run(['--update', '--yes', '--no-exec'], 'n');
-  assert.match(first, /is not managed: run --update --install-terminal orca/);
-  assert.ok(state().declinedTerminals.includes('orca'));
-  assert.ok(!state().adoptedTerminals.includes('orca'));
-
-  // A later --update does not ask again: a "yes" left waiting must not adopt it.
-  run(['--update', '--yes', '--no-exec'], 'y');
-  assert.ok(state().declinedTerminals.includes('orca'));
-  assert.ok(!state().adoptedTerminals.includes('orca'));
-
-  // The explicit flag overrides the remembered no.
-  run(['--update', '--install-terminal', 'orca', '--yes', '--no-exec'], '');
-  assert.ok(state().adoptedTerminals.includes('orca'));
-  assert.ok(!state().declinedTerminals.includes('orca'));
-});
 
 test('Orca on Windows: skill for Cursor and VS Code Copilot, telemetry and NO_PROXY commands only for the real home', () => {
   const win = { terminals: ['orca'], agents: ['cursor', 'vscode-copilot'], platform: 'win32' };
@@ -1743,11 +1367,8 @@ test('Still needed from you: printed after install and by --doctor, Orca hooks f
 test('Antigravity app and CLI install only through verified ids, else print the vendor link', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-agy-'));
   const runs = (pm, platform) => antigravityPrereqs(pm, platform, home).map((c) => c.run?.[0]?.join(' ') ?? 'manual');
-  assert.ok(runs('brew', 'darwin').includes('brew install --cask antigravity'));
+  if (!fs.existsSync('/Applications/Antigravity.app')) assert.ok(runs('brew', 'darwin').includes('brew install --cask antigravity'));
   assert.ok(runs('brew', 'darwin').every((r) => !r.startsWith('winget')));
-  // Without a package route the app is only a note; a missing CLI is a manual step.
-  const linux = antigravityPrereqs('brew', 'linux', home);
-  assert.ok(linux.some((c) => c.note) && !linux.some((c) => c.note && c.manual));
   assert.deepEqual(antigravityPrereqs('brew', 'darwin', home, false).filter((c) => c.desc.includes('app')), []);
   // The Windows CLI id has no documented scope, so it is never run; only the app (scope user) is.
   assert.ok(antigravityPrereqs(null, 'win32', home).every((c) => c.manual || c.note));
@@ -1757,17 +1378,16 @@ test('Antigravity app and CLI install only through verified ids, else print the 
 test('core/pins.json: every pin has version, date and a CI job that exists; no plan fetches @latest or an unpinned skill', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   for (const [key, p] of Object.entries(PINS)) {
-    // Installer scripts are pinned by SHA256, not by a version number.
-    if (p.version !== 'script' && key !== 'warp-app') assert.match(p.version, /^v?\d+\.\d+\.\d+$/, key);
+    if (p.version !== 'script') assert.match(p.version, /^v?\d+\.\d+\.\d+$/, key);
     assert.match(p.verified, /^\d{4}-\d{2}-\d{2}$/, key);
     assert.ok(new RegExp(`^  ${p.ci}:`, 'm').test(ci), `${key}: no CI job ${p.ci}`);
   }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const tools = 'serena,playwright,playwright-extension,caveman,i-have-adhd,dcp,codeburn,gsd,autoskills,context-mode';
-  const out = ['claude,opencode-v1,copilot-cli,cursor', 'opencode-v2,antigravity,vscode-copilot']
+  const tools = 'serena,playwright,playwright-extension,caveman,copilot-usage,context-mode';
+  const out = ['claude,cursor', 'opencode-v2,antigravity,vscode-copilot']
     .map((agents) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', agents, '--tools', tools, '--terminal', 'orca'])).join('\n');
   assert.ok(!/@latest/.test(out), 'plan contains @latest');
-  for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*)\b/, line);
+  for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add \S+#[0-9a-f]{40}\b/, line);
 });
 
 test('--doctor reports no pin drift after install and a changed row when a recorded pin differs', () => {
@@ -1781,79 +1401,13 @@ test('--doctor reports no pin drift after install and a changed row when a recor
   assert.match(lean(home, ['--doctor', '--no-exec']), /changed\s+pin caveman.*installed v0\.0\.1/);
 });
 
-test('every agent gets the lean-update skill from the pinned tag, with an undo', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude,opencode-v2,copilot-cli,vscode-copilot,cursor,antigravity', '--tools', 'rtk']);
-  const adds = out.split('\n').filter((l) => /--skill lean-update/.test(l));
-  for (const flag of ['claude-code', 'opencode', 'github-copilot', 'cursor', 'antigravity-cli']) {
-    assert.equal(adds.filter((l) => l.includes(`-a ${flag} `)).length, 1, flag);
-  }
-  for (const l of adds) assert.match(l, /skills@\d[\d.]* add estebanmr99\/lean-agents#v\d+\.\d+\.\d+ --skill lean-update/);
-});
-
-test('--uninstall removes the lean-update skill', { skip: process.platform === 'win32' }, () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  const log = path.join(bin, 'npx.log');
-  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
-  lean(home, ['--yes', '--agents', 'claude', '--no-tools', '--no-core', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'none'], env);
-  lean(home, ['--uninstall', '--yes'], env);
-  assert.match(fs.readFileSync(log, 'utf8'), /skills@\d[\d.]* remove lean-update -g -y/);
-});
-
-test('the coordinate skill is opt-in: not by default, not with --all-tools, installed when selected, removed by --uninstall', { skip: process.platform === 'win32' }, () => {
-  const plan = (args) => lean(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-')), ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--lang', 'en', '--profile', 'none', ...args]);
-  assert.doesNotMatch(plan(['--tools', 'rtk']), /--skill coordinate/);
-  assert.doesNotMatch(plan(['--all-tools']), /--skill coordinate/);
-  assert.match(plan(['--tools', 'coordinate']), /skills@\d[\d.]* add \S+ --skill coordinate -a claude-code -g -y/);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  const log = path.join(bin, 'npx.log');
-  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
-  lean(home, ['--yes', '--agents', 'claude', '--tools', 'coordinate', '--no-core', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'none'], env);
-  assert.match(fs.readFileSync(log, 'utf8'), /--skill coordinate -a claude-code/);
-  lean(home, ['--uninstall', '--yes'], env);
-  assert.match(fs.readFileSync(log, 'utf8'), /skills@\d[\d.]* remove coordinate -g -y/);
-});
-
-test('--uninstall preserves an --adopt record and points --update/--undo at it', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const env = { NVM_DIR: path.join(home, '.nvm'), PATH: `${path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'bin')}${path.delimiter}${process.env.PATH}` };
-
-  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--lang', 'en', '--profile', 'none'], env);
-
-  const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
-  const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  st.adopt = { files: [], dirs: [], npm: [], backupDir: null };
-  fs.writeFileSync(stateFile, JSON.stringify(st));
-
-  const u = lean(home, ['--uninstall', '--yes', '--no-exec'], env);
-  assert.ok(u.includes(' kept: the --adopt record; undo it with --adopt --undo'), 'printed instructions');
-
-  const after = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  assert.equal(after.adoptOnly, true);
-  assert.ok(after.adopt);
-  assert.equal(after.options.migrateOnly, true, 'has options from adopt shape');
-  assert.equal(after.files.length, 0);
-
-  const dr = lean(home, ['--adopt', '--undo', '--dry-run'], env);
-  assert.ok(dr.includes('--adopt --undo --dry-run: would restore'), 'can dry run undo');
-
-  const engine = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
-  const ud = engine(['--update', '--dry-run']);
-  assert.notEqual(ud.status, 0);
-  assert.ok(ud.stderr.includes('only --adopt ran here'), ud.stderr);
-});
-
 test('--update prints old -> new for pins in use; --doctor --json lists them under behind', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'caveman', '--lang', 'en', '--profile', 'none']);
   const file = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
   state.pins.caveman = 'v0.0.1';
-  state.pins['codeburn'] = '0.0.1'; // not installed: must not be reported
+  state.pins['playwright-mcp'] = '0.0.1'; // not installed: must not be reported
   fs.writeFileSync(file, JSON.stringify(state));
   const json = JSON.parse(lean(home, ['--doctor', '--no-exec', '--json']));
   assert.deepEqual(json.behind, [{ tool: 'caveman', installed: 'v0.0.1', pinned: PINS.caveman.version }]);
@@ -1861,30 +1415,8 @@ test('--update prints old -> new for pins in use; --doctor --json lists them und
   assert.deepEqual(plan.behind, json.behind);
   const out = lean(home, ['--update', '--yes', '--no-exec']);
   assert.match(out, new RegExp(`caveman: v0\\.0\\.1 -> ${PINS.caveman.version.replace(/\./g, '\\.')}`));
-  assert.ok(!/codeburn:/.test(out));
+  assert.ok(!/playwright-mcp:/.test(out));
   assert.deepEqual(JSON.parse(lean(home, ['--doctor', '--no-exec', '--json'])).behind, []);
-});
-
-test('--update installs a pinned npm tool again when it is behind, and records the command once', { skip: process.platform === 'win32' }, () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  const log = path.join(bin, 'calls.log');
-  for (const name of ['npm', 'npx', 'context-mode', 'rtk']) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "${name} $@" >> "${log}"\n`, { mode: 0o755 });
-  // An empty process list: an OpenCode running on the host must not trigger the #488 stop.
-  fs.writeFileSync(path.join(bin, 'ps'), '#!/bin/sh\n', { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, LEAN_AGENTS_SKILL_SOURCE: '' };
-  const args = ['--yes', '--agents', 'opencode-v1', '--tools', 'context-mode', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'none'];
-  lean(home, args, env);
-  assert.ok(!/npm install -g/.test(fs.readFileSync(log, 'utf8')), 'context-mode is on PATH: no install');
-  const file = path.join(home, '.config', 'lean-agents', 'state.json');
-  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  state.pins['context-mode'] = '0.0.1';
-  fs.writeFileSync(file, JSON.stringify(state));
-  lean(home, ['--update', '--yes'], env);
-  assert.match(fs.readFileSync(log, 'utf8'), new RegExp(`npm install -g context-mode@${PINS['context-mode'].version.replace(/\./g, '\\.')}`));
-  const after = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const descs = after.commands.map((c) => c.desc);
-  assert.equal(new Set(descs).size, descs.length, 'no command recorded twice');
 });
 
 test('pinned OpenCode plugins: an old unversioned entry is replaced in place, a user-chosen version is kept, uninstall removes the pinned entry', () => {
@@ -1893,61 +1425,25 @@ test('pinned OpenCode plugins: an old unversioned entry is replaced in place, a 
     const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ plugins: initial }));
-    const args = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'ponytail', '--terminal', 'warp', '--lang', 'en', '--profile', 'none'];
+    const args = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk', '--terminal', 'warp', '--lang', 'en', '--profile', 'none'];
     const out = lean(home, args);
-    // A user edit after the install keeps uninstall on the per-key revert path instead of restoring the whole backup.
     const edit = () => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('{', '{"theme":"x",'));
     return { home, file, out, edit, plugins: () => parse(fs.readFileSync(file, 'utf8')).plugins };
   };
-  const ponytail = npmSpec('ponytail');
   const warp = npmSpec('warp-opencode');
 
-  const old = run(['mine', '@dietrichgebert/ponytail', '@warp-dot-dev/opencode-warp']);
-  assert.deepEqual(old.plugins(), ['mine', ponytail, warp]);
+  const old = run(['mine', '@warp-dot-dev/opencode-warp']);
+  assert.deepEqual(old.plugins(), ['mine', warp]);
   old.edit();
   lean(old.home, ['--yes', '--no-exec', '--uninstall']);
   assert.deepEqual(old.plugins(), ['mine']);
 
-  const own = run(['@dietrichgebert/ponytail@1.2.3']);
-  assert.deepEqual(own.plugins(), ['@dietrichgebert/ponytail@1.2.3', warp]);
+  const own = run(['@warp-dot-dev/opencode-warp@0.1.0']);
+  assert.deepEqual(own.plugins(), ['@warp-dot-dev/opencode-warp@0.1.0']);
   assert.match(own.out, /kept your values for: plugins/);
   own.edit();
   lean(own.home, ['--yes', '--no-exec', '--uninstall']);
-  assert.deepEqual(own.plugins(), ['@dietrichgebert/ponytail@1.2.3']);
-});
-
-test('DCP plugin spec (#212): a bare or @latest entry moves to the pin, an exact user version is kept, never a second entry', async () => {
-  const pkg = PINS['opencode-dcp'].source;
-  const dcp = npmSpec('opencode-dcp');
-  const { opencodeV2Adapter } = await import('../scripts/lib/adapters/opencode-v2.mjs');
-  const { loadCore } = await import('../scripts/lib/render.mjs');
-  const { plan, apply } = await import('../scripts/lib/fsops.mjs');
-  const setup = (key, initial) => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-    const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ [key]: initial }));
-    return { home, file, read: () => parse(fs.readFileSync(file, 'utf8'))[key].filter((v) => v === 'mine' || v.startsWith(pkg)) };
-  };
-  // OpenCode 1.x: a normal install. OpenCode 2: the upgrade's dcp step, which applies the 2.x adapter's actions.
-  const v1 = (initial) => { const f = setup('plugin', initial); lean(f.home, ['--yes', '--no-exec', '--agents', 'opencode-v1', '--tools', 'dcp', '--lang', 'en', '--profile', 'none']); return f.read(); };
-  const v2 = (initial) => {
-    const f = setup('plugins', initial);
-    const { actions } = opencodeV2Adapter({ home: f.home, core: loadCore(ROOT), profile: null, opts: { tools: ['dcp'], network: {}, terminals: [], platform: 'linux', env: {}, shell: 'default' }, rulesPath: path.join(f.home, 'rules.md') });
-    apply(plan(actions.filter((x) => x.path === f.file), [], [f.home]), path.join(f.home, 'b'), f.home);
-    return f.read();
-  };
-  const kept = setup('plugin', ['mine', `${pkg}@latest`]);
-  lean(kept.home, ['--yes', '--no-exec', '--agents', 'opencode-v1', '--tools', 'dcp', '--lang', 'en', '--profile', 'none']);
-  fs.writeFileSync(kept.file, fs.readFileSync(kept.file, 'utf8').replace('{', '{"theme":"x",')); // keeps uninstall on the per-key path
-  lean(kept.home, ['--yes', '--no-exec', '--uninstall']);
-  assert.deepEqual(kept.read(), ['mine', `${pkg}@latest`], 'uninstall restores the entry the user had');
-  for (const run of [v1, v2]) {
-    assert.deepEqual(run(['mine']), ['mine', dcp], run.name);
-    assert.deepEqual(run(['mine', `${pkg}@latest`]), ['mine', dcp], run.name);
-    assert.deepEqual(run([pkg]), [dcp], run.name);
-    assert.deepEqual(run([`${pkg}@3.0.0`]), [`${pkg}@3.0.0`], run.name);
-  }
+  assert.deepEqual(own.plugins(), ['@warp-dot-dev/opencode-warp@0.1.0']);
 });
 
 test('--version prints the package.json version and writes nothing', () => {
@@ -1955,14 +1451,4 @@ test('--version prints the package.json version and writes nothing', () => {
   const out = lean(home, ['--version']);
   assert.equal(out.trim(), JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
   assert.deepEqual(fs.readdirSync(home), []);
-});
-
-test('--dry-run marks an install that is already there as skipped and lists none of its commands', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const args = ['--no-exec', '--yes', '--dry-run', '--agents', 'opencode-v2', '--tools', 'i-have-adhd', '--privacy', 'standard', '--lang', 'en'];
-  assert.match(lean(home, args), /git clone/);
-  fs.mkdirSync(path.join(home, '.config', 'opencode', 'vendor', 'i-have-adhd'), { recursive: true });
-  const out = lean(home, args);
-  assert.match(out, /i-have-adhd checkout for OpenCode \(opencode-v2\)?: already there, skipped/);
-  assert.doesNotMatch(out, /git clone/);
 });

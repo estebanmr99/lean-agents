@@ -7,7 +7,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, tilde } from '../scripts/lib/fsops.mjs';
-import { formatUpdatePlan } from '../scripts/lib/update-plan.mjs';
 import { run } from '../scripts/lib/system.mjs';
 
 const LEAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lean.mjs');
@@ -23,7 +22,7 @@ function sandbox() {
   }
   return { home, bin };
 }
-const lean = (s, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--agents', 'claude', '--tools', 'context-mode', ...args], {
+const lean = (s, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--agents', 'claude', '--tools', 'context-mode,caveman', ...args], {
   encoding: 'utf8', timeout: 60000, env: { ...process.env, PATH: `${s.bin}${path.delimiter}${process.env.PATH}`, ...env },
 });
 const logOf = (s) => { const d = path.join(s.home, '.config', 'lean-agents', 'logs'); return fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join(''); };
@@ -57,7 +56,7 @@ test('A5: --verbose keeps the full child output on the terminal', { skip: !posix
 test('A5: --json --dry-run output is one JSON object with the usual keys', { skip: !posix }, () => {
   const s = sandbox();
   const j = JSON.parse(lean(s, ['--dry-run', '--json']).stdout);
-  assert.deepEqual(Object.keys(j), ['agents', 'tools', 'privacy', 'lang', 'profile', 'terminals', 'gh', 'bun', 'network', 'migrate', 'files', 'commands']);
+  assert.deepEqual(Object.keys(j), ['agents', 'tools', 'privacy', 'lang', 'profile', 'terminals', 'gh', 'bun', 'network', 'files', 'commands']);
   assert.ok(j.commands.length > 0);
 });
 
@@ -76,16 +75,6 @@ test('A2: the file list shows only changes, then one "N unchanged" line', () => 
   const planned = [{ status: 'create', path: f('a') }, { status: 'unchanged', path: f('b') }, { status: 'unchanged', path: f('c') }, { status: 'modify', path: f('d') }];
   assert.equal(describe(planned, h, true), `  create    ~${path.sep}a\n  modify    ~${path.sep}d\n  2 unchanged`);
   assert.match(describe(planned, h), /unchanged +~.b/);
-});
-
-test('A3: brief release notes keep the first sentence of each entry and link the changelog', () => {
-  const body = '### Added\n- First thing works (#1). More detail here.\n- Second one is v1.2.3 compatible. Extra.';
-  const text = formatUpdatePlan([], [{ version: '1.0.0', body }], true);
-  assert.match(text, /^- First thing works \(#1\)\.$/m);
-  assert.match(text, /^- Second one is v1\.2\.3 compatible\.$/m);
-  assert.doesNotMatch(text, /More detail|Extra/);
-  assert.match(text, /Full notes: https:\/\/github\.com\/estebanmr99\/lean-agents\/blob\/main\/CHANGELOG\.md/);
-  assert.match(formatUpdatePlan([], [{ version: '1.0.0', body }]), /More detail here/);
 });
 
 test('a chatty child (over 1 MB) is not killed and the tail is the last lines', { skip: !posix }, () => {
@@ -121,13 +110,6 @@ test('tilde only replaces a whole home folder, never an empty home or /', () => 
   assert.equal(tilde('D:\\work\\x D:/work/y', 'D:\\work'), '~\\x ~/y'); // literal-tilde: expected output mirrors the input separators
   assert.equal(tilde('/usr/bin', '/'), '/usr/bin');
   assert.equal(tilde('/usr/bin', ''), '/usr/bin');
-});
-
-test('A3: brief notes do not cut at e.g. or in a version, and mark a long cut with an ellipsis', () => {
-  const body = `- Works with tools, e.g. rtk v1.2.0 and later. Next.\n- ${'word '.repeat(60)}end.`;
-  const lines = formatUpdatePlan([], [{ version: '1.0.0', body }], true).split('\n').filter((l) => l.startsWith('- '));
-  assert.equal(lines[0], '- Works with tools, e.g. rtk v1.2.0 and later.');
-  assert.ok(lines[1].endsWith('…') && lines[1].length <= 162);
 });
 
 test('A4: plan command lines print the home dir as ~', { skip: !posix }, () => {

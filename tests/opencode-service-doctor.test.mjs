@@ -76,7 +76,6 @@ test('--update leaves no service running that its run started', posix, () => {
   const f = fixture();
   f.setup();
   f.lean(['--update', '--yes']);
-  assert.match(f.log(), /^debug config$/m, 'the update summary probe should start the service in this stub');
   assert.equal(f.running(), '', 'the service the update started is still running');
 });
 

@@ -48,7 +48,7 @@ const skills = (home, prior, tool, desc, repo, names) => {
   };
 };
 
-export function antigravityAdapter({ home, core, profile, opts, rules, adhdCommand }) {
+export function antigravityAdapter({ home, core, profile, opts, rules }) {
   const dir = path.join(home, '.gemini', 'config');
   const tools = opts.tools;
   const actions = [{ kind: 'file', path: path.join(dir, 'rules', 'lean-agents.md'), content: rules }];
@@ -74,11 +74,6 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   if (tools.includes('caveman')) {
     const c = skills(home, opts.prior ?? [], 'caveman', 'Caveman skills for Antigravity', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']);
     if (c) commands.push(c);
-  }
-  if (tools.includes('i-have-adhd')) {
-    const c = skills(home, opts.prior ?? [], 'i-have-adhd', 'i-have-adhd skill for Antigravity', skillSource('i-have-adhd'), ['i-have-adhd']);
-    // adhdCommand rewrites every i-have-adhd copy, so it must not run over a kept user skill.
-    if (c) commands.push(c, adhdCommand);
   }
   return { actions, commands };
 }

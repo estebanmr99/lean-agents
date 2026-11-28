@@ -60,37 +60,14 @@ lean_run() {
 opencode service stop >/dev/null 2>&1 || true
 
 lean_run --yes --no-exec --agents opencode-v2 \
-  --tools serena,playwright,playwright-extension,ponytail,rtk --privacy strict --profile anthropic-api
-# A real --update with one already-installed tool: it runs the adapter and the end-of-run doctor, and must stop the service.
+  --tools serena,playwright,playwright-extension,rtk --privacy strict --profile anthropic-api
+# A real --update with one already-installed tool: it runs the adapter and must stop the service.
 lean_run --update --yes --tools rtk
 # #592: --doctor's probe starts the OpenCode 2 service; lean_run fails if one is left that was not running before. Exit code not asserted.
 lean_run --doctor || true
 
-# Proves the file name the migration guide gives for the old tui.json.
+# Proves the file name OpenCode 2 uses for TUI config.
 LC_ALL=C grep -aq 'opencode/cli.json' "$(command -v opencode)"
-
-# #556: a 1.x MCP entry translated by the upgrade code (oauth camelCase, enabled) must be accepted by 2.x as a
-# pre-registered client (oauth.client_id) with disabled, not fall back to dynamic client registration.
-node --input-type=module - "$repo" "$XDG_CONFIG_HOME/opencode/opencode.jsonc" <<'JS'
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-const [repo, file] = process.argv.slice(2);
-const { parse, modify, applyEdits } = createRequire(`${repo}/package.json`)('jsonc-parser');
-const { translateEdits } = await import(`${repo}/scripts/lib/upgrade.mjs`);
-const raw = fs.readFileSync(file, 'utf8');
-const cfg = parse(raw);
-const servers = cfg.mcp?.servers ?? {};
-const flat = {
-  ...servers,
-  remote: { type: 'remote', url: 'https://mcp.example.invalid/mcp', enabled: false, oauth: { clientId: 'fake-client-id', clientSecret: 'fake-client-secret', scope: 'read' } }, // gitleaks:allow (synthetic values)
-};
-const items = Object.keys(flat).map((name) => ({ client: 'opencode', kind: 'mcp', name, file, keyPath: ['mcp'], upgrade: { class: 'user-translatable' } }));
-let text = raw;
-for (const e of translateEdits({ ...cfg, mcp: flat }, items)) {
-  text = applyEdits(text, modify(text, e.path, e.mode === 'remove' ? undefined : e.value, { formattingOptions: { insertSpaces: true, tabSize: 2 } }));
-}
-fs.writeFileSync(file, text);
-JS
 
 opencode debug config > "$HOME/resolved.txt" 2>"$HOME/stderr.txt" || { cat "$HOME/resolved.txt" "$HOME/stderr.txt"; exit 1; }
 
@@ -106,7 +83,7 @@ const out = fs.readFileSync(process.argv[2], 'utf8');
 const agentsOut = fs.readFileSync(process.argv[4], 'utf8');
 const { resolvedOpenCodeConfig } = await import(`${process.argv[3]}/scripts/lib/doctor.mjs`);
 const { satisfies } = await import(`${process.argv[3]}/scripts/lib/node-runtime.mjs`);
-const { npmSpec, nodeRange } = await import(`${process.argv[3]}/scripts/lib/pins.mjs`);
+const { nodeRange } = await import(`${process.argv[3]}/scripts/lib/pins.mjs`);
 let cfg;
 try { cfg = resolvedOpenCodeConfig(out); } catch (e) { console.log(out); throw e; }
 const servers = cfg.mcp?.servers ?? cfg.mcp ?? {};
@@ -120,12 +97,8 @@ const checks = {
   'subagents loaded': ['explore', 'research', 'review', 'debug', 'planner'].every((a) => agentsOut.includes(a)),
   'deny opencode provider': (cfg.policies ?? []).some((p) => p.resource === 'opencode' && p.effect === 'deny'),
   'compaction buffer': cfg.compaction?.buffer === 40000,
-  'ponytail plugin': (cfg.plugins ?? []).includes(npmSpec('ponytail')),
   'default_agent plan': cfg.default_agent === 'plan',
   'share disabled': cfg.share === 'disabled',
-  'mcp oauth client_id': servers.remote?.oauth?.client_id === 'fake-client-id' && servers.remote?.oauth?.client_secret !== undefined && servers.remote?.oauth?.scope === 'read',
-  'mcp oauth 1.x names gone': servers.remote && servers.remote.oauth.clientId === undefined && servers.remote.oauth.clientSecret === undefined,
-  'mcp enabled -> disabled': servers.remote?.disabled === true && servers.remote.enabled === undefined,
 };
 let failed = false;
 for (const [name, ok] of Object.entries(checks)) {

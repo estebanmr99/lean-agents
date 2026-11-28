@@ -19,7 +19,6 @@ test('the AGENT_IDS list is the 2.1.7 tarball one and every MCP client maps to a
   assert.deepEqual(CTX_AGENT_IDS, ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode']);
   assert.equal(agentFor('vscode'), 'vscode');
   assert.equal(agentFor('opencode'), 'opencode');
-  assert.equal(agentFor('copilot-cli'), 'copilot-cli');
   assert.equal(agentFor('claude'), 'claude-code');
   assert.equal(agentFor('cursor'), null);
   assert.equal(agentFor('antigravity'), null);

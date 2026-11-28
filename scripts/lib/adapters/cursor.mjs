@@ -40,7 +40,7 @@ const skills = (tool, desc, repo, names) => ({
   undo: [['npx', '-y', skillsCli(), 'remove', ...names, '-g', '-y']],
 });
 
-export function cursorAdapter({ home, core, opts, adhdCommand }) {
+export function cursorAdapter({ home, core, opts }) {
   const dir = path.join(home, '.cursor');
   const tools = opts.tools;
   const actions = core.agents.map((agent) => ({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderCursorAgent(agent) }));
@@ -58,9 +58,6 @@ export function cursorAdapter({ home, core, opts, adhdCommand }) {
   }
   if (tools.includes('caveman')) {
     commands.push(skills('caveman', 'Caveman skills for Cursor', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
-  }
-  if (tools.includes('i-have-adhd')) {
-    commands.push(skills('i-have-adhd', 'i-have-adhd skill for Cursor', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
   }
   return { actions, commands };
 }

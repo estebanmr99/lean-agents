@@ -18,18 +18,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = (p = 'oc2-win-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
 test('resolveWindowsContextMode resolves NVM_SYMLINK to concrete node.exe + global context-mode/cli.mjs', () => {
-  const realNode = 'C:\\Users\\dev\\AppData\\Roaming\\nvm\\v24.22.2\\node.exe';
-  const cli = 'C:\\Users\\dev\\AppData\\Roaming\\nvm\\v24.22.2\\node_modules\\context-mode\\cli.mjs';
+  const realNode = 'D:\\Data\\dev\\AppData\\Roaming\\nvm\\v24.22.2\\node.exe';
+  const cli = 'D:\\Data\\dev\\AppData\\Roaming\\nvm\\v24.22.2\\node_modules\\context-mode\\cli.mjs';
   const r = resolveWindowsContextMode({
     platform: 'win32',
     execPath: 'C:\\nodejs\\node.exe',
-    env: { NVM_HOME: 'C:\\Users\\dev\\AppData\\Roaming\\nvm', APPDATA: 'C:\\Users\\dev\\AppData\\Roaming' },
-    nvm: { win: true, dir: 'C:\\Users\\dev\\AppData\\Roaming\\nvm' },
+    env: { NVM_HOME: 'D:\\Data\\dev\\AppData\\Roaming\\nvm', APPDATA: 'D:\\Data\\dev\\AppData\\Roaming' },
+    nvm: { win: true, dir: 'D:\\Data\\dev\\AppData\\Roaming\\nvm' },
     exec: false,
     exists: (p) => p === cli,
     realpath: () => realNode,
   });
-  assert.deepEqual(r, { node: realNode, modules: 'C:\\Users\\dev\\AppData\\Roaming\\nvm\\v24.22.2\\node_modules', direct: true });
+  assert.deepEqual(r, { node: realNode, modules: 'D:\\Data\\dev\\AppData\\Roaming\\nvm\\v24.22.2\\node_modules', direct: true });
   // On non-Windows it returns null.
   assert.equal(resolveWindowsContextMode({ platform: 'darwin', execPath: '/usr/local/bin/node', exists: () => true }), null);
   // On Windows with --no-exec and context-mode absent on disk it returns null (keeps existing dry/no-exec behavior).
@@ -89,8 +89,8 @@ test('opencodeV2Adapter replaces a Windows backslash duplicate in instructions i
   const dir = path.join(home, '.config', 'opencode');
   fs.mkdirSync(dir, { recursive: true });
   const cfgFile = path.join(dir, 'opencode.jsonc');
-  const slashRules = 'C:/Users/dev/.config/lean-agents/AGENTS.md';
-  const backslashRules = 'c:\\Users\\dev\\.config\\lean-agents\\AGENTS.md';
+  const slashRules = 'D:/Data/dev/.config/lean-agents/AGENTS.md';
+  const backslashRules = 'd:\\Data\\dev\\.config\\lean-agents\\AGENTS.md';
   assert.deepEqual(instructionDuplicates({ instructions: ['mine.md', backslashRules] }, slashRules, 'win32'), [backslashRules]);
   fs.writeFileSync(cfgFile, JSON.stringify({ instructions: ['mine.md', backslashRules] }, null, 2));
   const { actions } = opencodeV2Adapter({ home, core: loadCore(ROOT), profile: null, opts: { tools: [], network: preset('on'), terminals: [], platform: 'win32', env: {}, shell: 'default' }, rulesPath: slashRules });

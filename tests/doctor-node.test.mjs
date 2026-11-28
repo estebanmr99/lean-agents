@@ -116,7 +116,6 @@ test('the context-mode agent fix names only the clients --update rewrites; Curso
     [(h) => path.join(h, '.claude.json'), { mcpServers: entry }, 'claude'],
     [(h) => path.join(h, '.cursor', 'mcp.json'), { mcpServers: entry }, 'cursor'],
     [(h) => path.join(h, '.config', 'opencode', 'opencode.json'), { mcp: { servers: entry } }, 'opencode'],
-    [(h) => path.join(h, '.copilot', 'mcp-config.json'), { mcpServers: entry }, 'copilot-cli'],
     [(h) => path.join(vscodeUserDir(h), 'mcp.json'), { servers: entry }, 'vscode'],
     [(h) => path.join(vscodeUserDir(h, 'Code - Insiders'), 'mcp.json'), { servers: entry }, 'vscode-insiders'],
   ];

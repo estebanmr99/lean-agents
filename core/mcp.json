@@ -35,7 +35,7 @@
         ["*npx.cmd", "-y", "context-mode@{semver}", "server", "--agent", "*"]
       ],
       "optional": false,
-      "mcp_only_for": ["opencode-v2", "copilot-cli", "antigravity"]
+      "mcp_only_for": ["opencode-v2", "antigravity"]
     }
   }
 }

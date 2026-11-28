@@ -19,7 +19,7 @@ skills="$HOME/.agents/skills"
 
 mkdir -p "$HOME/.gemini/antigravity-cli"
 node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$agents" --tools caveman \
-  --privacy standard --lang en --ponytail-mode off </dev/null 2>&1 | tee "$HOME/install.txt"
+  --privacy standard --lang en </dev/null 2>&1 | tee "$HOME/install.txt"
 refute grep -qE '^ *! ' "$HOME/install.txt"
 
 case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/caveman/SKILL.md" ;; esac

@@ -24,7 +24,7 @@ Found while installing on two Windows 11 work PCs behind a corporate proxy.
 
 ## 0.7.0: trust what runs, then ship to npm
 
-Scope and order from the architecture checkpoint [`docs/checkpoints/0.7.0.md`](archive/checkpoints/0.7.0.md), accepted by the owner on 2026-11-06.
+Scope and order from the architecture checkpoint `docs/checkpoints/0.7.0.md`, accepted by the owner on 2026-11-06.
 
 | Session | Issues | What changes |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ No 0.9.0 release was cut: its scope (the guided OpenCode 1.x to 2.x upgrade, [#8
 
 ## 1.0.0
 
-Details in `CHANGELOG.md` and [`audit-1.0.0.md`](archive/audit-1.0.0.md). Closed: the 0.8.0 audit issues ([#155](https://github.com/estebanmr99/lean-agents/issues/155) to [#169](https://github.com/estebanmr99/lean-agents/issues/169) except [#160](https://github.com/estebanmr99/lean-agents/issues/160)), [#181](https://github.com/estebanmr99/lean-agents/issues/181) and the review follow-ups. Code and docs are merged for these; they stay open for proof only the owner can give (see the audit, "Owner-only gates"):
+Details in `CHANGELOG.md` and `audit-1.0.0.md`. Closed: the 0.8.0 audit issues ([#155](https://github.com/estebanmr99/lean-agents/issues/155) to [#169](https://github.com/estebanmr99/lean-agents/issues/169) except [#160](https://github.com/estebanmr99/lean-agents/issues/160)), [#181](https://github.com/estebanmr99/lean-agents/issues/181) and the review follow-ups. Code and docs are merged for these; they stay open for proof only the owner can give (see the audit, "Owner-only gates"):
 
 - [#80](https://github.com/estebanmr99/lean-agents/issues/80) part 2: guided OpenCode 1.x to 2.x upgrade with `opencode1` side by side, permanent session backup, undo and rollback. Open: the work-PC trial ([#145](https://github.com/estebanmr99/lean-agents/issues/145)).
 - [#179](https://github.com/estebanmr99/lean-agents/issues/179): fresh machine, `--everything` from a clean Mac or Windows PC, nightly CI. Open: fresh Mac and PC runs by the owner.
@@ -75,11 +75,11 @@ Details in `CHANGELOG.md` and [`audit-1.0.0.md`](archive/audit-1.0.0.md). Closed
 
 ## 1.1.0 (released 2026-11-23)
 
-Details in `CHANGELOG.md` and [`audit-1.1.0.md`](archive/audit-1.1.0.md).
+Details in `CHANGELOG.md` and `audit-1.1.0.md`.
 
 ## 1.2.0 (released 2026-11-24)
 
-Details in `CHANGELOG.md` and [`audit-1.2.0.md`](audit-1.2.0.md).
+Details in `CHANGELOG.md` and `audit-1.2.0.md`.
 
 - [#407](https://github.com/estebanmr99/lean-agents/issues/407): own Code Mode MCP proxy core, PR 1 of 5 (groundwork: the installer does not use it yet).
 - Codex CLI spike ([#432](https://github.com/estebanmr99/lean-agents/issues/432)): verdict go; manual CI workflow.
@@ -99,7 +99,7 @@ Every open issue has a milestone; an issue without one is untriaged. Releases sh
 
 ## 1.2.3 (done)
 
-[Milestone](https://github.com/estebanmr99/lean-agents/milestone/3), all closed: [#495](https://github.com/estebanmr99/lean-agents/issues/495), [#488](https://github.com/estebanmr99/lean-agents/issues/488), [#475](https://github.com/estebanmr99/lean-agents/issues/475), [#493](https://github.com/estebanmr99/lean-agents/issues/493), [#476](https://github.com/estebanmr99/lean-agents/issues/476), [#477](https://github.com/estebanmr99/lean-agents/issues/477). Audit: [docs/audit-1.2.3.md](audit-1.2.3.md). Also ships what is already on main: `--preflight`, quiet output with a per-run log, and `--update` asking nothing mid-run.
+[Milestone](https://github.com/estebanmr99/lean-agents/milestone/3), all closed: [#495](https://github.com/estebanmr99/lean-agents/issues/495), [#488](https://github.com/estebanmr99/lean-agents/issues/488), [#475](https://github.com/estebanmr99/lean-agents/issues/475), [#493](https://github.com/estebanmr99/lean-agents/issues/493), [#476](https://github.com/estebanmr99/lean-agents/issues/476), [#477](https://github.com/estebanmr99/lean-agents/issues/477). Audit: `docs/audit-1.2.3.md`. Also ships what is already on main: `--preflight`, quiet output with a per-run log, and `--update` asking nothing mid-run.
 
 ## 1.2.4 (done)
 
@@ -107,15 +107,15 @@ Every open issue has a milestone; an issue without one is untriaged. Releases sh
 
 ## 1.2.5 (done)
 
-[Milestone](https://github.com/estebanmr99/lean-agents/milestone/6), all closed: [#516](https://github.com/estebanmr99/lean-agents/issues/516), [#532](https://github.com/estebanmr99/lean-agents/issues/532), [#515](https://github.com/estebanmr99/lean-agents/issues/515), [#505](https://github.com/estebanmr99/lean-agents/issues/505), [#506](https://github.com/estebanmr99/lean-agents/issues/506). Audit: [docs/audit-1.2.5.md](audit-1.2.5.md). [#507](https://github.com/estebanmr99/lean-agents/issues/507) and [#508](https://github.com/estebanmr99/lean-agents/issues/508) moved to 1.2.6; [#465](https://github.com/estebanmr99/lean-agents/issues/465) moved to 1.3.0.
+[Milestone](https://github.com/estebanmr99/lean-agents/milestone/6), all closed: [#516](https://github.com/estebanmr99/lean-agents/issues/516), [#532](https://github.com/estebanmr99/lean-agents/issues/532), [#515](https://github.com/estebanmr99/lean-agents/issues/515), [#505](https://github.com/estebanmr99/lean-agents/issues/505), [#506](https://github.com/estebanmr99/lean-agents/issues/506). Audit: `docs/audit-1.2.5.md`. [#507](https://github.com/estebanmr99/lean-agents/issues/507) and [#508](https://github.com/estebanmr99/lean-agents/issues/508) moved to 1.2.6; [#465](https://github.com/estebanmr99/lean-agents/issues/465) moved to 1.3.0.
 
 ## 1.3.0 (done, planned as 1.2.6)
 
-[Milestone](https://github.com/estebanmr99/lean-agents/milestone/7), all closed: [#546](https://github.com/estebanmr99/lean-agents/issues/546), [#548](https://github.com/estebanmr99/lean-agents/issues/548), [#547](https://github.com/estebanmr99/lean-agents/issues/547), [#555](https://github.com/estebanmr99/lean-agents/issues/555), [#556](https://github.com/estebanmr99/lean-agents/issues/556), [#558](https://github.com/estebanmr99/lean-agents/issues/558), [#561](https://github.com/estebanmr99/lean-agents/issues/561), [#562](https://github.com/estebanmr99/lean-agents/issues/562), [#527](https://github.com/estebanmr99/lean-agents/issues/527), [#518](https://github.com/estebanmr99/lean-agents/issues/518). Theme: an agent or `/lean-update` updates an existing install end to end with no manual step. Features made it a minor release (SemVer). Audit: [docs/audit-1.3.0.md](audit-1.3.0.md).
+[Milestone](https://github.com/estebanmr99/lean-agents/milestone/7), all closed: [#546](https://github.com/estebanmr99/lean-agents/issues/546), [#548](https://github.com/estebanmr99/lean-agents/issues/548), [#547](https://github.com/estebanmr99/lean-agents/issues/547), [#555](https://github.com/estebanmr99/lean-agents/issues/555), [#556](https://github.com/estebanmr99/lean-agents/issues/556), [#558](https://github.com/estebanmr99/lean-agents/issues/558), [#561](https://github.com/estebanmr99/lean-agents/issues/561), [#562](https://github.com/estebanmr99/lean-agents/issues/562), [#527](https://github.com/estebanmr99/lean-agents/issues/527), [#518](https://github.com/estebanmr99/lean-agents/issues/518). Theme: an agent or `/lean-update` updates an existing install end to end with no manual step. Features made it a minor release (SemVer). Audit: `docs/audit-1.3.0.md`.
 
 ## 1.4.0 (done)
 
-[Milestone](https://github.com/estebanmr99/lean-agents/milestone/8), closed: [#575](https://github.com/estebanmr99/lean-agents/issues/575), [#573](https://github.com/estebanmr99/lean-agents/issues/573), [#523](https://github.com/estebanmr99/lean-agents/issues/523), [#525](https://github.com/estebanmr99/lean-agents/issues/525), [#526](https://github.com/estebanmr99/lean-agents/issues/526), [#576](https://github.com/estebanmr99/lean-agents/issues/576), [#580](https://github.com/estebanmr99/lean-agents/issues/580), [#586](https://github.com/estebanmr99/lean-agents/issues/586), [#587](https://github.com/estebanmr99/lean-agents/issues/587), [#590](https://github.com/estebanmr99/lean-agents/issues/590), [#591](https://github.com/estebanmr99/lean-agents/issues/591), [#592](https://github.com/estebanmr99/lean-agents/issues/592), [#593](https://github.com/estebanmr99/lean-agents/issues/593). Theme: one command controls everything (`--remove-tools`, `/lean-update`, no manual step inside OpenCode, security fixes). Moved to 1.5.0: [#572](https://github.com/estebanmr99/lean-agents/issues/572) (remainder), [#597](https://github.com/estebanmr99/lean-agents/issues/597), [#579](https://github.com/estebanmr99/lean-agents/issues/579), [#557](https://github.com/estebanmr99/lean-agents/issues/557); [#589](https://github.com/estebanmr99/lean-agents/issues/589) to Backlog. Audit: [docs/audit-1.4.0.md](audit-1.4.0.md).
+[Milestone](https://github.com/estebanmr99/lean-agents/milestone/8), closed: [#575](https://github.com/estebanmr99/lean-agents/issues/575), [#573](https://github.com/estebanmr99/lean-agents/issues/573), [#523](https://github.com/estebanmr99/lean-agents/issues/523), [#525](https://github.com/estebanmr99/lean-agents/issues/525), [#526](https://github.com/estebanmr99/lean-agents/issues/526), [#576](https://github.com/estebanmr99/lean-agents/issues/576), [#580](https://github.com/estebanmr99/lean-agents/issues/580), [#586](https://github.com/estebanmr99/lean-agents/issues/586), [#587](https://github.com/estebanmr99/lean-agents/issues/587), [#590](https://github.com/estebanmr99/lean-agents/issues/590), [#591](https://github.com/estebanmr99/lean-agents/issues/591), [#592](https://github.com/estebanmr99/lean-agents/issues/592), [#593](https://github.com/estebanmr99/lean-agents/issues/593). Theme: one command controls everything (`--remove-tools`, `/lean-update`, no manual step inside OpenCode, security fixes). Moved to 1.5.0: [#572](https://github.com/estebanmr99/lean-agents/issues/572) (remainder), [#597](https://github.com/estebanmr99/lean-agents/issues/597), [#579](https://github.com/estebanmr99/lean-agents/issues/579), [#557](https://github.com/estebanmr99/lean-agents/issues/557); [#589](https://github.com/estebanmr99/lean-agents/issues/589) to Backlog. Audit: `docs/audit-1.4.0.md`.
 
 ## 1.5.0 (next)
 
