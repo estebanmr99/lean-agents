@@ -230,7 +230,13 @@ export function revertJsonEdits(text, applied) {
 
 // Hash of a JSON file without the key paths lean-agents' own commands write (plugin installs, rtk hooks), so the doctor
 // tells the user's edits from ours even when the stored whole-file hash predates those commands (#492).
-// Each ignore entry is `{ path, value }` or `{ path, repo }`: the key is dropped only while its value still matches.
+// Each ignore entry is `{ path, value }` or `{ path, repo, ref }`: the key is dropped only while its value still matches.
+// A marketplace source matches when its repo matches and it names no ref or the pinned one (#634).
+const sameSource = (src, entry) => {
+  if (!src || typeof src !== 'object' || (src.repo !== entry.repo && src.url !== entry.repo)) return false;
+  return entry.ref === undefined || src.ref === undefined || src.ref === entry.ref;
+};
+
 export function userHash(text, ignore = []) {
   const data = parse(text, [], { allowTrailingComma: true });
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
@@ -241,7 +247,7 @@ export function userHash(text, ignore = []) {
     if (!o || typeof o !== 'object' || !keyPath.length) continue;
     const value = o[keyPath.at(-1)];
     const src = value && typeof value === 'object' ? value.source : undefined;
-    const match = entry.repo !== undefined ? src && (src.repo === entry.repo || src.url === entry.repo) : value === entry.value;
+    const match = entry.repo !== undefined ? sameSource(src, entry) : value === entry.value;
     // A marketplace entry has fields besides the source our plugin command writes; only the source is ours.
     if (match) {
       if (entry.repo === undefined) delete o[keyPath.at(-1)];
@@ -263,16 +269,24 @@ function pruneToManaged(node, prefix, ignore, managed) {
   const out = {};
   for (const [k, v] of Object.entries(node)) {
     const keyPath = [...prefix, k];
-    const ignored = ignore.some((e) => samePath(e.path, keyPath));
-    if (ignored) {
+    const entries = ignore.filter((e) => samePath(e.path, keyPath));
+    const repoEntries = entries.filter((e) => e.repo !== undefined);
+    if (repoEntries.length) {
       // A marketplace entry is only partly ours: keep its other fields in the hash (see userHash).
-      const entry = ignore.find((e) => samePath(e.path, keyPath));
-      if (entry.repo !== undefined && v && typeof v === 'object') {
+      const src = v && typeof v === 'object' ? v.source : undefined;
+      if (repoEntries.some((e) => sameSource(src, e))) {
         const { source, ...rest } = v;
         if (Object.keys(rest).length) out[k] = rest;
+        continue;
       }
-      continue;
+      // Same repo, another ref: the user repinned our entry, so it stays in the hash.
+      if (src && typeof src === 'object' && repoEntries.some((e) => src.repo === e.repo || src.url === e.repo)) {
+        out[k] = v;
+        continue;
+      }
+      // Another repo is not ours: drop it, as an unignored marketplace key would be.
     }
+    if (entries.length) continue;
     if (managed.some((p) => samePath(p, keyPath))) out[k] = v;
     else if (managed.some((p) => underPath(p, keyPath))) out[k] = pruneToManaged(v, keyPath, ignore, managed);
     else if (ignore.some((e) => underPath(e.path, keyPath))) out[k] = pruneToManaged(v, keyPath, ignore, managed);

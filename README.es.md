@@ -135,6 +135,7 @@ Medido en **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3
 - **Costo fijo (`task0`, respuesta de una palabra):** `+1,356` tokens de entrada (5,911 → 7,267) por las reglas y esquemas de Context Mode.
 - **Depuración con salida grande (`task8`, log de 5,000 líneas):** **-71.6% tokens de entrada** (32,436 → 9,221).
 - **Total en la suite `--quick` de 4 tareas:** **-35.3% tokens de entrada** (54,497 → 35,259).
+- **Reglas A/B (`lean` vs `lean-full`):** ambas ejecuciones dieron 100% / 100% de éxito por tarea y el veredicto calculado por código **keep compressed** ([ejecución #46220576246](https://github.com/estebanmr99/lean-agents/actions/runs/46220576246): `lean-full` +3.7% tokens de prompt; [ejecución #46301489958](https://github.com/estebanmr99/lean-agents/actions/runs/46301489958): +1.1%). Vista previa sin clave — macOS: `node tests/bench-savings.mjs --home "$(mktemp -d)" --preset rules-ab`; Windows (PowerShell): `node tests/bench-savings.mjs --home (New-Item -ItemType Directory -Path "$env:TEMP\lean-bench").FullName --preset rules-ab`.
 
 Tabla completa, gráfica y JSON sin editar: [docs/benchmark.md](docs/benchmark.md).
 

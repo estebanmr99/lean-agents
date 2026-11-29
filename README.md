@@ -150,6 +150,7 @@ Measured on **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`,
 - **Fixed overhead (`task0`, single-word reply):** `+1,356` input tokens (5,911 → 7,267) for rules + Context Mode tool schemas.
 - **Large-output debugging (`task8`, 5,000-line log):** **-71.6% input tokens** (32,436 → 9,221).
 - **Total across the 4-task `--quick` suite:** **-35.3% input tokens** (54,497 → 35,259).
+- **Rules A/B (`lean` vs `lean-full`):** both runs returned task pass rate 100% / 100% and the code-computed verdict **keep compressed** ([run #46220576246](https://github.com/estebanmr99/lean-agents/actions/runs/46220576246): `lean-full` +3.7% prompt tokens; [run #46301489958](https://github.com/estebanmr99/lean-agents/actions/runs/46301489958): +1.1%). Preview without a key — macOS: `node tests/bench-savings.mjs --home "$(mktemp -d)" --preset rules-ab`; Windows (PowerShell): `node tests/bench-savings.mjs --home (New-Item -ItemType Directory -Path "$env:TEMP\lean-bench").FullName --preset rules-ab`.
 
 Full breakdown, methodology, chart, and raw JSON: [docs/benchmark.md](docs/benchmark.md).
 
