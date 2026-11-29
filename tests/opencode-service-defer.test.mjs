@@ -37,6 +37,13 @@ function isolatedPath() {
   return dirs.join(path.delimiter);
 }
 
+function isolatedEnv() {
+  const env = { PATH: isolatedPath(), LEAN_AGENTS_NODE: '24.15.0' };
+  // where.exe needs PATHEXT to find the fake winget.cmd.
+  if (process.platform === 'win32') Object.assign(env, { PATHEXT: process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD', SystemRoot: process.env.SystemRoot });
+  return env;
+}
+
 test('insideOpenCode ignores 0, empty and blank values', () => {
   for (const env of [{ OPENCODE: '0' }, { OPENCODE: '' }, { OPENCODE: ' ' }, {}]) assert.equal(insideOpenCode(env), false);
   assert.equal(insideOpenCode({ OPENCODE: '1' }), true);
@@ -76,7 +83,7 @@ test('parity: a claude-only plan matches no OpenCode command', () => {
 test('only rtk and context-mode prereqs carry the OpenCode flag', () => {
   // --dry-run returns before any command runs; --no-exec would drop the prereq commands from the plan.
   // Simulate Node 24 so context-mode is not skipped on a Node 22 test runner.
-  const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--dry-run', '--json'], { PATH: isolatedPath(), LEAN_AGENTS_NODE: '24.15.0' });
+  const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--dry-run', '--json'], isolatedEnv());
   for (const tool of ['rtk', 'context-mode']) {
     const c = out.commands.find((c) => c.tool === tool || c.desc === `install ${tool}`);
     assert.ok(c, `${tool} prereq install is planned`);
@@ -88,7 +95,7 @@ test('only rtk and context-mode prereqs carry the OpenCode flag', () => {
 });
 
 test('a claude-only plan carries no OpenCode flag', () => {
-  const out = plan(['--yes', '--agents', 'claude', '--all-tools', '--dry-run', '--json'], { PATH: isolatedPath(), LEAN_AGENTS_NODE: '24.15.0' });
+  const out = plan(['--yes', '--agents', 'claude', '--all-tools', '--dry-run', '--json'], isolatedEnv());
   assert.equal(out.commands.filter((c) => c.opencode).length, 0);
   assert.equal(out.commands.filter(touchesOpenCode).length, 0);
 });
