@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseTokenUsage, finalText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost } from './bench-savings.mjs';
+import { parseTokenUsage, finalText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, tokenCapReached, usageTokens, partialReason } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
+import { renderRules } from '../scripts/lib/render.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Built at runtime so the secret scanner does not see a literal key-shaped string; not a real key.
@@ -594,4 +595,111 @@ test('bench-savings fixture generation is deterministic and task9 is large', () 
   
   fs.rmSync(dir1, { recursive: true, force: true });
   fs.rmSync(dir2, { recursive: true, force: true });
+});
+
+test('rules-full keeps every term and placeholder from core/AGENTS.md', () => {
+  const core = fs.readFileSync(path.join(ROOT, 'core', 'AGENTS.md'), 'utf8');
+  const full = fs.readFileSync(path.join(ROOT, 'bench', 'rules-full.md'), 'utf8');
+  const terms = [...core.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  for (const term of terms) assert.ok(full.includes(term), `rules-full is missing ${term}`);
+  const tools = ['rtk', 'context-mode', 'serena', 'playwright', 'gh', 'opencode', 'claude'];
+  for (const tool of tools) if (core.includes(tool)) assert.ok(full.includes(tool), `rules-full is missing ${tool}`);
+  const placeholders = (text) => [...text.matchAll(/{{[A-Z_]+}}/g)].map((m) => m[0]).sort();
+  assert.deepStrictEqual(placeholders(full), ['{{LANG_RULE}}', '{{SERENA_HINT}}', '{{TOOL_RULES}}']);
+  assert.deepStrictEqual(placeholders(full), placeholders(core));
+  const rendered = renderRules(ROOT, { lang: 'en', tools: ['rtk', 'context-mode'], agents: ['opencode-v2'], source: path.join(ROOT, 'bench', 'rules-full.md') });
+  assert.match(rendered, /^<!-- managed by lean-agents:/);
+  assert.ok(!rendered.includes('{{'), 'rendered rules kept a placeholder');
+});
+
+test('complianceChecks grades only the checks each task asks for', () => {
+  assert.deepStrictEqual(complianceChecks('task0', 'OK'), [{ id: 'no-filler', pass: true }]);
+  assert.deepStrictEqual(complianceChecks('task0', 'Sure, here it is.'), [{ id: 'no-filler', pass: false }]);
+  assert.deepStrictEqual(complianceChecks('task0', 'Let me check that.'), [{ id: 'no-filler', pass: false }]);
+  assert.deepStrictEqual(complianceChecks('task0', 'OK\nSorry about that.'), [{ id: 'no-filler', pass: false }]);
+
+  const task4 = complianceChecks('task4', '# Answer\nculprit throws it.');
+  assert.deepStrictEqual(task4.find((c) => c.id === 'answer-first'), { id: 'answer-first', pass: true });
+  const task4Bad = complianceChecks('task4', 'The error comes from parseConfig.');
+  assert.deepStrictEqual(task4Bad.find((c) => c.id === 'answer-first'), { id: 'answer-first', pass: false });
+  assert.deepStrictEqual(complianceChecks('task8', '## Finding\nbuggyFunction at line 123').find((c) => c.id === 'answer-first'), { id: 'answer-first', pass: true });
+
+  const report = complianceChecks('task6', 'Changed tests/fail.test.mjs\nRun `node --test` to verify.');
+  assert.deepStrictEqual(report.find((c) => c.id === 'report-change'), { id: 'report-change', pass: true });
+  const reportBad = complianceChecks('task6', 'Changed tests/fail.test.mjs and it passes.');
+  assert.deepStrictEqual(reportBad.find((c) => c.id === 'report-change'), { id: 'report-change', pass: false });
+  assert.deepStrictEqual(complianceChecks('task6', 'Changed app.js:42\nRun npm test.').find((c) => c.id === 'report-change'), { id: 'report-change', pass: true });
+});
+
+test('summarizeCompliance counts only applicable checks per variant', () => {
+  const results = [
+    { mode: 'lean', checks: [{ id: 'no-filler', pass: true }, { id: 'answer-first', pass: false }] },
+    { mode: 'lean', checks: [{ id: 'no-filler', pass: false }] },
+    { mode: 'lean-full', checks: [{ id: 'no-filler', pass: true }, { id: 'answer-first', pass: true }] },
+  ];
+  const c = summarizeCompliance(results, ['lean', 'lean-full']);
+  assert.deepStrictEqual(c.lean, { 'no-filler': { passed: 1, applicable: 2 }, 'answer-first': { passed: 0, applicable: 1 } });
+  assert.deepStrictEqual(c['lean-full'], { 'no-filler': { passed: 1, applicable: 1 }, 'answer-first': { passed: 1, applicable: 1 } });
+});
+
+test('abVerdict needs task parity, 2 more check passes, and at most 10% more tokens', () => {
+  const base = { leanTaskPass: 1, fullTaskPass: 1, leanCheckPass: 10, fullCheckPass: 12, leanTokens: 1000, fullTokens: 1100 };
+  assert.strictEqual(abVerdict(base), 'lean-full wins');
+  assert.strictEqual(abVerdict({ ...base, fullCheckPass: 11 }), 'keep compressed');
+  assert.strictEqual(abVerdict({ ...base, fullTaskPass: 0.9 }), 'keep compressed');
+  assert.strictEqual(abVerdict({ ...base, fullTokens: 1101 }), 'keep compressed');
+});
+
+test('rules-ab preset freezes its inputs and clamps the USD cap to 2', () => {
+  const home = path.join(os.tmpdir(), `bench-preset-${Date.now()}`);
+  fs.mkdirSync(home, { recursive: true });
+  const script = path.join(ROOT, 'tests', 'bench-savings.mjs');
+
+  for (const flag of [['--tasks', 'task0'], ['--model', 'mock/model'], ['--variants', 'lean'], ['--repeats', '1'], ['--max-runs', '10'], ['--long']]) {
+    const res = spawnSync(process.execPath, [script, '--home', home, '--preset', 'rules-ab', ...flag], { encoding: 'utf8' });
+    assert.strictEqual(res.status, 2, flag.join(' '));
+    assert.match(res.stderr, /--preset rules-ab freezes/);
+  }
+
+  const res = spawnSync(process.execPath, [script, '--home', home, '--preset', 'rules-ab', '--max-usd', '5'], { encoding: 'utf8' });
+  assert.strictEqual(res.status, 0);
+  assert.match(res.stdout, /MAX USD:\s+2/);
+  assert.match(res.stdout, /MAX RUNS:\s+40/);
+  assert.match(res.stdout, /ESTIMATED RUNS: 40/);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('token cap stops the loop and marks the results partial', () => {
+  const cap = 10;
+  let totalTokens = 0;
+  let stop = null;
+  const results = [];
+  for (const usage of [{ inputTokens: 4, outputTokens: 1 }, { inputTokens: 4, outputTokens: 1 }, { inputTokens: 4, outputTokens: 1 }]) {
+    if (tokenCapReached(totalTokens, cap)) break;
+    totalTokens += usageTokens(usage);
+    results.push(usage);
+    if (tokenCapReached(totalTokens, cap)) {
+      stop = partialReason(`token cap reached (${totalTokens} >= ${cap})`);
+      break;
+    }
+  }
+  assert.strictEqual(results.length, 2);
+  assert.strictEqual(totalTokens, 10);
+  assert.deepStrictEqual(stop, { partial: true, reason: 'token cap reached (10 >= 10)' });
+});
+
+test('lean-full setup replaces the installed rules with bench/rules-full.md', () => {
+  const home = path.join(os.tmpdir(), `bench-full-${Date.now()}`);
+  fs.mkdirSync(home, { recursive: true });
+  try {
+    const setup = setupVariant({ root: ROOT, home, variant: 'lean-full', env: { ...process.env, HOME: home, USERPROFILE: home }, noExec: true });
+    assert.strictEqual(setup.ok, true, setup.output);
+    const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
+    const rulesFile = state.files.find((f) => path.basename(f.path) === 'AGENTS.md').path;
+    const expected = renderRules(ROOT, { lang: 'en', tools: ['rtk', 'context-mode'], agents: ['opencode-v2'], source: path.join(ROOT, 'bench', 'rules-full.md') });
+    assert.strictEqual(fs.readFileSync(rulesFile, 'utf8'), expected);
+    assert.match(fs.readFileSync(rulesFile, 'utf8'), /These are global rules for every project/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

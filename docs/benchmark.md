@@ -32,6 +32,21 @@ Measured on **2026-11-28** in GitHub Actions (`macos-latest`, [run #46174104167]
 
 Additional tasks (`task1`–`task3`, `task5`, `task7`, `--long` for `task9`–`task11`) remain available in `tests/bench-savings.mjs`.
 
+## Rules A/B (`--preset rules-ab`)
+
+Compares the compressed installed rules (`lean`) against a plain-English rendering of the same rules (`lean-full`) on the same tools and tasks.
+
+```bash
+# Preview the frozen plan (40 runs), no API key needed
+node tests/bench-savings.mjs --home "$(mktemp -d)" --preset rules-ab
+
+# Real run; the preset model is openrouter/deepseek/deepseek-v4.1-flash-1017
+OPENROUTER_API_KEY=<your-key> node tests/bench-savings.mjs \
+  --home "$(mktemp -d)" --run --preset rules-ab --out "$(mktemp -d)"
+```
+
+Caps are built in: 40 runs, USD 2 (a lower `--max-usd` still applies), and 1,500,000 input+output tokens (`--max-tokens`). A stop marks `partial: true` with the reason in `results.json`. The run reports per-check pass rates (`no-filler`, `answer-first`, `report-change`) per variant, the summed per-task median input tokens, and a verdict computed by code: `lean-full wins` only when it matches or beats `lean`'s task pass rate, wins at least 2 more checks in total, and uses no more than 10% extra input tokens; otherwise `keep compressed`.
+
 ## What "stable" means
 
 A task is marked **stable** (★) when:
