@@ -50,6 +50,26 @@ test('inside OpenCode no file under the OpenCode config folder changes; other ag
   assert.notEqual(fs.readFileSync(claudeRules, 'utf8'), '# managed by lean-agents\nstale\n');
   assert.match(r.stderr, /^deferred \(OpenCode is running this session\): update ~\/\.config\/opencode\/agents\/debug\.md$/m); // literal-tilde: POSIX-only test
   assert.ok(f.state().pending.steps.some((s) => /opencode\/agents\/debug\.md/.test(s.desc)));
+  assert.equal(f.state().pending.steps.some((s) => s.desc.includes(f.home)), false);
+});
+
+test('--json lists the deferred steps under pending', posix, () => {
+  const f = fixture();
+  assert.equal(f.lean(BOTH).status, 0);
+  fs.writeFileSync(path.join(f.home, '.config', 'opencode', 'agents', 'debug.md'), '# managed by lean-agents\nstale\n');
+  const r = f.lean(['--update', '--yes', '--json'], { OPENCODE: '1' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.ok(out.pending.steps.some((s) => /opencode\/agents\/debug\.md/.test(s.desc)));
+  assert.equal(new Date(out.pending.since).toISOString(), out.pending.since);
+});
+
+test('--json has no pending key when nothing was deferred', posix, () => {
+  const f = fixture({ ps: '#!/bin/sh\nexit 0\n' });
+  assert.equal(f.lean(BOTH).status, 0);
+  const r = f.lean(['--update', '--yes', '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal('pending' in JSON.parse(r.stdout), false);
 });
 
 test('--doctor shows the pending row and next run outside OpenCode clears it', posix, () => {
