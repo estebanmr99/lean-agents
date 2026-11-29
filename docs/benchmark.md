@@ -47,6 +47,21 @@ OPENROUTER_API_KEY=<your-key> node tests/bench-savings.mjs \
 
 Caps are built in: 40 runs, USD 2 (a lower `--max-usd` still applies), and 1,500,000 input+output tokens (`--max-tokens`). A stop writes `partial: true` with `partialReason` in `results.json`; a completed run writes `partial: false`. The run reports per-check pass rates (`no-filler`, `answer-first`, `report-change`) per variant, the summed per-task median input tokens, and a verdict computed by code: `lean-full wins` only when it matches or beats `lean`'s task pass rate, wins at least 2 more checks in total, and uses no more than 10% extra input tokens; otherwise `keep compressed`.
 
+### Result (2026-11-29): keep the compressed rules
+
+Measured in GitHub Actions ([run #46220576246](https://github.com/estebanmr99/lean-agents/actions/runs/46220576246)) on commit `4861965`, OpenCode v2.2.7, `openrouter/deepseek/deepseek-v4.1-flash-1017`, 5 repeats x 4 tasks x 2 variants (40 runs, complete, about 194k tokens). Raw data: [results.json](benchmarks/2026-11-29-rules-ab/results.json) · [results.md](benchmarks/2026-11-29-rules-ab/results.md).
+
+| Variant | Task pass rate | no-filler | answer-first | report-change | Prompt tokens (sum of per-task medians, input + cache read) |
+| --- | --- | --- | --- | --- | ---: |
+| `lean` (compressed, installed) | 100% | 20/20 | 10/10 | 5/5 | 123,859 |
+| `lean-full` (plain English) | 100% | 20/20 | 10/10 | 5/5 | 128,395 (+3.7%) |
+
+- **Compliance:** identical. The plain-English rules did not make the model follow the rules better on any check.
+- **Cost:** the plain-English rules add about 200 prompt tokens per session (single-turn `task0`: 7,467 vs 7,267 in every fully counted run) and 3.7% across the suite (8.6% in an earlier run of the same preset).
+- **Decision:** `core/AGENTS.md` stays compressed (#659).
+- **Why prompt tokens:** the provider caches prompts, so `inputTokens` alone counts only the uncached part and swings with cache hits (for example 43 vs 6,478 on `task0`). The `results.md` table and the code verdict still use `inputTokens`, which reads +73% for `lean-full` in this run; the input + cache-read sum above is the fair comparison.
+- **First run discarded:** an earlier run ([#46218348389](https://github.com/estebanmr99/lean-agents/actions/runs/46218348389)) graded the checks on the agent's narration between tool calls instead of its answer, so its compliance numbers were wrong (fixed in #673).
+
 ## What "stable" means
 
 A task is marked **stable** (★) when:
