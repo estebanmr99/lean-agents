@@ -800,25 +800,25 @@ export function abVerdict({ leanTaskPass, fullTaskPass, leanCheckPass, fullCheck
 // Exported for tests
 export function renderResultsMarkdown(summary, variants, totalCost = 0, prices = null, ab = null) {
   const costCell = (c) => (c == null ? 'n/a' : `$${c.toFixed(4)}`);
-  let md = '| Task | Mode | Pass Rate | Median In | IQR In | Median Out | Median Time | Cost |\n';
+  let md = '| Task | Mode | Pass Rate | Median Prompt | IQR Prompt | Uncached In | Median Out | Median Time | Cost |\n';
   if (prices) {
-    md = '| Task | Mode | Pass Rate | Median In | IQR In | Median Out | Median Turns | Median Time | Cost | Priced Cost |\n';
-    md += '|---|---|---|---|---|---|---|---|---|---|\n';
+    md = '| Task | Mode | Pass Rate | Median Prompt | IQR Prompt | Uncached In | Median Out | Median Turns | Median Time | Cost | Priced Cost |\n';
+    md += '|---|---|---|---|---|---|---|---|---|---|---|\n';
   } else {
-    md += '|---|---|---|---|---|---|---|---|\n';
+    md += '|---|---|---|---|---|---|---|---|---|\n';
   }
   for (const s of summary) {
-    const iqrIn = `${s.in.p25.toFixed(0)}-${s.in.p75.toFixed(0)}`;
+    const iqrPrompt = `${s.prompt.p25.toFixed(0)}-${s.prompt.p75.toFixed(0)}`;
     const stableMark = s.stable ? ' ★' : '';
     if (prices) {
-      md += `| ${s.task} | ${s.mode} | ${(s.passRate * 100).toFixed(0)}% | ${s.in.median.toFixed(0)}${stableMark} | ${iqrIn} | ${s.out.median.toFixed(0)} | ${s.turns.median.toFixed(0)} | ${s.time.median.toFixed(0)}ms | ${costCell(s.totalCost)} | $${s.totalPricedCost.toFixed(4)} |\n`;
+      md += `| ${s.task} | ${s.mode} | ${(s.passRate * 100).toFixed(0)}% | ${s.prompt.median.toFixed(0)}${stableMark} | ${iqrPrompt} | ${s.in.median.toFixed(0)} | ${s.out.median.toFixed(0)} | ${s.turns.median.toFixed(0)} | ${s.time.median.toFixed(0)}ms | ${costCell(s.totalCost)} | $${s.totalPricedCost.toFixed(4)} |\n`;
     } else {
-      md += `| ${s.task} | ${s.mode} | ${(s.passRate * 100).toFixed(0)}% | ${s.in.median.toFixed(0)}${stableMark} | ${iqrIn} | ${s.out.median.toFixed(0)} | ${s.time.median.toFixed(0)}ms | ${costCell(s.totalCost)} |\n`;
+      md += `| ${s.task} | ${s.mode} | ${(s.passRate * 100).toFixed(0)}% | ${s.prompt.median.toFixed(0)}${stableMark} | ${iqrPrompt} | ${s.in.median.toFixed(0)} | ${s.out.median.toFixed(0)} | ${s.time.median.toFixed(0)}ms | ${costCell(s.totalCost)} |\n`;
     }
   }
 
   // Variants table
-  md += '\n### Variants Comparison (Input Tokens)\n\n';
+  md += '\n### Variants Comparison (Prompt Tokens)\n\n';
   md += `| Task | ${variants.join(' | ')} |\n`;
   md += `|---|${variants.map(() => '---|').join('')}\n`;
   const tasks = [...new Set(summary.map(s => s.task))];
@@ -827,17 +827,17 @@ export function renderResultsMarkdown(summary, variants, totalCost = 0, prices =
     for (const v of variants) {
       const s = summary.find(sm => sm.task === taskId && sm.mode === v);
       if (!s) { row.push('-'); continue; }
-      let cell = s.in.median.toFixed(0);
+      let cell = s.prompt.median.toFixed(0);
       if (s.passRate < 1) cell += ` (${(s.passRate * 100).toFixed(0)}%)`;
       row.push(cell);
     }
     md += `| ${row.join(' | ')} |\n`;
   }
   const overheadRow = ['**Fixed overhead vs baseline (task0)**'];
-  const baseTask0 = summary.find(s => s.task === 'task0' && s.mode === 'baseline')?.in.median ?? 0;
+  const baseTask0 = summary.find(s => s.task === 'task0' && s.mode === 'baseline')?.prompt.median ?? 0;
   for (const v of variants) {
     if (v === 'baseline') { overheadRow.push('0'); continue; }
-    const vTask0 = summary.find(s => s.task === 'task0' && s.mode === v)?.in.median;
+    const vTask0 = summary.find(s => s.task === 'task0' && s.mode === v)?.prompt.median;
     overheadRow.push(vTask0 !== undefined ? (vTask0 - baseTask0).toFixed(0) : '-');
   }
   md += `| ${overheadRow.join(' | ')} |\n`;
@@ -849,19 +849,19 @@ export function renderResultsMarkdown(summary, variants, totalCost = 0, prices =
     let taskCount = 0;
     for (const lm of leanMedians) {
       const bm = baselineMedians.find(b => b.task === lm.task);
-      if (bm && bm.in.median > 0) {
-        totalPctSaved += (bm.in.median - lm.in.median) / bm.in.median;
+      if (bm && bm.prompt.median > 0) {
+        totalPctSaved += (bm.prompt.median - lm.prompt.median) / bm.prompt.median;
         taskCount++;
       }
     }
     const avgPctSaved = taskCount > 0 ? (totalPctSaved / taskCount) * 100 : 0;
-    md += `\nlean vs baseline: input tokens ${avgPctSaved >= 0 ? '-' : '+'}${Math.abs(avgPctSaved).toFixed(1)}% (median over tasks)\n`;
+    md += `\nlean vs baseline: prompt tokens ${avgPctSaved >= 0 ? '-' : '+'}${Math.abs(avgPctSaved).toFixed(1)}% (median over tasks)\n`;
   }
   if (ab) {
     const checkIds = [...new Set(ab.rows.flatMap((r) => Object.keys(r.checks)))];
     md += '\n### Rules A/B (per-check)\n\n';
     md += `| Variant | Task pass rate | ${checkIds.join(' | ')} | Sum of median prompt tokens | Sum of median uncached input | Delta vs lean |\n`;
-    md += `|---|---|${checkIds.map(() => '---|').join('')}|---|---|---|\n`;
+    md += `|---|---|${checkIds.map(() => '---|').join('')}---|---|---|\n`;
     for (const row of ab.rows) {
       const cells = checkIds.map((id) => (row.checks[id]?.applicable ? `${row.checks[id].passed}/${row.checks[id].applicable}` : '-'));
       md += `| ${row.variant} | ${(row.taskPass * 100).toFixed(0)}% | ${cells.join(' | ')} | ${row.tokenSum.toFixed(0)} | ${row.inputSum.toFixed(0)} | ${row.delta} |\n`;

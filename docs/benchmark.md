@@ -63,7 +63,7 @@ Measured in GitHub Actions ([run #46220576246](https://github.com/estebanmr99/le
 - **Compliance:** identical. The plain-English rules did not make the model follow the rules better on any check.
 - **Cost:** the plain-English rules add about 200 prompt tokens per session (single-turn `task0`: 7,467 vs 7,267 in every fully counted run) and 3.7% across the suite (8.6% in an earlier run of the same preset).
 - **Decision:** `core/AGENTS.md` stays compressed (#659).
-- **Why prompt tokens:** the provider caches prompts, so `inputTokens` alone counts only the uncached part and swings with cache hits (for example 43 vs 6,478 on `task0`). The `results.md` table and the code verdict still use `inputTokens`, which reads +73% for `lean-full` in this run; the input + cache-read sum above is the fair comparison.
+- **Why prompt tokens:** the provider caches prompts, so `inputTokens` alone counts only the uncached part and swings with cache hits (for example 43 vs 6,478 on `task0`). The `results.md` tables now report prompt tokens, with uncached input kept as a secondary column, which reads +3.7% for `lean-full` in this run; uncached `inputTokens` alone reads +73%, so it is not a fair comparison.
 - **First run discarded:** an earlier run ([#46218348389](https://github.com/estebanmr99/lean-agents/actions/runs/46218348389)) graded the checks on the agent's narration between tool calls instead of its answer, so its compliance numbers were wrong (fixed in #673).
 
 ## What "stable" means
