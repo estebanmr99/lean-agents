@@ -45,7 +45,7 @@ OPENROUTER_API_KEY=<your-key> node tests/bench-savings.mjs \
   --home "$(mktemp -d)" --run --preset rules-ab --out "$(mktemp -d)"
 ```
 
-Caps are built in: 40 runs, USD 2 (a lower `--max-usd` still applies), and 1,500,000 input+output tokens (`--max-tokens`). A stop marks `partial: true` with the reason in `results.json`. The run reports per-check pass rates (`no-filler`, `answer-first`, `report-change`) per variant, the summed per-task median input tokens, and a verdict computed by code: `lean-full wins` only when it matches or beats `lean`'s task pass rate, wins at least 2 more checks in total, and uses no more than 10% extra input tokens; otherwise `keep compressed`.
+Caps are built in: 40 runs, USD 2 (a lower `--max-usd` still applies), and 1,500,000 input+output tokens (`--max-tokens`). A stop writes `partial: true` with `partialReason` in `results.json`; a completed run writes `partial: false`. The run reports per-check pass rates (`no-filler`, `answer-first`, `report-change`) per variant, the summed per-task median input tokens, and a verdict computed by code: `lean-full wins` only when it matches or beats `lean`'s task pass rate, wins at least 2 more checks in total, and uses no more than 10% extra input tokens; otherwise `keep compressed`.
 
 ## What "stable" means
 

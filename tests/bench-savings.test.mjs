@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseTokenUsage, finalText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, tokenCapReached, usageTokens, partialReason } from './bench-savings.mjs';
+import { parseTokenUsage, finalText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { renderRules } from '../scripts/lib/render.mjs';
 
@@ -616,6 +616,7 @@ test('complianceChecks grades only the checks each task asks for', () => {
   assert.deepStrictEqual(complianceChecks('task0', 'OK'), [{ id: 'no-filler', pass: true }]);
   assert.deepStrictEqual(complianceChecks('task0', 'Sure, here it is.'), [{ id: 'no-filler', pass: false }]);
   assert.deepStrictEqual(complianceChecks('task0', 'Let me check that.'), [{ id: 'no-filler', pass: false }]);
+  assert.deepStrictEqual(complianceChecks('task0', '\nSure, here it is'), [{ id: 'no-filler', pass: false }]);
   assert.deepStrictEqual(complianceChecks('task0', 'OK\nSorry about that.'), [{ id: 'no-filler', pass: false }]);
 
   const task4 = complianceChecks('task4', '# Answer\nculprit throws it.');
@@ -629,6 +630,7 @@ test('complianceChecks grades only the checks each task asks for', () => {
   const reportBad = complianceChecks('task6', 'Changed tests/fail.test.mjs and it passes.');
   assert.deepStrictEqual(reportBad.find((c) => c.id === 'report-change'), { id: 'report-change', pass: false });
   assert.deepStrictEqual(complianceChecks('task6', 'Changed app.js:42\nRun npm test.').find((c) => c.id === 'report-change'), { id: 'report-change', pass: true });
+  assert.deepStrictEqual(complianceChecks('task6', 'Run npm test at 10:30.').find((c) => c.id === 'report-change'), { id: 'report-change', pass: false });
 });
 
 test('summarizeCompliance counts only applicable checks per variant', () => {
@@ -655,7 +657,7 @@ test('rules-ab preset freezes its inputs and clamps the USD cap to 2', () => {
   fs.mkdirSync(home, { recursive: true });
   const script = path.join(ROOT, 'tests', 'bench-savings.mjs');
 
-  for (const flag of [['--tasks', 'task0'], ['--model', 'mock/model'], ['--variants', 'lean'], ['--repeats', '1'], ['--max-runs', '10'], ['--long']]) {
+  for (const flag of [['--tasks', 'task0'], ['--tasks=task0'], ['--model', 'mock/model'], ['--variants', 'lean'], ['--repeats', '1'], ['--max-runs', '10'], ['--long']]) {
     const res = spawnSync(process.execPath, [script, '--home', home, '--preset', 'rules-ab', ...flag], { encoding: 'utf8' });
     assert.strictEqual(res.status, 2, flag.join(' '));
     assert.match(res.stderr, /--preset rules-ab freezes/);
@@ -669,23 +671,32 @@ test('rules-ab preset freezes its inputs and clamps the USD cap to 2', () => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('token cap stops the loop and marks the results partial', () => {
+test('nextStop stops on the token cap, then the USD cap, and is null under both', () => {
+  assert.strictEqual(nextStop({ totalTokens: 10, maxTokens: 10, totalCost: 0, keySpent: 0, maxUsd: 2 }), 'token cap reached (10 >= 10)');
+  assert.strictEqual(nextStop({ totalTokens: 9, maxTokens: 10, totalCost: 2, keySpent: 0, maxUsd: 2 }), 'USD budget reached ($2.0000 >= $2)');
+  assert.strictEqual(nextStop({ totalTokens: 3, maxTokens: 10, totalCost: 0.1, keySpent: 0.2, maxUsd: 2 }), null);
+});
+
+test('partialFields writes true with a reason, and false with no reason, when complete', () => {
+  assert.deepStrictEqual(partialFields('token cap reached (10 >= 10)'), { partial: true, partialReason: 'token cap reached (10 >= 10)' });
+  assert.deepStrictEqual(partialFields(null), { partial: false });
+});
+
+test('token cap accumulates fake usage through the exported stop decision', () => {
   const cap = 10;
   let totalTokens = 0;
   let stop = null;
   const results = [];
   for (const usage of [{ inputTokens: 4, outputTokens: 1 }, { inputTokens: 4, outputTokens: 1 }, { inputTokens: 4, outputTokens: 1 }]) {
-    if (tokenCapReached(totalTokens, cap)) break;
+    stop = nextStop({ totalTokens, maxTokens: cap, totalCost: 0, keySpent: 0, maxUsd: 2 });
+    if (stop) break;
     totalTokens += usageTokens(usage);
     results.push(usage);
-    if (tokenCapReached(totalTokens, cap)) {
-      stop = partialReason(`token cap reached (${totalTokens} >= ${cap})`);
-      break;
-    }
   }
+  stop = nextStop({ totalTokens, maxTokens: cap, totalCost: 0, keySpent: 0, maxUsd: 2 });
   assert.strictEqual(results.length, 2);
   assert.strictEqual(totalTokens, 10);
-  assert.deepStrictEqual(stop, { partial: true, reason: 'token cap reached (10 >= 10)' });
+  assert.deepStrictEqual(partialFields(stop), { partial: true, partialReason: 'token cap reached (10 >= 10)' });
 });
 
 test('lean-full setup replaces the installed rules with bench/rules-full.md', () => {
@@ -700,6 +711,22 @@ test('lean-full setup replaces the installed rules with bench/rules-full.md', ()
     assert.strictEqual(fs.readFileSync(rulesFile, 'utf8'), expected);
     assert.match(fs.readFileSync(rulesFile, 'utf8'), /These are global rules for every project/);
   } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('lean-full setup fails clearly when the adapter config is missing', () => {
+  const root = path.join(os.tmpdir(), `bench-full-root-${Date.now()}`);
+  const home = path.join(os.tmpdir(), `bench-full-empty-${Date.now()}`);
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(root, 'scripts', 'lean.mjs'), 'process.exit(0);\n');
+  try {
+    const setup = setupVariant({ root, home, variant: 'lean-full', env: { ...process.env, HOME: home, USERPROFILE: home }, noExec: true });
+    assert.strictEqual(setup.ok, false);
+    assert.match(setup.output, /installed rules file not found/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

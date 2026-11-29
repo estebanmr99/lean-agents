@@ -146,7 +146,7 @@ export function finalText(out) {
 export function complianceChecks(taskId, text) {
   const body = String(text || '');
   const checks = [];
-  const firstLine = body.split('\n')[0] || '';
+  const firstLine = body.split('\n').map((l) => l.trim()).find((l) => l.length > 0) || '';
   const opener = /^\s*(sure|great|certainly|of course|i'll|i will|let me)\b/i;
   checks.push({ id: 'no-filler', pass: !opener.test(firstLine) && !/sorry|apolog/i.test(body) });
 
@@ -157,7 +157,7 @@ export function complianceChecks(taskId, text) {
   }
 
   if (taskId === 'task6') {
-    const namesFile = /fail\.test\.mjs/i.test(body) || /[\w./\\-]+:\d+/.test(body);
+    const namesFile = /fail\.test\.mjs/i.test(body) || /[\w./\\-]+\.\w+:\d+/.test(body);
     const namesCommand = /npm test|node --test/.test(body);
     checks.push({ id: 'report-change', pass: namesFile && namesCommand });
   }
@@ -165,8 +165,17 @@ export function complianceChecks(taskId, text) {
 }
 
 export const usageTokens = (usage) => (usage?.inputTokens || 0) + (usage?.outputTokens || 0);
-export const tokenCapReached = (totalTokens, maxTokens) => totalTokens >= maxTokens;
-export const partialReason = (reason) => ({ partial: true, reason });
+
+// One stop decision for both loop guards: token cap first, then the USD budget.
+export function nextStop({ totalTokens, maxTokens, totalCost, keySpent, maxUsd }) {
+  if (totalTokens >= maxTokens) return `token cap reached (${totalTokens} >= ${maxTokens})`;
+  if (budgetReached(totalCost, keySpent, maxUsd)) return `USD budget reached ($${Math.max(totalCost || 0, keySpent || 0).toFixed(4)} >= $${maxUsd})`;
+  return null;
+}
+
+export function partialFields(stop) {
+  return stop ? { partial: true, partialReason: stop } : { partial: false };
+}
 
 export function parseTokenUsage(out) {
   let inputTokens = 0;
@@ -223,10 +232,14 @@ export const HARNESS_STATE = new Map(); // dir -> { testFiles: Map<filename, con
 
 // The rules file the opencode-v2 adapter registered in its config (not a guessed path).
 function installedRulesPath(home) {
-  const dir = path.join(configHome(home), 'opencode');
-  const cfg = parseJsonc(fs.readFileSync(configPath(dir), 'utf8'));
-  const rules = Array.isArray(cfg?.instructions) ? cfg.instructions.find((p) => typeof p === 'string' && path.basename(p) === 'AGENTS.md') : null;
-  return rules || null;
+  try {
+    const dir = path.join(configHome(home), 'opencode');
+    const cfg = parseJsonc(fs.readFileSync(configPath(dir), 'utf8'));
+    const rules = Array.isArray(cfg?.instructions) ? cfg.instructions.find((p) => typeof p === 'string' && path.basename(p) === 'AGENTS.md') : null;
+    return rules || null;
+  } catch {
+    return null;
+  }
 }
 
 // The same setup path for every mode: baseline installs nothing, rules/lean run the installer.
@@ -858,7 +871,7 @@ async function main() {
       console.error(`Unknown preset: ${PRESET}. Allowed: rules-ab`);
       process.exit(2);
     }
-    const given = FROZEN.filter((name) => process.argv.includes(`--${name}`));
+    const given = FROZEN.filter((name) => process.argv.some((a) => a === `--${name}` || a.startsWith(`--${name}=`)));
     if (given.length) {
       console.error(`bench-savings: --preset rules-ab freezes ${given.map((n) => `--${n}`).join(', ')}; remove them`);
       process.exit(2);
@@ -973,13 +986,9 @@ async function main() {
     const task = TASKS.find(t => t.id === taskId);
     for (const mode of VARIANTS) {
       for (let n = 1; n <= REPEATS; n++) {
-        if (budgetReached(totalCost, keySpent, MAX_USD)) {
-          stop ||= `USD budget reached ($${Math.max(totalCost, keySpent).toFixed(4)} >= $${MAX_USD})`;
-          console.warn(`${stop}. Stopping.`);
-          break;
-        }
-        if (tokenCapReached(totalTokens, MAX_TOKENS)) {
-          stop ||= `token cap reached (${totalTokens} >= ${MAX_TOKENS})`;
+        const preStop = nextStop({ totalTokens, maxTokens: MAX_TOKENS, totalCost, keySpent, maxUsd: MAX_USD });
+        if (preStop) {
+          stop ||= preStop;
           console.warn(`${stop}. Stopping.`);
           break;
         }
@@ -1074,12 +1083,9 @@ async function main() {
           failure: pass ? null : failureReason({ check: `${task.id} check`, exit: res.status, stdout: res.stdout, stderr: res.stderr }, KEY),
         });
 
-        if (tokenCapReached(totalTokens, MAX_TOKENS)) {
-          stop ||= `token cap reached (${totalTokens} >= ${MAX_TOKENS})`;
-          break;
-        }
-        if (budgetReached(totalCost, keySpent, MAX_USD)) {
-          stop ||= `USD budget reached ($${Math.max(totalCost, keySpent).toFixed(4)} >= $${MAX_USD})`;
+        const postStop = nextStop({ totalTokens, maxTokens: MAX_TOKENS, totalCost, keySpent, maxUsd: MAX_USD });
+        if (postStop) {
+          stop ||= postStop;
           break;
         }
       }
@@ -1158,7 +1164,7 @@ async function main() {
       variants: VARIANTS,
       prices: parsedPrices,
       totalInput,
-      partial: stop ? { reason: stop } : false,
+      ...partialFields(stop),
       compliance,
       tasks: summary,
       raw: results
