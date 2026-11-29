@@ -22,7 +22,7 @@
   ],
   "bundleDependencies": true,
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node scripts/run-tests.mjs",
     "check-private": "bash scripts/check-private.sh"
   },
   "dependencies": {
