@@ -81,18 +81,18 @@ test('#592: a guard whose process list cannot be read never stops anything', () 
 });
 
 test('the refusal names the safe service stop command', () => {
-  const r = runningBlocker([{ desc: 'RTK plugin for OpenCode', run: [['rtk', 'init', '-g', '--opencode']] }], () => ['opencode'], {});
+  const r = runningBlocker([{ agent: 'opencode-v2', desc: 'RTK plugin for OpenCode', run: [['rtk', 'init', '-g', '--opencode']] }], () => ['opencode'], {});
   assert.equal(r, OPENCODE_RUNNING);
   assert.match(r, /run 'opencode service stop' \(safe: it stops only the background service\) and close OpenCode windows, then run this again/);
 });
 
 test('#546: the OpenCode CLI upgrade still blocks on a running service', () => {
-  const up = { tool: 'opencode-v2', desc: 'upgrade opencode-v2 2.2.5 -> 2.2.7', run: [['npm', 'i', '-g', 'opencode-ai@2.2.7']] };
+  const up = { agent: 'opencode-v2', tool: 'opencode-v2', desc: 'upgrade opencode-v2 2.2.5 -> 2.2.7', run: [['npm', 'i', '-g', 'opencode-ai@2.2.7']] };
   assert.equal(runningBlocker([up], () => ['opencode'], {}), OPENCODE_RUNNING);
 });
 
 test('#546: inside OpenCode the fix never tells the agent to stop its own service', () => {
-  const up = { tool: 'opencode-v2', desc: 'upgrade opencode-v2 2.2.5 -> 2.2.7', run: [['npm', 'i', '-g', 'opencode-ai@2.2.7']] };
+  const up = { agent: 'opencode-v2', tool: 'opencode-v2', desc: 'upgrade opencode-v2 2.2.5 -> 2.2.7', run: [['npm', 'i', '-g', 'opencode-ai@2.2.7']] };
   const r = runningBlocker([up], () => ['opencode'], { OPENCODE: '1' });
   assert.equal(r, OPENCODE_RUNNING_INSIDE);
   assert.equal(r, 'you are running inside OpenCode: close this OpenCode session, then run `lean-agents --update` from a terminal');

@@ -17,7 +17,7 @@ import { cursorAdapter } from './lib/adapters/cursor.mjs';
 import { projectPlan, projectStateDir } from './lib/project.mjs';
 import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
 import { doctor } from './lib/doctor.mjs';
-import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOpenCode, insideOpenCode, serviceStopRow, opencodeRunningText, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
+import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, opencodeRunningText, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { redactText } from './lib/redact.mjs';
 import { pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld } from './lib/pins.mjs';
@@ -332,17 +332,19 @@ function buildPlan(o) {
 function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   const out = [];
+  const oc = o.agents.some((a) => a.startsWith('opencode'));
+  const ocTool = (t) => oc && t !== 'gh';
   const tn = o.toolNode;
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
   for (const t of [...o.tools, ...(o.gh ? ['gh'] : [])]) {
     if (t === 'context-mode' && tn) {
       const prefix = ['--prefix', tn.dir];
-      out.push({ tool: t, desc: `install context-mode on Node ${tn.version}`, run: [[tn.node, tn.npmCli, 'install', '-g', ...prefix, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', ...prefix, 'context-mode']], skipIfExists: path.join(tn.modules, 'context-mode', 'package.json'), env: toolEnv(tn) });
+      out.push({ tool: t, desc: `install context-mode on Node ${tn.version}`, run: [[tn.node, tn.npmCli, 'install', '-g', ...prefix, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', ...prefix, 'context-mode']], skipIfExists: path.join(tn.modules, 'context-mode', 'package.json'), env: toolEnv(tn), ...(ocTool(t) && { opencode: true }) });
       continue;
     }
     const p = prereqFor(t, pm);
     if (!p || (which(p.bin) && !behind.has(t))) continue;
-    if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin });
+    if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin, ...(ocTool(t) && { opencode: true }) });
     else out.push({ tool: t, desc: `${p.bin} is missing: install it from ${p.manual}`, run: [], undo: [], manual: true, optional: t === 'gh', bin: p.bin });
   }
   if (o.agents.includes('antigravity')) {
@@ -382,7 +384,7 @@ function printJson(o, planned, commands, behind) {
   process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
 }
 
-function printApplied(o, files, commands, errors) {
+function printApplied(o, files, commands, errors, pending) {
   const inText = (t) => t.split(o.home).join('~').replace(/(^|[\s'"=(])(?:\/|[A-Za-z]:[\\/])[^\s'")]*/g, '$1<outside-home>');
   const rel = (t) => { const r = path.relative(o.home, t); return r === '..' || r.startsWith(`..${path.sep}`) || path.isAbsolute(r) ? '<outside-home>' : r.split(path.sep).join('/') || '.'; };
   process.stdout.write(`${JSON.stringify({
@@ -391,6 +393,7 @@ function printApplied(o, files, commands, errors) {
     commands: commands.map((c) => ({ ...c, desc: inText(c.desc), ...(c.run && { run: c.run.map((a) => a.map(inText)) }) })),
     errors: errors.map(inText),
     version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
+    ...(pending && { pending }),
   }, null, 2)}\n`);
 }
 
@@ -496,14 +499,14 @@ async function install(o) {
   const deferred = [];
   const sawOpenCode = () => { try { return opencodeRunning(listProcesses()); } catch { return false; } };
   if (o.command === 'update' && o.exec && !o.dryRun && insideOpenCode() && (running ? running === opencodeRunningText() : sawOpenCode())) {
-    for (const c of commands.filter(touchesOpenCode)) { commands.splice(commands.indexOf(c), 1); deferred.push({ tool: c.tool, desc: c.desc }); }
+    for (const c of commands.filter(touchesOpenCode)) { commands.splice(commands.indexOf(c), 1); deferred.push(deferredStep({ tool: c.tool, desc: c.desc }, o.home)); }
     const ocDir = path.join(configHome(o.home), 'opencode') + path.sep;
     for (const f of planned.filter((x) => x.status !== 'unchanged' && x.status !== 'skip' && path.resolve(x.path).startsWith(ocDir))) {
       planned.splice(planned.indexOf(f), 1);
-      deferred.push({ tool: 'opencode', file: true, desc: `update ~/${path.relative(o.home, f.path).split(path.sep).join('/')}` });
+      deferred.push(deferredStep({ tool: 'opencode', file: true, desc: `update ~/${path.relative(o.home, f.path).split(path.sep).join('/')}` }, o.home));
     }
     running = null;
-    for (const d of deferred) (o.json ? console.error : console.log)(redactText(`deferred (OpenCode is running this session): ${d.desc}`, { home: o.home }));
+    for (const d of deferred) (o.json ? console.error : console.log)(`deferred (OpenCode is running this session): ${d.desc}`);
   }
   const deferredLine = () => deferred.length && (o.json ? console.error : console.log)(`Close OpenCode, then run \`lean-agents --update\` in a terminal to finish ${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}.`);
   if (running && !o.dryRun) { p.close(); console.error(`! ${running}`); (o.json ? console.error : console.log)('nothing changed'); process.exitCode = 1; return; }
@@ -578,6 +581,7 @@ async function install(o) {
     }
   };
   const pendingRec = () => (deferred.length ? { since: previous?.pending?.since ?? new Date().toISOString(), steps: deferred.map(({ file, ...d }) => d) } : finished ? undefined : previous?.pending);
+  const pendingJson = () => (deferred.length ? pendingRec() : undefined);
   const save = () => {
     const state = {
       version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
@@ -599,7 +603,7 @@ async function install(o) {
   try {
     let applied = false;
     try { apply(planned, backupDir, o.home, writeRoots(o), files); applied = true; refreshUserHashes(); } catch (e) {
-      if (o.json) printApplied(o, files, [], [e.message]);
+      if (o.json) printApplied(o, files, [], [e.message], pendingJson());
       throw e;
     } finally { if (applied || files.length) save(); }
     const report = [];
@@ -651,11 +655,11 @@ async function install(o) {
       ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, `Backups: ${backupDir}`], false);
       deferredLine();
       process.exitCode = 1;
-      return o.json && printApplied(o, files, report, errors);
+      return o.json && printApplied(o, files, report, errors, pendingJson());
     }
     finished = true;
     save();
-    if (o.json) printApplied(o, files, report, errors);
+    if (o.json) printApplied(o, files, report, errors, pendingJson());
     console.log(`\nDone. Backups: ${backupDir}`);
     deferredLine();
     if (o.project) return console.log('Next: review and commit these files. Each teammate runs the installer once for the tools (rtk, context-mode, ...).');
