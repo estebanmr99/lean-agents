@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Same OS as PR CI: Linux is unsupported since 2.0.0 (#663), so the release gate must not test on it.
+    runs-on: macos-latest
     permissions:
       contents: read
       issues: read
