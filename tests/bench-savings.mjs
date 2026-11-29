@@ -268,7 +268,9 @@ export function setupVariant({ root, home, variant, env, noExec = false }) {
   const leanTools = installVariant === 'rules' ? '--no-tools' : '--tools';
   const leanToolsVal = installVariant === 'rules' ? [] : ['rtk,context-mode'];
   const leanArgs = ['scripts/lean.mjs', '--home', home, '--yes', '--no-gh', '--no-bun', '--profile', 'none', '--lang', 'en', '--agents', 'opencode-v2', leanTools, ...leanToolsVal, ...(noExec ? ['--no-exec'] : [])];
-  const { OPENROUTER_API_KEY: _k, ...setupEnv } = env;
+  // HOME points at the temp home, so lean treats it as the real home and would honor an inherited XDG_CONFIG_HOME or
+  // COPILOT_HOME (set on GitHub's Ubuntu runners) and write outside it.
+  const { OPENROUTER_API_KEY: _k, XDG_CONFIG_HOME: _x, COPILOT_HOME: _c, ...setupEnv } = env;
   const res = spawnSync(process.execPath, [path.join(root, leanArgs[0]), ...leanArgs.slice(1)], { env: setupEnv, encoding: 'utf8' });
   const output = `${res.stdout || ''}\n${res.stderr || ''}`;
   if (variant !== 'lean-full' || res.status !== 0) return { ok: res.status === 0, status: res.status, output, args: leanArgs };

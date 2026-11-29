@@ -739,6 +739,16 @@ test('lean-full setup replaces the installed rules with bench/rules-full.md', ()
   }
 });
 
+test('lean-full setup ignores an inherited XDG_CONFIG_HOME and COPILOT_HOME', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-xdg-home-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-xdg-outside-'));
+  t.after(() => { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(outside, 'xdg'), COPILOT_HOME: path.join(outside, 'copilot') };
+  const setup = setupVariant({ root: ROOT, home, variant: 'lean-full', env, noExec: true });
+  assert.strictEqual(setup.ok, true, setup.output);
+  assert.deepStrictEqual(fs.readdirSync(outside), []);
+});
+
 test('lean-full setup fails clearly when the adapter config is missing', () => {
   const root = path.join(os.tmpdir(), `bench-full-root-${Date.now()}`);
   const home = path.join(os.tmpdir(), `bench-full-empty-${Date.now()}`);
