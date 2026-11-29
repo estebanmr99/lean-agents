@@ -4,6 +4,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.0.5] - 2026-11-29
+
+### Fixed
+- `--doctor` also checks `~/.claude/skills` and `~/.codex/skills` for Cursor duplicates (#508).
+- Printed Windows long paths (`\\?\C:\…`) show the home as `~` (#541)
+- `--update` inside OpenCode: `OPENCODE=0` no longer counts as inside, deferred steps are redacted in state.json and listed under `pending` in `--json` output; OpenCode-touching steps are found by an explicit flag (OpenCode agent steps, rtk, context-mode) instead of a text match (#611)
+
 ## [2.0.4] - 2026-11-29
 
 ### Fixed
