@@ -132,6 +132,9 @@ jobs:
       - name: Real OpenCode 2 Git Bash shell on Windows
         shell: pwsh
         run: ./tests/real-opencode-shell.ps1 -Major v2
+      - name: Real OpenCode 2 service stop on Windows
+        shell: pwsh
+        run: ./tests/real-opencode-service.ps1
       - name: Real OpenCode 2 RTK hook rewrite on Windows
         shell: pwsh
         run: ./tests/real-opencode-rtk.ps1
