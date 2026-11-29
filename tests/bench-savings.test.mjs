@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseTokenUsage, finalText, lastText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens } from './bench-savings.mjs';
+import { parseTokenUsage, finalText, lastText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens, promptTokens, buildSummary, buildAbRows } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { renderRules } from '../scripts/lib/render.mjs';
 
@@ -294,11 +294,11 @@ test('bench-savings reports n/a for a run with no step-finish cost', () => {
   assert.strictEqual(totalSessionCost([{ cost: sessionCost(usage) }]), null);
 
   const summary = [{
-    task: 'task0', mode: 'baseline', in: { median: 0, p25: 0, p75: 0 }, out: { median: 0 },
+    task: 'task0', mode: 'baseline', in: { median: 0, p25: 0, p75: 0 }, prompt: { median: 0, p25: 0, p75: 0 }, out: { median: 0 },
     turns: { median: 0 }, time: { median: 10 }, passRate: 0, totalCost: null, totalPricedCost: null,
   }];
   const md = renderResultsMarkdown(summary, ['baseline'], null);
-  assert.match(md, /\| task0 \| baseline \| 0% \| 0 \| 0-0 \| 0 \| 10ms \| n\/a \|/);
+  assert.match(md, /\| task0 \| baseline \| 0% \| 0 \| 0-0 \| 0 \| 0 \| 10ms \| n\/a \|/);
   assert.match(md, /Total cost: n\/a/);
   assert.doesNotMatch(md, /\$0\.0000/);
 });
@@ -378,10 +378,10 @@ test('bench-savings variant and task parsing', () => {
 
 test('renderResultsMarkdown variants table and overhead, and prices', () => {
   const summary = [
-    { task: 'task0', mode: 'baseline', in: { median: 100, p25: 100, p75: 100 }, out: { median: 5 }, turns: { median: 1 }, time: { median: 500 }, passRate: 1, totalCost: 0, totalPricedCost: 0.001 },
-    { task: 'task0', mode: 'lean', in: { median: 150, p25: 150, p75: 150 }, out: { median: 5 }, turns: { median: 2 }, time: { median: 500 }, passRate: 1, totalCost: 0, totalPricedCost: 0.002 },
-    { task: 'task1', mode: 'baseline', in: { median: 1000, p25: 1000, p75: 1000 }, out: { median: 50 }, turns: { median: 1 }, time: { median: 2000 }, passRate: 1, totalCost: 0, totalPricedCost: 0.01 },
-    { task: 'task1', mode: 'lean', in: { median: 800, p25: 800, p75: 800 }, out: { median: 50 }, turns: { median: 1 }, time: { median: 2000 }, passRate: 0.9, totalCost: 0, totalPricedCost: 0.008 }
+    { task: 'task0', mode: 'baseline', in: { median: 100, p25: 100, p75: 100 }, prompt: { median: 100, p25: 100, p75: 100 }, out: { median: 5 }, turns: { median: 1 }, time: { median: 500 }, passRate: 1, totalCost: 0, totalPricedCost: 0.001 },
+    { task: 'task0', mode: 'lean', in: { median: 150, p25: 150, p75: 150 }, prompt: { median: 150, p25: 150, p75: 150 }, out: { median: 5 }, turns: { median: 2 }, time: { median: 500 }, passRate: 1, totalCost: 0, totalPricedCost: 0.002 },
+    { task: 'task1', mode: 'baseline', in: { median: 1000, p25: 1000, p75: 1000 }, prompt: { median: 1000, p25: 1000, p75: 1000 }, out: { median: 50 }, turns: { median: 1 }, time: { median: 2000 }, passRate: 1, totalCost: 0, totalPricedCost: 0.01 },
+    { task: 'task1', mode: 'lean', in: { median: 800, p25: 800, p75: 800 }, prompt: { median: 800, p25: 800, p75: 800 }, out: { median: 50 }, turns: { median: 1 }, time: { median: 2000 }, passRate: 0.9, totalCost: 0, totalPricedCost: 0.008 }
   ];
   const mdNoPrices = renderResultsMarkdown(summary, ['baseline', 'lean'], 0.01);
   assert.match(mdNoPrices, /### Variants Comparison/);
@@ -389,14 +389,14 @@ test('renderResultsMarkdown variants table and overhead, and prices', () => {
   assert.match(mdNoPrices, /\| task1 \| 1000 \| 800 \(90%\) \|/);
   assert.match(mdNoPrices, /\| \*\*Fixed overhead vs baseline \(task0\)\*\* \| 0 \| 50 \|/);
   assert.match(mdNoPrices, /Total cost: \$0.0100/);
-  assert.match(mdNoPrices, /\| task0 \| baseline \| 100% \| 100 \| 100-100 \| 5 \| 500ms \| \$0.0000 \|/);
+  assert.match(mdNoPrices, /\| task0 \| baseline \| 100% \| 100 \| 100-100 \| 100 \| 5 \| 500ms \| \$0.0000 \|/);
   assert.doesNotMatch(mdNoPrices, /Median Turns/);
   assert.doesNotMatch(mdNoPrices, /Priced Cost/);
   
   const mdPrices = renderResultsMarkdown(summary, ['baseline', 'lean'], 0.01, { in: 1, cacheRead: 0, cacheWrite: 0, out: 1 });
   assert.match(mdPrices, /Priced Cost uses 1,0,0,1 USD per 1M tokens/);
-  assert.match(mdPrices, /\| Task \| Mode \| Pass Rate \| Median In \| IQR In \| Median Out \| Median Turns \| Median Time \| Cost \| Priced Cost \|/);
-  assert.match(mdPrices, /\| task0 \| baseline \| 100% \| 100 \| 100-100 \| 5 \| 1 \| 500ms \| \$0.0000 \| \$0.0010 \|/);
+  assert.match(mdPrices, /\| Task \| Mode \| Pass Rate \| Median Prompt \| IQR Prompt \| Uncached In \| Median Out \| Median Turns \| Median Time \| Cost \| Priced Cost \|/);
+  assert.match(mdPrices, /\| task0 \| baseline \| 100% \| 100 \| 100-100 \| 100 \| 5 \| 1 \| 500ms \| \$0.0000 \| \$0.0010 \|/);
 });
 
 test('bench-savings --long and --tasks conflict', () => {
@@ -753,4 +753,85 @@ test('lean-full setup fails clearly when the adapter config is missing', () => {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('promptTokens counts uncached input plus cache read and write', () => {
+  assert.strictEqual(promptTokens({ inputTokens: 43, cacheRead: 6435 }), 6478);
+  assert.strictEqual(promptTokens({ inputTokens: 6478 }), 6478);
+  assert.strictEqual(promptTokens({ inputTokens: 1, cacheRead: null, cacheWrite: undefined }), 1);
+  assert.strictEqual(promptTokens(undefined), 0);
+  assert.ok(!Number.isNaN(promptTokens({ cacheRead: null, cacheWrite: null })));
+});
+
+// Two result sets with the same prompt totals but opposite cache splits must reach the same verdict.
+test('A/B verdict ignores cache split when prompt totals match', () => {
+  const splits = [
+    { lean: [{ inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }, { inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }], full: [{ inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }, { inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }] },
+    { lean: [{ inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }, { inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }], full: [{ inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }, { inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }] },
+  ];
+  const compliance = {
+    lean: { 'no-filler': { passed: 2, applicable: 2 } },
+    'lean-full': {
+      'no-filler': { passed: 2, applicable: 2 },
+      'answer-first': { passed: 2, applicable: 2 },
+    },
+  };
+  const verdicts = splits.map(({ lean: leanRuns, full: fullRuns }) => {
+    const results = [
+      ...leanRuns.map((u) => ({ task: 'task0', mode: 'lean', pass: true, outputTokens: 3, turns: 1, cost: 0, wallTime: 1, pricedCost: null, promptTokens: promptTokens(u), ...u })),
+      ...fullRuns.map((u) => ({ task: 'task0', mode: 'lean-full', pass: true, outputTokens: 3, turns: 1, cost: 0, wallTime: 1, pricedCost: null, promptTokens: promptTokens(u), ...u })),
+    ];
+    const summary = buildSummary(results, ['task0'], ['lean', 'lean-full']);
+    const rows = buildAbRows(summary, ['lean', 'lean-full'], compliance);
+    const lean = rows.find((r) => r.variant === 'lean');
+    const full = rows.find((r) => r.variant === 'lean-full');
+    assert.strictEqual(lean.tokenSum, full.tokenSum);
+    return abVerdict({ leanTaskPass: lean.taskPass, fullTaskPass: full.taskPass, leanCheckPass: lean.checkPass, fullCheckPass: full.checkPass, leanTokens: lean.tokenSum, fullTokens: full.tokenSum });
+  });
+  assert.deepStrictEqual(verdicts, ['lean-full wins', 'lean-full wins']);
+});
+
+test('2026-11-29 results.json A/B prompt-token delta is +2% to +6%', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/benchmarks/2026-11-29-rules-ab/results.json'), 'utf8'));
+  assert.ok(data.raw.every((r) => 'cacheRead' in r), 'results.json has per-run cacheRead');
+  const results = data.raw.map((r) => ({ ...r, promptTokens: promptTokens(r) }));
+  const taskIds = [...new Set(results.map((r) => r.task))];
+  const variants = [...new Set(results.map((r) => r.mode))];
+  const summary = buildSummary(results, taskIds, variants);
+  const rows = buildAbRows(summary, variants, {});
+  const lean = rows.find((r) => r.variant === 'lean');
+  const full = rows.find((r) => r.variant === 'lean-full');
+  const delta = (full.tokenSum - lean.tokenSum) / lean.tokenSum * 100;
+  assert.ok(delta >= 2 && delta <= 6, `lean-full prompt-token delta ${delta.toFixed(1)}% outside +2%..+6%`);
+  const uncachedDelta = (full.inputSum - lean.inputSum) / lean.inputSum * 100;
+  assert.ok(uncachedDelta > 50, `old uncached metric should stay high, got ${uncachedDelta.toFixed(1)}%`);
+});
+
+test('2026-11-29 results.json A/B separator row has one cell per header cell', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/benchmarks/2026-11-29-rules-ab/results.json'), 'utf8'));
+  const results = data.raw.map((r) => ({ ...r, promptTokens: promptTokens(r) }));
+  const taskIds = [...new Set(results.map((r) => r.task))];
+  const variants = [...new Set(results.map((r) => r.mode))];
+  const summary = buildSummary(results, taskIds, variants);
+  const rows = buildAbRows(summary, variants, data.compliance);
+  const md = renderResultsMarkdown(summary, variants, 0, null, { rows, verdict: 'keep compressed' });
+  const lines = md.split('\n');
+  const headerIdx = lines.findIndex((l) => l.startsWith('| Variant | Task pass rate |'));
+  assert.ok(headerIdx >= 0, 'A/B header rendered');
+  const cellCount = (line) => line.slice(1, -1).split('|').length;
+  const separator = lines[headerIdx + 1];
+  assert.strictEqual(cellCount(separator), cellCount(lines[headerIdx]));
+  assert.doesNotMatch(separator, /\|\|/);
+});
+
+test('per-task table and lean-vs-baseline use prompt tokens, not uncached input', () => {
+  const summary = [
+    { task: 'task0', mode: 'baseline', in: { median: 100, p25: 100, p75: 100 }, prompt: { median: 500, p25: 400, p75: 600 }, out: { median: 5 }, time: { median: 500 }, passRate: 1, totalCost: 0, totalPricedCost: null },
+    { task: 'task0', mode: 'lean', in: { median: 50, p25: 50, p75: 50 }, prompt: { median: 100, p25: 80, p75: 120 }, out: { median: 5 }, time: { median: 500 }, passRate: 1, totalCost: 0, totalPricedCost: null },
+  ];
+  const md = renderResultsMarkdown(summary, ['baseline', 'lean']);
+  assert.match(md, /\| task0 \| baseline \| 100% \| 500 \| 400-600 \| 100 \| 5 \| 500ms \|/);
+  assert.match(md, /\| task0 \| 500 \| 100 \|/);
+  assert.match(md, /lean vs baseline: prompt tokens -80\.0%/);
+  assert.doesNotMatch(md, /input tokens -/);
 });

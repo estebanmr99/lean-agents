@@ -20,6 +20,11 @@ Measured on **2026-11-28** in GitHub Actions (`macos-latest`, [run #46174104167]
 - **Fixed overhead:** `lean-agents` rules + Context Mode tool schemas add **1,356 input tokens** per session (`task0`).
 - **Tiny tasks (`task4`, `task6`):** On short tasks whose raw output is already small, that fixed schema overhead outweighs compression (+16% input tokens, though `task4` finished in fewer turns: 3 vs 4).
 - **Large-output tasks (`task8`):** When output is large (a 5,000-line log), Context Mode keeps it out of the context window, cutting input tokens by **71.6%** (saving 23,215 tokens on one task — paying back the fixed overhead 17× over) and cutting total input tokens across the 4-task suite by **35.3%**.
+- **Recounted with prompt tokens (#675):** the numbers above use uncached input. Counting prompt tokens (input + cache read + cache write) from the same `results.json`: suite **-34.0%** (189,390 → 125,057), `task8` -69.3%, `task6` +15.1%, `task0` +1,356 (+22.9%), and `task4` flips to **-13.0%**. The headline holds.
+
+## Token metric
+
+Prompt tokens = `inputTokens + cacheRead + cacheWrite` (uncached input plus cache read and cache write). It measures prompt footprint, not cost: cached tokens are cheaper but still occupy the prompt. Results generated before 2026-11-29 compared uncached `inputTokens` only.
 
 ## Recommended 4-task suite (`--quick`)
 
@@ -59,7 +64,7 @@ Measured in GitHub Actions ([run #46220576246](https://github.com/estebanmr99/le
 - **Compliance:** identical. The plain-English rules did not make the model follow the rules better on any check.
 - **Cost:** the plain-English rules add about 200 prompt tokens per session (single-turn `task0`: 7,467 vs 7,267 in every fully counted run) and 3.7% across the suite (8.6% in an earlier run of the same preset).
 - **Decision:** `core/AGENTS.md` stays compressed (#659).
-- **Why prompt tokens:** the provider caches prompts, so `inputTokens` alone counts only the uncached part and swings with cache hits (for example 43 vs 6,478 on `task0`). The `results.md` table and the code verdict still use `inputTokens`, which reads +73% for `lean-full` in this run; the input + cache-read sum above is the fair comparison.
+- **Why prompt tokens:** the provider caches prompts, so `inputTokens` alone counts only the uncached part and swings with cache hits (for example 43 vs 6,478 on `task0`). The `results.md` tables now report prompt tokens, which read +3.7% for `lean-full` in this run; uncached `inputTokens` (kept as a secondary column) reads +73%, so it is not a fair comparison.
 - **First run discarded:** an earlier run ([#46218348389](https://github.com/estebanmr99/lean-agents/actions/runs/46218348389)) graded the checks on the agent's narration between tool calls instead of its answer, so its compliance numbers were wrong (fixed in #673).
 
 ## What "stable" means
