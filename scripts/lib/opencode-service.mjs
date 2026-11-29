@@ -1,13 +1,17 @@
 // Minimal OpenCode 2 background-service detection and guard (stops a service only when our run started it).
 import { execFileSync } from 'node:child_process';
 import { sys32 } from './system.mjs';
+import { redactText } from './redact.mjs';
 
 const OPENCODE_RE = /^opencode(\.exe)?$/i;
 export const opencodeRunning = (names) => names.some((n) => OPENCODE_RE.test(n.trim().split(/[\\/]/).pop()));
 
 export const OPENCODE_RUNNING = "an opencode process is running: run 'opencode service stop' (safe: it stops only the background service) and close OpenCode windows, then run this again";
 export const OPENCODE_RUNNING_INSIDE = "you are running inside OpenCode: close this OpenCode session, then run `lean-agents --update` from a terminal";
-export const insideOpenCode = (env = process.env) => Boolean(env?.OPENCODE);
+export const insideOpenCode = (env = process.env) => {
+  const v = String(env?.OPENCODE ?? '').trim();
+  return v !== '' && v !== '0';
+};
 export const OPENCODE_STOP_FAILED = '! lean-agents could not stop the OpenCode 2 background service its commands started: run `opencode service stop` by hand.';
 export const opencodeRunningText = (env = process.env) => (insideOpenCode(env) ? OPENCODE_RUNNING_INSIDE : OPENCODE_RUNNING);
 
@@ -55,7 +59,8 @@ export function serviceGuard({ agents = [], pids = opencodePids } = {}) {
   };
 }
 
-export const touchesOpenCode = (c) => !c.filesOnly && /opencode/i.test([c.desc, ...(c.run ?? []).flat()].join(' '));
+export const touchesOpenCode = (c) => !c.filesOnly && (c.opencode === true || String(c.agent ?? '').startsWith('opencode'));
+export const deferredStep = ({ tool, desc, file }, home) => ({ tool, desc: redactText(desc, { home }), ...(file && { file }) });
 export function runningBlocker(commands, list = listProcesses, env = process.env) {
   if (!commands.some(touchesOpenCode)) return null;
   let names;
