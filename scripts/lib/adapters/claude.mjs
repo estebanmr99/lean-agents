@@ -40,7 +40,7 @@ export function renderClaudeAgent(agent, profile, web) {
 // Only the exact values those commands write count; any other value stays an edit in the hash.
 const pluginKeys = (id, repo) => [
   { path: ['enabledPlugins', id], value: true },
-  { path: ['extraKnownMarketplaces', id.split('@')[1]], repo: repo.replace(/#.*$/, '') },
+  { path: ['extraKnownMarketplaces', id.split('@')[1]], repo: repo.replace(/#.*$/, ''), ref: repo.includes('#') ? repo.slice(repo.indexOf('#') + 1) || null : null },
 ];
 const pluginRepo = (repo) => repo.replace(/#.*$/, '');
 // The ref of our own marketplace entry when the pin moves (#546): `claude plugin marketplace add` refuses a repo whose
