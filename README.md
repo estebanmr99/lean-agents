@@ -46,6 +46,10 @@ npx lean-agents@latest --update      # refresh rules, configs, and pinned tools 
 npx lean-agents@latest --uninstall   # undo everything lean-agents changed
 ```
 
+<img src="docs/assets/demo-dry-run.gif" alt="Dry run: lean-agents previews every file and command without changing anything" width="720">
+
+<img src="docs/assets/demo-uninstall.gif" alt="Uninstall: lean-agents undoes everything it changed" width="720">
+
 Use `--lang es` for rules and replies in Spanish.
 
 ### Common examples
@@ -64,6 +68,8 @@ npx lean-agents@latest --remove-tools caveman
 # Team repo setup (AGENTS.md, .github/, .vscode/, .cursor/)
 npx lean-agents@latest --project . --tools serena
 ```
+
+<img src="docs/assets/demo-team.gif" alt="Team mode (--project): lean-agents sets up AGENTS.md and the repository config" width="720">
 
 ### Bootstraps (when Node.js is not installed yet)
 

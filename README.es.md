@@ -46,6 +46,10 @@ npx lean-agents@latest --update      # actualiza reglas, configs y pins en un so
 npx lean-agents@latest --uninstall   # deshace todo lo que lean-agents cambió
 ```
 
+<img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
+
+<img src="docs/assets/demo-uninstall.gif" alt="Desinstalación: lean-agents revierte todo lo que cambió" width="720">
+
 Usa `--lang es` para reglas y respuestas en español.
 
 ### Ejemplos comunes
@@ -64,6 +68,8 @@ npx lean-agents@latest --remove-tools caveman
 # Modo equipo en un repositorio (AGENTS.md, .github/, .vscode/, .cursor/)
 npx lean-agents@latest --project . --tools serena
 ```
+
+<img src="docs/assets/demo-team.gif" alt="Modo equipo (--project): lean-agents configura AGENTS.md y la configuración del repositorio" width="720">
 
 ### Bootstraps (si aún no tienes Node.js)
 
