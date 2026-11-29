@@ -4,6 +4,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-11-29
+
+### Fixed
+- Windows version probes quote .cmd shim arguments the same way as every other command (#507)
+
 ## [2.0.3] - 2026-11-29
 
 The v2.0.2 tag failed its release build and was never published; 2.0.3 ships the same changes.
