@@ -1,0 +1,64 @@
+name: Demo GIFs
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'docs/assets/*.tape'
+      - '.github/workflows/assets.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install vhs
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install vhs
+
+      - name: Show vhs version
+        run: vhs --version
+
+      - name: Render tapes
+        run: |
+          for t in docs/assets/*.tape; do vhs "$t"; done
+
+      - name: Check GIF sizes
+        run: |
+          node -e '
+          const fs = require("fs");
+          const names = ["demo-dry-run.gif", "demo-uninstall.gif", "demo-team.gif"];
+          let bad = false;
+          for (const n of names) {
+            const p = `docs/assets/${n}`;
+            if (!fs.existsSync(p)) { console.error(`missing ${p}`); bad = true; continue; }
+            const size = fs.statSync(p).size;
+            console.log(`${n} ${size}`);
+            if (size >= 1048576) { console.error(`${n} is ${size} bytes, over 1 MB`); bad = true; }
+          }
+          process.exit(bad ? 1 : 0);
+          '
+
+      - name: Upload demo GIFs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-gifs
+          retention-days: 7
+          path: |
+            docs/assets/demo-dry-run.gif
+            docs/assets/demo-uninstall.gif
+            docs/assets/demo-team.gif
