@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { spawnArgs, quiet } from '../scripts/lib/system.mjs';
+import { spawnArgs, quiet, versionFull } from '../scripts/lib/system.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRICKY = ['a b & c', 'x"y', '50%PATH%', 'p|q', 'back\\', '(r)^s'];
@@ -40,6 +40,24 @@ test('#475: tricky arguments reach the child unchanged (a .cmd shim on Windows, 
   const r = quiet([bin, ...TRICKY]);
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
+});
+
+test('#507: an absolute .cmd path and the same bare name produce the same Windows argv', () => {
+  const npm = 'C:\\Program Files\\nodejs\\npm.cmd';
+  const args = ['a b', 'x&y', 'q"r'];
+  const absolute = spawnArgs(npm, args, 'win32', () => { throw new Error('not called'); });
+  const bare = spawnArgs('npm', args, 'win32', () => [npm]);
+  assert.deepEqual({ file: absolute.file, args: absolute.args }, { file: bare.file, args: bare.args });
+  assert.equal(bare.args[3], '""C:\\Program Files\\nodejs\\npm.cmd" ^^^"a^^^ b^^^" ^^^"x^^^&y^^^" ^^^"q\\^^^"r^^^""');
+});
+
+test('#507: versionFull reads a real .cmd shim, including from a folder with a space', { skip: process.platform !== 'win32' }, () => {
+  for (const name of ['lean-cmd-', 'lean cmd ']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), name));
+    const bin = path.join(dir, 'v.cmd');
+    fs.writeFileSync(bin, '@echo 9.8.7\r\n');
+    assert.equal(versionFull(bin), '9.8.7');
+  }
 });
 
 test('#475: no DEP0190 warning from the engine', () => {
