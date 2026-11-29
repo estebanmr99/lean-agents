@@ -67,6 +67,18 @@ Measured in GitHub Actions ([run #46220576246](https://github.com/estebanmr99/le
 - **Why prompt tokens:** the provider caches prompts, so `inputTokens` alone counts only the uncached part and swings with cache hits (for example 43 vs 6,478 on `task0`). The `results.md` tables now report prompt tokens, which read +3.7% for `lean-full` in this run; uncached `inputTokens` (kept as a secondary column) reads +73%, so it is not a fair comparison.
 - **First run discarded:** an earlier run ([#46218348389](https://github.com/estebanmr99/lean-agents/actions/runs/46218348389)) graded the checks on the agent's narration between tool calls instead of its answer, so its compliance numbers were wrong (fixed in #673).
 
+### Reproduced (2026-11-29, run #46301489958)
+
+Measured in GitHub Actions ([run #46301489958](https://github.com/estebanmr99/lean-agents/actions/runs/46301489958)) on commit `c222e16`, OpenCode v2.2.7, `openrouter/deepseek/deepseek-v4.1-flash-1017`, 5 repeats x 4 tasks x 2 variants (40 runs, complete, 427,539 total input tokens). Raw data: [results.json](benchmarks/2026-11-29-rules-ab-r2/results.json) · [results.md](benchmarks/2026-11-29-rules-ab-r2/results.md).
+
+| Variant | Task pass rate | no-filler | answer-first | report-change | Prompt tokens (sum of per-task medians, input + cache read) |
+| --- | --- | --- | --- | --- | ---: |
+| `lean` (compressed, installed) | 100% | 20/20 | 10/10 | 5/5 | 139,595 |
+| `lean-full` (plain English) | 100% | 20/20 | 10/10 | 5/5 | 141,095 (+1.1%) |
+
+- **Verdict:** code-computed `keep compressed` — matches run #46220576246.
+- **Reproducibility:** the `lean-full` prompt-token delta read +3.7% in run #46220576246 and +1.1% here (spread 2.6 points); the keep-compressed verdict reproduced.
+
 ## What "stable" means
 
 A task is marked **stable** (★) when:
