@@ -16,6 +16,14 @@ function Format-PidSet($processes) {
   return (@($processes) | ForEach-Object { [string]$_.ProcessId }) -join ','
 }
 
+function Invoke-OpenCodeServiceStop {
+  & opencode service stop *> $null
+  for ($i = 0; $i -lt 20; $i++) {
+    if (@(Get-OpenCodeProcess).Count -eq 0) { return }
+    Start-Sleep -Milliseconds 500
+  }
+}
+
 function Write-OpenCodeProcess([string]$label) {
   $processes = Get-OpenCodeProcess
   Write-Output "== ${label}: opencode pids: $(Format-PidSet $processes)"
@@ -45,13 +53,15 @@ New-Item -ItemType Directory -Path $tempHome -Force | Out-Null
 # Not $home: that shadows PowerShell's own read-only automatic $HOME variable.
 $savedHome = $env:HOME; $savedProfile = $env:USERPROFILE; $savedXdg = $env:XDG_CONFIG_HOME
 try {
+  # A previous job step may have left its service under the runner's real HOME; stop that one first.
+  Invoke-OpenCodeServiceStop
+
   $env:HOME = $tempHome
   $env:USERPROFILE = $tempHome
   $env:XDG_CONFIG_HOME = Join-Path $tempHome '.config'
 
-  # Clear whatever the version probe or a previous job step started, then record the only PIDs allowed to remain.
-  & opencode service stop *> $null
-  Start-Sleep -Seconds 1
+  # Clear whatever the version probe or this throwaway HOME started, then record the only PIDs allowed to remain.
+  Invoke-OpenCodeServiceStop
   $script:baselineIds = @(Get-OpenCodeProcess | ForEach-Object { $_.ProcessId })
   Write-OpenCodeProcess 'baseline after: opencode service stop'
 
@@ -62,7 +72,7 @@ try {
   # A real --update with one already-installed tool: it runs the adapter and must stop the service.
   Invoke-LeanStep -name 'update' -arguments @('--home', $tempHome, '--update', '--yes', '--tools', 'rtk')
 } finally {
-  & opencode service stop *> $null
+  Invoke-OpenCodeServiceStop
   $env:HOME = $savedHome; $env:USERPROFILE = $savedProfile; $env:XDG_CONFIG_HOME = $savedXdg
   Remove-Item $tempHome -Recurse -Force -ErrorAction SilentlyContinue
 }
