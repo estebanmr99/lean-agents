@@ -37,8 +37,38 @@ const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
 const OWNED_LINES = 10;
 export const hasMark = (text) => text.split('\n', OWNED_LINES).join('\n').includes(OWNED_MARK);
 
-const realRoots = (roots) => roots.filter(Boolean).map((r) => { try { return fs.realpathSync(r); } catch { return path.resolve(r); } });
-const within = (child, root) => { const rel = path.relative(root, child); return !rel.startsWith('..') && !path.isAbsolute(rel); };
+// True when `child` is `root` or below it, after resolving symlinks. Fails closed: any realpath error other than a
+// missing path (EACCES, ELOOP, ...) means "not inside". Win32 paths are compared case-insensitively.
+export function isInside(child, root, { platform = process.platform, realpath = fs.realpathSync.native } = {}) {
+  const win = platform === 'win32';
+  const P = win ? path.win32 : path.posix;
+  const canon = (p) => {
+    try {
+      let abs = P.resolve(p);
+      if (win) abs = abs.replace(/^\\\\\?\\/, '');
+      const tail = [];
+      for (;;) {
+        try {
+          const real = realpath(abs);
+          const joined = tail.length ? P.join(real, ...tail.reverse()) : real;
+          return win ? joined.replace(/^\\\\\?\\/, '').toLowerCase() : joined;
+        } catch (e) {
+          if (!e || !['ENOENT', 'ENOTDIR'].includes(e.code)) throw e;
+          const up = P.dirname(abs);
+          if (up === abs) throw e;
+          tail.push(P.basename(abs));
+          abs = up;
+        }
+      }
+    } catch { return null; }
+  };
+  const childCanon = canon(child);
+  const rootCanon = canon(root);
+  if (!childCanon || !rootCanon) return false;
+  const rel = P.relative(rootCanon, childCanon);
+  return rel === '' || (!rel.startsWith('..') && !P.isAbsolute(rel));
+}
+
 const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
 
 // Why a target must not be written, or null. A symlinked target or a real parent outside the roots is never touched (edit by hand).
@@ -49,14 +79,8 @@ export function unsafe(target, roots) {
     return `symlink to ${real}; edit by hand`;
   }
   if (!roots?.length) return null;
-  let dir = path.dirname(path.resolve(target));
-  for (;;) {
-    try { dir = fs.realpathSync(dir); break; } catch { /* not created yet: check the nearest existing parent */ }
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return realRoots(roots).some((r) => within(dir, r)) ? null : 'outside home and project';
+  const dir = path.dirname(path.resolve(target));
+  return roots.filter(Boolean).some((r) => isInside(dir, r)) ? null : 'outside home and project';
 }
 
 // Backups can hold secrets from the user's config: owner-only files in owner-only dirs.

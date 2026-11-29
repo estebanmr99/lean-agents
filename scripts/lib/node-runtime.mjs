@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isInside } from './fsops.mjs';
 
 // shortcut: only ">=a[.b[.c]]" ranges, which every pinned tool uses today; verify-pins keeps the pins honest. Anything else throws.
 export function minVersion(range) {
@@ -70,7 +71,7 @@ export function meetsEngines(version, range) {
 // must never `nvm install` into the owner's nvm, so it uses <home>/.nvm. nvm-windows is only scanned (never installed into), so NVM_HOME is always used.
 export function findNvm({ env, home, platform, realHome }) {
   const win = platform === 'win32';
-  const inside = env.NVM_DIR && (home === realHome || !path.relative(home, env.NVM_DIR).startsWith('..') && !path.isAbsolute(path.relative(home, env.NVM_DIR)));
+  const inside = env.NVM_DIR && (home === realHome || isInside(env.NVM_DIR, home));
   const dir = win ? env.NVM_HOME : inside ? env.NVM_DIR : path.join(home, '.nvm');
   if (!dir || !fs.existsSync(win ? dir : path.join(dir, 'nvm.sh'))) return null;
   return { win, dir };

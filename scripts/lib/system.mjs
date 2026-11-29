@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { npmSpec, bunPin } from './pins.mjs';
 import { allowedEnv } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
+import { isInside } from './fsops.mjs';
 
 const isWin = process.platform === 'win32';
 // Only a local drive-letter path is trusted: a relative or UNC value lets Windows find the file in the child's cwd (#640).
@@ -114,8 +115,7 @@ export const version = (bin, args, env) => versionFull(bin, args, env)?.replace(
 export function envDir(home, name, fallback) {
   const value = process.env[name];
   if (!value || !path.isAbsolute(value)) return fallback;
-  const rel = path.relative(home, value);
-  const inside = !rel.startsWith('..') && !path.isAbsolute(rel);
+  const inside = isInside(value, home);
   return home === os.homedir() || inside ? value : fallback;
 }
 
