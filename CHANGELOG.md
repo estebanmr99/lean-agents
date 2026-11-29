@@ -4,6 +4,19 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-11-29
+
+### Added
+- `--preset rules-ab` compares compressed vs plain-English rules with per-check compliance and a code-computed verdict (#659)
+
+### Fixed
+- `npm test` no longer leaves temp directories behind (#589)
+- Benchmark A/B and per-task summaries count prompt tokens (input + cache read + cache write) instead of uncached input only (#675)
+
+### Security
+- Boundary checks canonicalize paths and fail closed on realpath errors (#645)
+- Release builds verify npm registry signatures and stop on high or critical vulnerabilities in shipped dependencies (#648)
+
 ## [2.0.1] - 2026-11-29
 
 ### Security
