@@ -333,7 +333,9 @@ function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   const out = [];
   const oc = o.agents.some((a) => a.startsWith('opencode'));
-  const ocTool = (t) => oc && t !== 'gh';
+  // Only tools a running OpenCode loads: others can be updated while it stays open.
+  const OC_LOADS = new Set(['rtk', 'context-mode']);
+  const ocTool = (t) => oc && OC_LOADS.has(t);
   const tn = o.toolNode;
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
   for (const t of [...o.tools, ...(o.gh ? ['gh'] : [])]) {
@@ -378,7 +380,7 @@ function printJson(o, planned, commands, behind) {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
     gh: !!o.gh, bun: !!o.bun, network: o.network,
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null })),
-    commands: commands.map((c) => ({ desc: inText(c.desc), agent: c.agent ?? null, run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
+    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
     ...(behind && { behind }),
   };
   process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
@@ -393,7 +395,7 @@ function printApplied(o, files, commands, errors, pending) {
     commands: commands.map((c) => ({ ...c, desc: inText(c.desc), ...(c.run && { run: c.run.map((a) => a.map(inText)) }) })),
     errors: errors.map(inText),
     version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
-    ...(pending && { pending }),
+    ...(pending && { pending: { ...pending, steps: pending.steps.map((s) => ({ ...s, desc: inText(s.desc) })) } }),
   }, null, 2)}\n`);
 }
 

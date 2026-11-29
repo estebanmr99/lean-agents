@@ -13,15 +13,28 @@ const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 
 const OLD_TOUCHES = (c) => !c.filesOnly && /opencode/i.test([c.desc, ...(c.run ?? []).flat()].join(' '));
 
-function plan(args) {
+function plan(args, env = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-plan-'));
   const r = spawnSync(process.execPath, [LEAN, '--home', home, ...args], {
     encoding: 'utf8',
-    env: { PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`, HOME: home, NVM_DIR: path.join(home, '.nvm') },
+    env: { PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), ...env },
     input: '',
   });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
+}
+
+// A PATH with a fake package manager and no rtk or context-mode, so both prereq installs are planned.
+function isolatedPath() {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
+  const node = path.join(bin, process.platform === 'win32' ? 'node.exe' : 'node');
+  if (process.platform === 'win32') fs.copyFileSync(process.execPath, node);
+  else fs.symlinkSync(process.execPath, node);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'winget.cmd'), '@exit /b 0\r\n');
+  else fs.writeFileSync(path.join(bin, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const dirs = [bin];
+  if (process.platform === 'win32') dirs.push(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'));
+  return dirs.join(path.delimiter);
 }
 
 test('insideOpenCode ignores 0, empty and blank values', () => {
@@ -46,14 +59,36 @@ test('touchesOpenCode uses the agent and the explicit flag, not text', () => {
 });
 
 test('parity: every command the old regex flagged still matches', () => {
-  // --terminal none: the JSON drops filesOnly, so the Orca skill command would look flagged when it never was.
-  const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--terminal', 'none', '--no-exec', '--dry-run', '--json']);
-  const flagged = out.commands.filter(OLD_TOUCHES);
-  assert.ok(flagged.length > 0);
-  for (const c of flagged) assert.equal(touchesOpenCode(c), true, c.desc);
+  // --terminal orca adds the Orca skill command to the compared set; it is filesOnly, so both rules leave it alone.
+  for (const terminal of ['none', 'orca']) {
+    const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--terminal', terminal, '--no-exec', '--dry-run', '--json']);
+    const flagged = out.commands.filter(OLD_TOUCHES);
+    assert.ok(out.commands.length > 0);
+    for (const c of flagged) assert.equal(touchesOpenCode(c), true, c.desc);
+  }
 });
 
 test('parity: a claude-only plan matches no OpenCode command', () => {
   const out = plan(['--yes', '--agents', 'claude', '--all-tools', '--no-exec', '--dry-run', '--json']);
+  assert.equal(out.commands.filter(touchesOpenCode).length, 0);
+});
+
+test('only rtk and context-mode prereqs carry the OpenCode flag', () => {
+  // --dry-run returns before any command runs; --no-exec would drop the prereq commands from the plan.
+  // Simulate Node 24 so context-mode is not skipped on a Node 22 test runner.
+  const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--dry-run', '--json'], { PATH: isolatedPath(), LEAN_AGENTS_NODE: '24.15.0' });
+  for (const tool of ['rtk', 'context-mode']) {
+    const c = out.commands.find((c) => c.tool === tool || c.desc === `install ${tool}`);
+    assert.ok(c, `${tool} prereq install is planned`);
+    assert.equal(c.opencode, true, `${tool} is loaded by a running OpenCode`);
+    assert.equal(c.tool, tool);
+  }
+  const flagged = out.commands.filter((c) => c.opencode);
+  assert.deepEqual([...new Set(flagged.map((c) => c.tool))].sort(), ['context-mode', 'rtk']);
+});
+
+test('a claude-only plan carries no OpenCode flag', () => {
+  const out = plan(['--yes', '--agents', 'claude', '--all-tools', '--dry-run', '--json'], { PATH: isolatedPath(), LEAN_AGENTS_NODE: '24.15.0' });
+  assert.equal(out.commands.filter((c) => c.opencode).length, 0);
   assert.equal(out.commands.filter(touchesOpenCode).length, 0);
 });
