@@ -115,7 +115,7 @@ export function skillDirs(agent, home) {
   const claude = j(home, '.claude', 'skills');
   const shared = j(home, '.agents', 'skills');
   if (agent === 'claude') return [claude];
-  if (agent === 'cursor') return [j(home, '.cursor', 'skills'), shared];
+  if (agent === 'cursor') return [j(home, '.cursor', 'skills'), shared, claude, j(home, '.codex', 'skills')];
   if (agent === 'copilot') return [j(envDir(home, 'COPILOT_HOME', j(home, '.copilot')), 'skills'), shared];
   if (agent.startsWith('opencode')) return [j(configHome(home), 'opencode', 'skills'), shared, claude];
   return [];
