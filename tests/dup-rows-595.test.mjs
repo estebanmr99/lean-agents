@@ -32,7 +32,7 @@ test('--update --dry-run --json lists cli.json once with both edits', () => {
     plugins: ['@tarquinen/opencode-dcp@3.2.0', pathToFileURL(plugin).href],
   }, null, 2));
   const out = lean(home, ['--update', '--dry-run', '--yes', '--json', '--add-tools', 'copilot-usage', '--no-exec']);
-  const rows = JSON.parse(out).files.filter((f) => f.path === '~/.config/opencode/cli.json');
+  const rows = JSON.parse(out).files.filter((f) => f.path === path.join('~', '.config', 'opencode', 'cli.json'));
   assert.equal(rows.length, 1, `cli.json must be one row, got ${rows.length}`);
   assert.match(rows[0].note, /hand-made copilot-usage/);
 });
