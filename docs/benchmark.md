@@ -20,6 +20,7 @@ Measured on **2026-11-28** in GitHub Actions (`macos-latest`, [run #46174104167]
 - **Fixed overhead:** `lean-agents` rules + Context Mode tool schemas add **1,356 input tokens** per session (`task0`).
 - **Tiny tasks (`task4`, `task6`):** On short tasks whose raw output is already small, that fixed schema overhead outweighs compression (+16% input tokens, though `task4` finished in fewer turns: 3 vs 4).
 - **Large-output tasks (`task8`):** When output is large (a 5,000-line log), Context Mode keeps it out of the context window, cutting input tokens by **71.6%** (saving 23,215 tokens on one task — paying back the fixed overhead 17× over) and cutting total input tokens across the 4-task suite by **35.3%**.
+- **Recounted with prompt tokens (#675):** the numbers above use uncached input. Counting prompt tokens (input + cache read + cache write) from the same `results.json`: suite **-34.0%** (189,390 → 125,057), `task8` -69.3%, `task6` +15.1%, `task0` +1,356 (+22.9%), and `task4` flips to **-13.0%**. The headline holds.
 
 ## Token metric
 
