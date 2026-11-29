@@ -28,6 +28,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # Supply-chain gate (#648): registry signatures, then known high/critical vulnerabilities in shipped deps.
+      - run: npm audit signatures
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: bash scripts/check-private.sh
         env:
