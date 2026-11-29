@@ -4,13 +4,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-## [2.0.2] - 2026-11-29
+## [2.0.3] - 2026-11-29
+
+The v2.0.2 tag failed its release build and was never published; 2.0.3 ships the same changes.
 
 ### Added
 - `--preset rules-ab` compares compressed vs plain-English rules with per-check compliance and a code-computed verdict (#659)
 
 ### Fixed
 - `npm test` no longer leaves temp directories behind (#589)
+- The release build runs on macOS, matching CI and the macOS/Windows scope (#681)
 - Benchmark A/B and per-task summaries count prompt tokens (input + cache read + cache write) instead of uncached input only (#675)
 
 ### Security
