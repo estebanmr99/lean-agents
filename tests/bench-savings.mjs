@@ -181,6 +181,9 @@ export function complianceChecks(taskId, text) {
 
 export const usageTokens = (usage) => (usage?.inputTokens || 0) + (usage?.outputTokens || 0);
 
+// Prompt footprint: OpenCode reports inputTokens without cached tokens, so add both cache fields.
+export const promptTokens = (usage) => (usage?.inputTokens ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
+
 // One stop decision for both loop guards: token cap first, then the USD budget.
 export function nextStop({ totalTokens, maxTokens, totalCost, keySpent, maxUsd }) {
   if (totalTokens >= maxTokens) return `token cap reached (${totalTokens} >= ${maxTokens})`;
@@ -857,17 +860,58 @@ export function renderResultsMarkdown(summary, variants, totalCost = 0, prices =
   if (ab) {
     const checkIds = [...new Set(ab.rows.flatMap((r) => Object.keys(r.checks)))];
     md += '\n### Rules A/B (per-check)\n\n';
-    md += `| Variant | Task pass rate | ${checkIds.join(' | ')} | Sum of median input | Delta vs lean |\n`;
-    md += `|---|---|${checkIds.map(() => '---|').join('')}---|---|\n`;
+    md += `| Variant | Task pass rate | ${checkIds.join(' | ')} | Sum of median prompt tokens | Sum of median uncached input | Delta vs lean |\n`;
+    md += `|---|---|${checkIds.map(() => '---|').join('')}|---|---|---|\n`;
     for (const row of ab.rows) {
       const cells = checkIds.map((id) => (row.checks[id]?.applicable ? `${row.checks[id].passed}/${row.checks[id].applicable}` : '-'));
-      md += `| ${row.variant} | ${(row.taskPass * 100).toFixed(0)}% | ${cells.join(' | ')} | ${row.tokenSum.toFixed(0)} | ${row.delta} |\n`;
+      md += `| ${row.variant} | ${(row.taskPass * 100).toFixed(0)}% | ${cells.join(' | ')} | ${row.tokenSum.toFixed(0)} | ${row.inputSum.toFixed(0)} | ${row.delta} |\n`;
     }
     md += `\nVerdict: **${ab.verdict}**\n`;
   }
   md += `\nTotal cost: ${totalCost == null ? 'n/a' : `$${totalCost.toFixed(4)}`}\n`;
   if (prices) md += `\nPriced Cost uses ${prices.in},${prices.cacheRead},${prices.cacheWrite},${prices.out} USD per 1M tokens (in, cache read, cache write, out) and assumes input excludes cached tokens (VERIFY).\n`;
   return md;
+}
+
+// Exported for tests: the per-task summary and A/B token sums main() renders.
+export function buildSummary(results, taskIds, variants, priced = false) {
+  const summary = [];
+  for (const taskId of taskIds) {
+    for (const mode of variants) {
+      const taskResults = results.filter(r => r.task === taskId && r.mode === mode);
+      if (taskResults.length === 0) continue;
+
+      summary.push({
+        task: taskId,
+        mode,
+        passRate: taskResults.filter(r => r.pass).length / taskResults.length,
+        in: getStats(taskResults.map(r => r.inputTokens)),
+        prompt: getStats(taskResults.map(r => r.promptTokens)),
+        out: getStats(taskResults.map(r => r.outputTokens)),
+        turns: getStats(taskResults.map(r => r.turns)),
+        cost: getStats(taskResults.map(r => r.cost)),
+        time: getStats(taskResults.map(r => r.wallTime)),
+        totalCost: totalSessionCost(taskResults),
+        totalPricedCost: priced ? taskResults.reduce((sum, r) => sum + r.pricedCost, 0) : null,
+      });
+    }
+  }
+  return summary;
+}
+
+export function buildAbRows(summary, variants, compliance) {
+  return variants.map((v) => {
+    const rows = summary.filter((s) => s.mode === v);
+    const checks = compliance[v] || {};
+    return {
+      variant: v,
+      taskPass: rows.length ? rows.reduce((sum, s) => sum + s.passRate, 0) / rows.length : 0,
+      tokenSum: rows.reduce((sum, s) => sum + s.prompt.median, 0),
+      inputSum: rows.reduce((sum, s) => sum + s.in.median, 0),
+      checks,
+      checkPass: Object.values(checks).reduce((sum, c) => sum + c.passed, 0),
+    };
+  });
 }
 
 async function main() {
@@ -1087,6 +1131,7 @@ async function main() {
           pass,
           checks,
           inputTokens: usage.inputTokens,
+          promptTokens: promptTokens(usage),
           outputTokens: usage.outputTokens,
           cacheTokens: usage.cacheTokens,
           cacheRead: usage.cacheRead,
@@ -1115,26 +1160,7 @@ async function main() {
     const runUrl = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
 
     // Aggregates
-    const summary = [];
-    for (const taskId of TASKS_TO_RUN) {
-      for (const mode of VARIANTS) {
-        const taskResults = results.filter(r => r.task === taskId && r.mode === mode);
-        if (taskResults.length === 0) continue;
-
-        summary.push({
-          task: taskId,
-          mode,
-          passRate: taskResults.filter(r => r.pass).length / taskResults.length,
-          in: getStats(taskResults.map(r => r.inputTokens)),
-          out: getStats(taskResults.map(r => r.outputTokens)),
-          turns: getStats(taskResults.map(r => r.turns)),
-          cost: getStats(taskResults.map(r => r.cost)),
-          time: getStats(taskResults.map(r => r.wallTime)),
-          totalCost: totalSessionCost(taskResults),
-          totalPricedCost: parsedPrices ? taskResults.reduce((sum, r) => sum + r.pricedCost, 0) : null,
-        });
-      }
-    }
+    const summary = buildSummary(results, TASKS_TO_RUN, VARIANTS, !!parsedPrices);
 
     for (const taskId of TASKS_TO_RUN) {
       const lean = summary.find(s => s.task === taskId && s.mode === 'lean');
@@ -1148,17 +1174,7 @@ async function main() {
 
     const totalInput = results.reduce((sum, r) => sum + r.inputTokens, 0);
     const compliance = summarizeCompliance(results, VARIANTS);
-    const abRows = VARIANTS.map((v) => {
-      const rows = summary.filter((s) => s.mode === v);
-      const checks = compliance[v] || {};
-      return {
-        variant: v,
-        taskPass: rows.length ? rows.reduce((sum, s) => sum + s.passRate, 0) / rows.length : 0,
-        tokenSum: rows.reduce((sum, s) => sum + s.in.median, 0),
-        checks,
-        checkPass: Object.values(checks).reduce((sum, c) => sum + c.passed, 0),
-      };
-    });
+    const abRows = buildAbRows(summary, VARIANTS, compliance);
     const leanRow = abRows.find((r) => r.variant === 'lean');
     for (const row of abRows) {
       row.delta = row.variant === 'lean' || !leanRow ? '-' : `${row.tokenSum - leanRow.tokenSum >= 0 ? '+' : ''}${(row.tokenSum - leanRow.tokenSum).toFixed(0)} (${leanRow.tokenSum ? `${((row.tokenSum - leanRow.tokenSum) / leanRow.tokenSum * 100).toFixed(1)}%` : 'n/a'})`;

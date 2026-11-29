@@ -21,6 +21,10 @@ Measured on **2026-11-28** in GitHub Actions (`macos-latest`, [run #46174104167]
 - **Tiny tasks (`task4`, `task6`):** On short tasks whose raw output is already small, that fixed schema overhead outweighs compression (+16% input tokens, though `task4` finished in fewer turns: 3 vs 4).
 - **Large-output tasks (`task8`):** When output is large (a 5,000-line log), Context Mode keeps it out of the context window, cutting input tokens by **71.6%** (saving 23,215 tokens on one task — paying back the fixed overhead 17× over) and cutting total input tokens across the 4-task suite by **35.3%**.
 
+## Token metric
+
+Prompt tokens = `inputTokens + cacheRead + cacheWrite` (uncached input plus cache read and cache write). It measures prompt footprint, not cost: cached tokens are cheaper but still occupy the prompt. Results generated before 2026-11-29 compared uncached `inputTokens` only.
+
 ## Recommended 4-task suite (`--quick`)
 
 | Task | What it tests | Why `lean` helps |

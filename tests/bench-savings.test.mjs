@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseTokenUsage, finalText, lastText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens } from './bench-savings.mjs';
+import { parseTokenUsage, finalText, lastText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens, promptTokens, buildSummary, buildAbRows } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { renderRules } from '../scripts/lib/render.mjs';
 
@@ -753,4 +753,56 @@ test('lean-full setup fails clearly when the adapter config is missing', () => {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('promptTokens counts uncached input plus cache read and write', () => {
+  assert.strictEqual(promptTokens({ inputTokens: 43, cacheRead: 6435 }), 6478);
+  assert.strictEqual(promptTokens({ inputTokens: 6478 }), 6478);
+  assert.strictEqual(promptTokens({ inputTokens: 1, cacheRead: null, cacheWrite: undefined }), 1);
+  assert.strictEqual(promptTokens(undefined), 0);
+  assert.ok(!Number.isNaN(promptTokens({ cacheRead: null, cacheWrite: null })));
+});
+
+// Two result sets with the same prompt totals but opposite cache splits must reach the same verdict.
+test('A/B verdict ignores cache split when prompt totals match', () => {
+  const splits = [
+    { lean: [{ inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }, { inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }], full: [{ inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }, { inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }] },
+    { lean: [{ inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }, { inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }], full: [{ inputTokens: 6478, cacheRead: 0, cacheWrite: 0 }, { inputTokens: 43, cacheRead: 6435, cacheWrite: 0 }] },
+  ];
+  const compliance = {
+    lean: { 'no-filler': { passed: 2, applicable: 2 } },
+    'lean-full': {
+      'no-filler': { passed: 2, applicable: 2 },
+      'answer-first': { passed: 2, applicable: 2 },
+    },
+  };
+  const verdicts = splits.map(({ lean: leanRuns, full: fullRuns }) => {
+    const results = [
+      ...leanRuns.map((u) => ({ task: 'task0', mode: 'lean', pass: true, outputTokens: 3, turns: 1, cost: 0, wallTime: 1, pricedCost: null, promptTokens: promptTokens(u), ...u })),
+      ...fullRuns.map((u) => ({ task: 'task0', mode: 'lean-full', pass: true, outputTokens: 3, turns: 1, cost: 0, wallTime: 1, pricedCost: null, promptTokens: promptTokens(u), ...u })),
+    ];
+    const summary = buildSummary(results, ['task0'], ['lean', 'lean-full']);
+    const rows = buildAbRows(summary, ['lean', 'lean-full'], compliance);
+    const lean = rows.find((r) => r.variant === 'lean');
+    const full = rows.find((r) => r.variant === 'lean-full');
+    assert.strictEqual(lean.tokenSum, full.tokenSum);
+    return abVerdict({ leanTaskPass: lean.taskPass, fullTaskPass: full.taskPass, leanCheckPass: lean.checkPass, fullCheckPass: full.checkPass, leanTokens: lean.tokenSum, fullTokens: full.tokenSum });
+  });
+  assert.deepStrictEqual(verdicts, ['lean-full wins', 'lean-full wins']);
+});
+
+test('2026-11-29 results.json A/B prompt-token delta is +2% to +6%', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/benchmarks/2026-11-29-rules-ab/results.json'), 'utf8'));
+  assert.ok(data.raw.every((r) => 'cacheRead' in r), 'results.json has per-run cacheRead');
+  const results = data.raw.map((r) => ({ ...r, promptTokens: promptTokens(r) }));
+  const taskIds = [...new Set(results.map((r) => r.task))];
+  const variants = [...new Set(results.map((r) => r.mode))];
+  const summary = buildSummary(results, taskIds, variants);
+  const rows = buildAbRows(summary, variants, {});
+  const lean = rows.find((r) => r.variant === 'lean');
+  const full = rows.find((r) => r.variant === 'lean-full');
+  const delta = (full.tokenSum - lean.tokenSum) / lean.tokenSum * 100;
+  assert.ok(delta >= 2 && delta <= 6, `lean-full prompt-token delta ${delta.toFixed(1)}% outside +2%..+6%`);
+  const uncachedDelta = (full.inputSum - lean.inputSum) / lean.inputSum * 100;
+  assert.ok(uncachedDelta > 50, `old uncached metric should stay high, got ${uncachedDelta.toFixed(1)}%`);
 });
