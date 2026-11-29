@@ -4,6 +4,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-29
+
+### Security
+- Windows no longer resolves `git`, `orca`, `cmd.exe` or System tools from the current folder or an untrusted `ComSpec`/`SystemRoot` (#640)
+
 ## [2.0.0] - 2026-11-28
 
 ### Added
