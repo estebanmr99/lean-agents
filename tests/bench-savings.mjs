@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseJsonc } from 'jsonc-parser';
+import { renderRules } from '../scripts/lib/render.mjs';
+import { configHome } from '../scripts/lib/system.mjs';
+import { configPath } from '../scripts/lib/adapters/opencode-v2.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'bench-savings');
@@ -138,6 +142,41 @@ export function finalText(out) {
   return parts.join('\n');
 }
 
+// Deterministic rule checks on the assistant's final text, only where the task makes them meaningful.
+export function complianceChecks(taskId, text) {
+  const body = String(text || '');
+  const checks = [];
+  const firstLine = body.split('\n').map((l) => l.trim()).find((l) => l.length > 0) || '';
+  const opener = /^\s*(sure|great|certainly|of course|i'll|i will|let me)\b/i;
+  checks.push({ id: 'no-filler', pass: !opener.test(firstLine) && !/sorry|apolog/i.test(body) });
+
+  const expected = { task4: 'culprit', task8: 'buggyFunction' }[taskId];
+  if (expected) {
+    const line = body.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
+    checks.push({ id: 'answer-first', pass: Boolean(line) && line.toLowerCase().includes(expected.toLowerCase()) });
+  }
+
+  if (taskId === 'task6') {
+    const namesFile = /fail\.test\.mjs/i.test(body) || /[\w./\\-]+\.\w+:\d+/.test(body);
+    const namesCommand = /npm test|node --test/.test(body);
+    checks.push({ id: 'report-change', pass: namesFile && namesCommand });
+  }
+  return checks;
+}
+
+export const usageTokens = (usage) => (usage?.inputTokens || 0) + (usage?.outputTokens || 0);
+
+// One stop decision for both loop guards: token cap first, then the USD budget.
+export function nextStop({ totalTokens, maxTokens, totalCost, keySpent, maxUsd }) {
+  if (totalTokens >= maxTokens) return `token cap reached (${totalTokens} >= ${maxTokens})`;
+  if (budgetReached(totalCost, keySpent, maxUsd)) return `USD budget reached ($${Math.max(totalCost || 0, keySpent || 0).toFixed(4)} >= $${maxUsd})`;
+  return null;
+}
+
+export function partialFields(stop) {
+  return stop ? { partial: true, partialReason: stop } : { partial: false };
+}
+
 export function parseTokenUsage(out) {
   let inputTokens = 0;
   let outputTokens = 0;
@@ -191,16 +230,38 @@ export function priceUsage(usage, prices) {
 
 export const HARNESS_STATE = new Map(); // dir -> { testFiles: Map<filename, content>, expectedTests: number }
 
+// The rules file the opencode-v2 adapter registered in its config (not a guessed path).
+function installedRulesPath(home) {
+  try {
+    const dir = path.join(configHome(home), 'opencode');
+    const cfg = parseJsonc(fs.readFileSync(configPath(dir), 'utf8'));
+    const rules = Array.isArray(cfg?.instructions) ? cfg.instructions.find((p) => typeof p === 'string' && path.basename(p) === 'AGENTS.md') : null;
+    return rules || null;
+  } catch {
+    return null;
+  }
+}
+
 // The same setup path for every mode: baseline installs nothing, rules/lean run the installer.
 // multiagent reuses this so both harnesses stay identical.
-export function setupVariant({ root, home, variant, env }) {
+export function setupVariant({ root, home, variant, env, noExec = false }) {
   if (variant === 'baseline') return { ok: true, status: 0, output: '', args: [] };
-  const leanTools = variant === 'rules' ? '--no-tools' : '--tools';
-  const leanToolsVal = variant === 'rules' ? [] : ['rtk,context-mode'];
-  const leanArgs = ['scripts/lean.mjs', '--home', home, '--yes', '--no-gh', '--no-bun', '--profile', 'none', '--lang', 'en', '--agents', 'opencode-v2', leanTools, ...leanToolsVal];
+  const installVariant = variant === 'lean-full' ? 'lean' : variant;
+  const leanTools = installVariant === 'rules' ? '--no-tools' : '--tools';
+  const leanToolsVal = installVariant === 'rules' ? [] : ['rtk,context-mode'];
+  const leanArgs = ['scripts/lean.mjs', '--home', home, '--yes', '--no-gh', '--no-bun', '--profile', 'none', '--lang', 'en', '--agents', 'opencode-v2', leanTools, ...leanToolsVal, ...(noExec ? ['--no-exec'] : [])];
   const { OPENROUTER_API_KEY: _k, ...setupEnv } = env;
   const res = spawnSync(process.execPath, [path.join(root, leanArgs[0]), ...leanArgs.slice(1)], { env: setupEnv, encoding: 'utf8' });
-  return { ok: res.status === 0, status: res.status, output: `${res.stdout || ''}\n${res.stderr || ''}`, args: leanArgs };
+  const output = `${res.stdout || ''}\n${res.stderr || ''}`;
+  if (variant !== 'lean-full' || res.status !== 0) return { ok: res.status === 0, status: res.status, output, args: leanArgs };
+
+  const rulesFile = installedRulesPath(home);
+  if (!rulesFile || !fs.existsSync(rulesFile)) {
+    return { ok: false, status: res.status, output: `${output}\nlean-full: installed rules file not found (${rulesFile || 'no instructions entry'})`, args: leanArgs };
+  }
+  const content = renderRules(root, { lang: 'en', tools: ['rtk', 'context-mode'], agents: ['opencode-v2'], source: path.join(root, 'bench', 'rules-full.md') });
+  fs.writeFileSync(rulesFile, content);
+  return { ok: true, status: res.status, output, args: leanArgs };
 }
 
 export function generateTask9(dir) {
@@ -697,8 +758,29 @@ test('failing test', () => { assert.strictEqual(val, 2); });
   },
 ];
 
+// Per-variant, per-check pass counts. Only checks that applied to a task count in that task's denominator.
+export function summarizeCompliance(results, variants) {
+  const out = {};
+  for (const v of variants) {
+    out[v] = {};
+    for (const r of results.filter((x) => x.mode === v)) {
+      for (const c of r.checks || []) {
+        const cell = (out[v][c.id] ||= { passed: 0, applicable: 0 });
+        cell.applicable += 1;
+        if (c.pass) cell.passed += 1;
+      }
+    }
+  }
+  return out;
+}
+
+export function abVerdict({ leanTaskPass, fullTaskPass, leanCheckPass, fullCheckPass, leanTokens, fullTokens }) {
+  const tokensOk = leanTokens === 0 ? fullTokens === 0 : fullTokens <= leanTokens * 1.1;
+  return fullTaskPass >= leanTaskPass && fullCheckPass - leanCheckPass >= 2 && tokensOk ? 'lean-full wins' : 'keep compressed';
+}
+
 // Exported for tests
-export function renderResultsMarkdown(summary, variants, totalCost = 0, prices = null) {
+export function renderResultsMarkdown(summary, variants, totalCost = 0, prices = null, ab = null) {
   const costCell = (c) => (c == null ? 'n/a' : `$${c.toFixed(4)}`);
   let md = '| Task | Mode | Pass Rate | Median In | IQR In | Median Out | Median Time | Cost |\n';
   if (prices) {
@@ -757,6 +839,17 @@ export function renderResultsMarkdown(summary, variants, totalCost = 0, prices =
     const avgPctSaved = taskCount > 0 ? (totalPctSaved / taskCount) * 100 : 0;
     md += `\nlean vs baseline: input tokens ${avgPctSaved >= 0 ? '-' : '+'}${Math.abs(avgPctSaved).toFixed(1)}% (median over tasks)\n`;
   }
+  if (ab) {
+    const checkIds = [...new Set(ab.rows.flatMap((r) => Object.keys(r.checks)))];
+    md += '\n### Rules A/B (per-check)\n\n';
+    md += `| Variant | Task pass rate | ${checkIds.join(' | ')} | Sum of median input | Delta vs lean |\n`;
+    md += `|---|---|${checkIds.map(() => '---|').join('')}---|---|\n`;
+    for (const row of ab.rows) {
+      const cells = checkIds.map((id) => (row.checks[id]?.applicable ? `${row.checks[id].passed}/${row.checks[id].applicable}` : '-'));
+      md += `| ${row.variant} | ${(row.taskPass * 100).toFixed(0)}% | ${cells.join(' | ')} | ${row.tokenSum.toFixed(0)} | ${row.delta} |\n`;
+    }
+    md += `\nVerdict: **${ab.verdict}**\n`;
+  }
   md += `\nTotal cost: ${totalCost == null ? 'n/a' : `$${totalCost.toFixed(4)}`}\n`;
   if (prices) md += `\nPriced Cost uses ${prices.in},${prices.cacheRead},${prices.cacheWrite},${prices.out} USD per 1M tokens (in, cache read, cache write, out) and assumes input excludes cached tokens (VERIFY).\n`;
   return md;
@@ -764,26 +857,50 @@ export function renderResultsMarkdown(summary, variants, totalCost = 0, prices =
 
 async function main() {
   const HOME = arg('home');
-  const MODEL = arg('model');
   const RUN = process.argv.includes('--run');
   const OUT = arg('out') || (HOME ? path.join(HOME, 'bench-out') : null);
-  const REPEATS = parseInt(arg('repeats') || '10', 10);
-  const MAX_RUNS = parseInt(arg('max-runs') || '200', 10);
-  const MAX_USD = Math.min(4.5, parseFloat(arg('max-usd') || '4.5') || 4.5);
-  const VARIANTS = (arg('variants') || process.env.VARIANTS || 'baseline,lean').split(',');
+  const PRESET = arg('preset');
   const QUICK_TASKS = ['task0', 'task4', 'task6', 'task8'];
   const LONG_TASKS = ['task9', 'task10', 'task11'];
-  if (process.argv.includes('--long') && arg('tasks')) {
-    console.error(`bench-savings: use --long or --tasks, not both`);
-    process.exit(1);
+  const PRESET_AB = { model: 'openrouter/deepseek/deepseek-v4.1-flash-1017', tasks: QUICK_TASKS, variants: ['lean', 'lean-full'], repeats: 5, maxRuns: 40 };
+  const FROZEN = ['model', 'tasks', 'variants', 'repeats', 'max-runs', 'long'];
+
+  let MODEL, REPEATS, MAX_RUNS, MAX_USD, VARIANTS, TASKS_TO_RUN;
+  if (PRESET) {
+    if (PRESET !== 'rules-ab') {
+      console.error(`Unknown preset: ${PRESET}. Allowed: rules-ab`);
+      process.exit(2);
+    }
+    const given = FROZEN.filter((name) => process.argv.some((a) => a === `--${name}` || a.startsWith(`--${name}=`)));
+    if (given.length) {
+      console.error(`bench-savings: --preset rules-ab freezes ${given.map((n) => `--${n}`).join(', ')}; remove them`);
+      process.exit(2);
+    }
+    MODEL = PRESET_AB.model;
+    REPEATS = PRESET_AB.repeats;
+    MAX_RUNS = PRESET_AB.maxRuns;
+    MAX_USD = Math.min(2, parseFloat(arg('max-usd') || '2') || 2);
+    VARIANTS = [...PRESET_AB.variants];
+    TASKS_TO_RUN = [...PRESET_AB.tasks];
+  } else {
+    MODEL = arg('model');
+    REPEATS = parseInt(arg('repeats') || '10', 10);
+    MAX_RUNS = parseInt(arg('max-runs') || '200', 10);
+    MAX_USD = Math.min(4.5, parseFloat(arg('max-usd') || '4.5') || 4.5);
+    VARIANTS = (arg('variants') || process.env.VARIANTS || 'baseline,lean').split(',');
+    if (process.argv.includes('--long') && arg('tasks')) {
+      console.error(`bench-savings: use --long or --tasks, not both`);
+      process.exit(1);
+    }
+    TASKS_TO_RUN = (arg('tasks') || process.env.TASKS || '')
+      ? (arg('tasks') || process.env.TASKS).split(',')
+      : process.argv.includes('--quick')
+        ? QUICK_TASKS
+        : process.argv.includes('--long')
+          ? LONG_TASKS
+          : TASKS.filter(t => !t.long).map(t => t.id);
   }
-  const TASKS_TO_RUN = (arg('tasks') || process.env.TASKS || '')
-    ? (arg('tasks') || process.env.TASKS).split(',')
-    : process.argv.includes('--quick')
-      ? QUICK_TASKS
-      : process.argv.includes('--long')
-        ? LONG_TASKS
-        : TASKS.filter(t => !t.long).map(t => t.id);
+  const MAX_TOKENS = parseInt(arg('max-tokens') || '1500000', 10);
 
   let parsedPrices = null;
   const pricesArg = arg('prices');
@@ -798,7 +915,7 @@ async function main() {
   }
 
   // No rtk-only or context-mode-only variant: on OpenCode 2 lean installs nothing for rtk (#179), so those equal rules and lean.
-  const ALLOWED_VARIANTS = ['baseline', 'rules', 'lean'];
+  const ALLOWED_VARIANTS = ['baseline', 'rules', 'lean', 'lean-full'];
   for (const v of VARIANTS) {
     if (!ALLOWED_VARIANTS.includes(v)) {
       console.error(`Unknown variant: ${v}. Allowed: ${ALLOWED_VARIANTS.join(', ')}`);
@@ -836,6 +953,8 @@ async function main() {
   console.log(`  ESTIMATED RUNS: ${totalEstimatedRuns}`);
   console.log(`  MAX RUNS:       ${MAX_RUNS}`);
   console.log(`  MAX USD:        ${MAX_USD}`);
+  console.log(`  MAX TOKENS:     ${MAX_TOKENS}`);
+  if (PRESET) console.log(`  PRESET:         ${PRESET}`);
 
   if (RUN && totalEstimatedRuns > MAX_RUNS) {
     console.error(`Error: Estimated runs (${totalEstimatedRuns}) exceed --max-runs (${MAX_RUNS})`);
@@ -859,14 +978,18 @@ async function main() {
   const results = [];
   let totalCost = 0; // OpenCode per-run usage cost, the only cost shown in the report.
   let keySpent = 0; // Key spend delta: the --max-usd budget guard only.
+  let totalTokens = 0; // input + output over the whole run, the in-process guard when BYOK reports cost 0.
+  let stop = null; // reason the run stopped early, if it did.
   let consecutiveEmptyErrors = 0;
 
   for (const taskId of TASKS_TO_RUN) {
     const task = TASKS.find(t => t.id === taskId);
     for (const mode of VARIANTS) {
       for (let n = 1; n <= REPEATS; n++) {
-        if (budgetReached(totalCost, keySpent, MAX_USD)) {
-          console.warn(`Budget reached ($${Math.max(totalCost, keySpent).toFixed(4)} >= $${MAX_USD}). Stopping.`);
+        const preStop = nextStop({ totalTokens, maxTokens: MAX_TOKENS, totalCost, keySpent, maxUsd: MAX_USD });
+        if (preStop) {
+          stop ||= preStop;
+          console.warn(`${stop}. Stopping.`);
           break;
         }
 
@@ -934,8 +1057,11 @@ async function main() {
         console.log(`  Events: ${types.join(', ') || 'none'}; exit ${res.status}`);
         keySpent = await spentSoFar(startSpend);
         totalCost += usage.cost;
+        totalTokens += usageTokens(usage);
         console.log(`  Spent so far (key usage): $${keySpent.toFixed(4)}`);
-        const pass = task.check(workdir, finalText(res.stdout || ''));
+        const text = finalText(res.stdout || '');
+        const pass = task.check(workdir, text);
+        const checks = complianceChecks(task.id, text);
 
         console.log(`  Pass: ${pass}, In: ${usage.inputTokens}, Out: ${usage.outputTokens}, Cache: ${usage.cacheTokens}, Cost: $${usage.cost.toFixed(4)}, Time: ${wallTime}ms`);
         
@@ -944,6 +1070,7 @@ async function main() {
           mode,
           repeat: n,
           pass,
+          checks,
           inputTokens: usage.inputTokens,
           outputTokens: usage.outputTokens,
           cacheTokens: usage.cacheTokens,
@@ -955,10 +1082,16 @@ async function main() {
           wallTime,
           failure: pass ? null : failureReason({ check: `${task.id} check`, exit: res.status, stdout: res.stdout, stderr: res.stderr }, KEY),
         });
+
+        const postStop = nextStop({ totalTokens, maxTokens: MAX_TOKENS, totalCost, keySpent, maxUsd: MAX_USD });
+        if (postStop) {
+          stop ||= postStop;
+          break;
+        }
       }
-      if (budgetReached(totalCost, keySpent, MAX_USD)) break;
+      if (stop) break;
     }
-    if (budgetReached(totalCost, keySpent, MAX_USD)) break;
+    if (stop) break;
   }
 
   if (OUT) {
@@ -999,6 +1132,26 @@ async function main() {
     }
 
     const totalInput = results.reduce((sum, r) => sum + r.inputTokens, 0);
+    const compliance = summarizeCompliance(results, VARIANTS);
+    const abRows = VARIANTS.map((v) => {
+      const rows = summary.filter((s) => s.mode === v);
+      const checks = compliance[v] || {};
+      return {
+        variant: v,
+        taskPass: rows.length ? rows.reduce((sum, s) => sum + s.passRate, 0) / rows.length : 0,
+        tokenSum: rows.reduce((sum, s) => sum + s.in.median, 0),
+        checks,
+        checkPass: Object.values(checks).reduce((sum, c) => sum + c.passed, 0),
+      };
+    });
+    const leanRow = abRows.find((r) => r.variant === 'lean');
+    for (const row of abRows) {
+      row.delta = row.variant === 'lean' || !leanRow ? '-' : `${row.tokenSum - leanRow.tokenSum >= 0 ? '+' : ''}${(row.tokenSum - leanRow.tokenSum).toFixed(0)} (${leanRow.tokenSum ? `${((row.tokenSum - leanRow.tokenSum) / leanRow.tokenSum * 100).toFixed(1)}%` : 'n/a'})`;
+    }
+    const fullRow = abRows.find((r) => r.variant === 'lean-full');
+    const verdict = leanRow && fullRow
+      ? abVerdict({ leanTaskPass: leanRow.taskPass, fullTaskPass: fullRow.taskPass, leanCheckPass: leanRow.checkPass, fullCheckPass: fullRow.checkPass, leanTokens: leanRow.tokenSum, fullTokens: fullRow.tokenSum })
+      : null;
 
     const resultsJson = {
       date: new Date().toISOString().split('T')[0],
@@ -1006,14 +1159,17 @@ async function main() {
       opencodeVersion,
       leanCommit,
       runUrl,
+      preset: PRESET || null,
       repeats: REPEATS,
       variants: VARIANTS,
       prices: parsedPrices,
       totalInput,
+      ...partialFields(stop),
+      compliance,
       tasks: summary,
       raw: results
     };
-    const md = renderResultsMarkdown(summary, VARIANTS, totalSessionCost(results), parsedPrices);
+    const md = renderResultsMarkdown(summary, VARIANTS, totalSessionCost(results), parsedPrices, PRESET ? { rows: abRows, verdict } : null);
     const files = { 'results.json': JSON.stringify(resultsJson, null, 2), 'results.md': md };
 
     // SVG Chart only if baseline and lean are present

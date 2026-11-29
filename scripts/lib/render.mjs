@@ -66,8 +66,8 @@ const TEXT = {
   },
 };
 
-export function renderRules(root, { lang, tools, agents = [] }) {
-  const file = lang === 'es' ? 'AGENTS.es.md' : 'AGENTS.md';
+export function renderRules(root, { lang, tools, agents = [], source }) {
+  const file = source || path.join(root, 'core', lang === 'es' ? 'AGENTS.es.md' : 'AGENTS.md');
   const t = TEXT[lang] ?? TEXT.en;
   // Claude Code has Claude in Chrome, so playwright-extension alone adds nothing for a Claude-only install.
   const effective = agents.length === 1 && agents[0] === 'claude' ? tools.filter((n) => n !== 'playwright-extension') : tools;
@@ -80,7 +80,7 @@ export function renderRules(root, { lang, tools, agents = [] }) {
   return (
     header +
     fs
-      .readFileSync(path.join(root, 'core', file), 'utf8')
+      .readFileSync(file, 'utf8')
       .replace('{{LANG_RULE}}', t.lang)
       .replace('{{SERENA_HINT}}', tools.includes('serena') ? t.serena : '')
       .replace('{{TOOL_RULES}}', toolRules)

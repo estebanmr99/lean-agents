@@ -8,8 +8,16 @@ on:
         default: 'openrouter/deepseek/deepseek-v4.1-flash-1017'
         required: true
         type: string
+      preset:
+        description: 'Frozen run preset (ignores model, tasks, variants, repeats)'
+        default: 'none'
+        required: true
+        type: choice
+        options:
+          - none
+          - rules-ab
       max_usd:
-        description: 'Stop when the run has spent this much (USD, at most 4.5)'
+        description: 'Stop when the run has spent this much (USD, at most 4.5; at most 2 with rules-ab)'
         default: '1.0'
         required: true
         type: string
@@ -19,7 +27,7 @@ on:
         required: true
         type: string
       variants:
-        description: 'Variants to run (comma-separated: baseline,rules,lean)'
+        description: 'Variants to run (comma-separated: baseline,rules,lean,lean-full)'
         default: 'baseline,lean'
         required: true
         type: string
@@ -62,22 +70,32 @@ jobs:
       - name: Run Benchmark
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PRESET: ${{ inputs.preset }}
           MODEL: ${{ inputs.model }}
           REPEATS: ${{ inputs.repeats }}
           MAX_USD: ${{ inputs.max_usd }}
           VARIANTS: ${{ inputs.variants }}
           TASKS: ${{ inputs.tasks }}
         run: |
-          node tests/bench-savings.mjs \
-            --home "${RUNNER_TEMP}/bench-home" \
-            --run \
-            --model "$MODEL" \
-            --repeats "$REPEATS" \
-            --max-runs 100 \
-            --max-usd "$MAX_USD" \
-            --variants "$VARIANTS" \
-            --tasks "$TASKS" \
-            --out "${RUNNER_TEMP}/bench-out"
+          if [ "$PRESET" = "rules-ab" ]; then
+            node tests/bench-savings.mjs \
+              --home "${RUNNER_TEMP}/bench-home" \
+              --run \
+              --preset rules-ab \
+              --max-usd "$MAX_USD" \
+              --out "${RUNNER_TEMP}/bench-out"
+          else
+            node tests/bench-savings.mjs \
+              --home "${RUNNER_TEMP}/bench-home" \
+              --run \
+              --model "$MODEL" \
+              --repeats "$REPEATS" \
+              --max-runs 100 \
+              --max-usd "$MAX_USD" \
+              --variants "$VARIANTS" \
+              --tasks "$TASKS" \
+              --out "${RUNNER_TEMP}/bench-out"
+          fi
 
       - name: Upload Results
         if: always()
