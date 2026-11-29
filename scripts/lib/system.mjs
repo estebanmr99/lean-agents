@@ -79,24 +79,11 @@ export const spawnFor = (argv, opts = {}) => {
   return spawnSync(s.file, s.args, { ...opts, ...s.opts });
 };
 
-// Windows .cmd/.bat files run through cmd.exe /d /s /c "<quoted file> <args>" (#475): no shell option, and a path with a cmd
-// metacharacter is refused (null) instead of being quoted. Args are fixed words from callers, so they need no quoting.
-const CMD_UNSAFE = /["&|<>^%]/;
-export function cmdInvocation(file, args = [], shell = comspec()) {
-  if (CMD_UNSAFE.test(file) || args.some((a) => !/^[\w.=-]+$/.test(a))) return null;
-  return { file: shell, argv: ['/d', '/s', '/c', `"${[`"${file}"`, ...args].join(' ')}"`] };
-}
-
 // The version string as the binary prints it, pre-release tag included (2.0.1-beta): what an undo must reinstall.
 function probeVersion(bin, args = ['--version'], env = {}, timeout = 20000) {
   if (!path.isAbsolute(bin) && !which(bin)) return { version: null, status: null };
   const opts = { encoding: 'utf8', timeout, env: { ...allowedEnv(), ...env } };
-  let r;
-  if (isWin && path.isAbsolute(bin) && /\.(cmd|bat)$/i.test(bin)) {
-    const inv = cmdInvocation(bin, args);
-    if (!inv) return { version: 'unknown', status: null };
-    r = spawnSync(inv.file, inv.argv, { ...opts, windowsVerbatimArguments: true });
-  } else r = spawnFor([bin, ...args], opts);
+  const r = spawnFor([bin, ...args], opts);
   const m = `${r.stdout}${r.stderr}`.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?/);
   return { version: m ? m[0] : 'unknown', status: r.status };
 }
