@@ -322,6 +322,12 @@ export function removeBlock(text, id = undefined) {
 // Compute what each action would do. Pure apart from reading files.
 // `prior`: the `files` entries of the last state.json, to tell our earlier edits from the user's.
 export function plan(actions, roots = [], prior = []) {
+  const jsonPaths = new Set();
+  for (const a of actions) {
+    if (a.kind !== 'json') continue;
+    if (jsonPaths.has(a.path)) throw new Error(`two json actions for ${a.path}: merge them in the adapter (#595)`);
+    jsonPaths.add(a.path);
+  }
   return actions.map((a) => {
     const blocked = unsafe(a.path, roots);
     if (blocked) return { ...a, before: null, after: null, status: 'skip', note: blocked };
