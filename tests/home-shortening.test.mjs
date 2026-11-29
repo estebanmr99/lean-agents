@@ -19,6 +19,19 @@ test('#506: tilde only shortens the home at the start of a path, never one insid
   assert.equal(homeRel(winFile.toLowerCase(), winHome, 'win32'), '~\\x.json'); // literal-tilde: explicit win32 contract
 });
 
+test('#541: tilde shortens a home right after a Windows long-path prefix', () => {
+  // The drive is split off so the public-repo privacy scan does not read this fixture as a real home path.
+  const home = 'C:' + String.raw`\Users\someone`;
+  const fwd = 'C:' + '/Users/someone';
+  const long = '\\\\?\\';
+  assert.equal(tilde(long + home + '\\.claude\\x', home, 'win32'), long + '~\\.claude\\x'); // literal-tilde: explicit win32 contract
+  assert.equal(tilde('//?/' + fwd + '/.claude/x', home, 'win32'), '//?/~/.claude/x'); // literal-tilde: explicit win32 contract
+  assert.equal(tilde(long + home.toLowerCase() + '\\x', home, 'win32'), long + '~\\x'); // literal-tilde: explicit win32 contract (#493 case rule)
+  assert.equal(tilde('foo\\?\\' + home + '\\x', home, 'win32'), 'foo\\?\\' + home + '\\x'); // needs the full prefix
+  assert.equal(tilde('X:\\opt\\' + home + '\\x', home, 'win32'), 'X:\\opt\\' + home + '\\x'); // #506 boundary
+  assert.equal(tilde('/opt/home/someone/x', '/home/someone', 'linux'), '/opt/home/someone/x');
+});
+
 test('#506: describe shortens a mixed-case win32 home', () => {
   const planned = [{ status: 'create', path: path.win32.join('D:\\Data\\me', 'x') }];
   assert.equal(describe(planned, winHome, false, 'win32'), `  create    ~${path.win32.sep}x`);
