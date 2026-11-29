@@ -92,7 +92,7 @@ test('skillDirs: the folders each agent reads', () => {
   const h = path.join(os.tmpdir(), 'inv-home');
   const base = (...p) => path.join(h, ...p);
   assert.deepEqual(skillDirs('claude', h), [base('.claude', 'skills')]);
-  assert.deepEqual(skillDirs('cursor', h), [base('.cursor', 'skills'), base('.agents', 'skills')]);
+  assert.deepEqual(skillDirs('cursor', h), [base('.cursor', 'skills'), base('.agents', 'skills'), base('.claude', 'skills'), base('.codex', 'skills')]);
   assert.deepEqual(skillDirs('copilot', h), [base('.copilot', 'skills'), base('.agents', 'skills')]);
   const oc = skillDirs('opencode-v2', h);
   assert.deepEqual(oc.slice(1), [base('.agents', 'skills'), base('.claude', 'skills')]);
