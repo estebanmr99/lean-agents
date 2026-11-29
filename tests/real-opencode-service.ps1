@@ -22,6 +22,11 @@ function Invoke-OpenCodeServiceStop {
     if (@(Get-OpenCodeProcess).Count -eq 0) { return }
     Start-Sleep -Milliseconds 500
   }
+  # A service orphaned by a previous job step has no service.json left, so `service stop` cannot find it.
+  # Kill only the background service command, never an interactive OpenCode window.
+  Get-OpenCodeProcess | Where-Object { $_.CommandLine -match 'serve\s+--service' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 1
 }
 
 function Write-OpenCodeProcess([string]$label) {
