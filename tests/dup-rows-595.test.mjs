@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply } from '../scripts/lib/fsops.mjs';
+import { plan } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -37,8 +37,8 @@ test('--update --dry-run --json lists cli.json once with both edits', () => {
   assert.match(rows[0].note, /hand-made copilot-usage/);
 });
 
-// The root cause, without the adapter's local merge: plan gets two json actions on one path.
-test('plan merges same-path json actions into one row and one write', () => {
+// Fail closed: two json actions on one path are an adapter bug, not something plan() papers over.
+test('plan throws when two json actions share a path', () => {
   const home = tmp();
   const file = path.join(home, '.config', 'opencode', 'cli.json');
   put(file, '{\n  "keep": true\n}\n');
@@ -46,11 +46,7 @@ test('plan merges same-path json actions into one row and one write', () => {
     { kind: 'json', path: file, note: 'first reason', edits: [{ path: ['a'], value: 1, mode: 'set' }] },
     { kind: 'json', path: file, note: 'second reason', edits: [{ path: ['b'], value: 2, mode: 'set' }] },
   ];
-  const rows = plan(actions, [home]);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].note, 'first reason; second reason');
-  apply(rows, path.join(home, 'backup'), home, [home], []);
-  assert.deepEqual(parse(fs.readFileSync(file, 'utf8')), { keep: true, a: 1, b: 2 });
+  assert.throws(() => plan(actions, [home]), /two json actions for .*cli\.json: merge them in the adapter \(#595\)/);
 });
 
 test('install then --uninstall restores every same-file edit, cli.json included', () => {

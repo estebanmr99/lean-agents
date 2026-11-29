@@ -319,25 +319,16 @@ export function removeBlock(text, id = undefined) {
   return text;
 }
 
-// Two tools can edit one JSON file. Merge before planning so the row and the write are one (#595).
-function mergeJsonActions(actions) {
-  const out = [];
-  const byPath = new Map();
-  for (const a of actions) {
-    if (a.kind !== 'json') { out.push(a); continue; }
-    const first = byPath.get(a.path);
-    if (!first) { const copy = { ...a }; out.push(copy); byPath.set(copy.path, copy); continue; }
-    first.edits = [...first.edits, ...a.edits];
-    const notes = [first.note, a.note].filter(Boolean);
-    if (notes.length) first.note = notes.join('; ');
-  }
-  return out;
-}
-
 // Compute what each action would do. Pure apart from reading files.
 // `prior`: the `files` entries of the last state.json, to tell our earlier edits from the user's.
 export function plan(actions, roots = [], prior = []) {
-  return mergeJsonActions(actions).map((a) => {
+  const jsonPaths = new Set();
+  for (const a of actions) {
+    if (a.kind !== 'json') continue;
+    if (jsonPaths.has(a.path)) throw new Error(`two json actions for ${a.path}: merge them in the adapter (#595)`);
+    jsonPaths.add(a.path);
+  }
+  return actions.map((a) => {
     const blocked = unsafe(a.path, roots);
     if (blocked) return { ...a, before: null, after: null, status: 'skip', note: blocked };
     const before = read(a.path);
