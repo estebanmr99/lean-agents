@@ -12,7 +12,7 @@ function Get-OpenCodeProcess {
 }
 
 function Format-PidSet($processes) {
-  if (@($processes).Count -eq 0) { return 'none' }
+  if (-not $processes) { return 'none' }
   return (@($processes) | ForEach-Object { [string]$_.ProcessId }) -join ','
 }
 
@@ -41,6 +41,13 @@ function Invoke-LeanStep([string]$name, [string[]]$arguments, [bool]$mustSucceed
   Write-OpenCodeProcess "before: $name"
   & node "$repo\scripts\lean.mjs" @arguments
   $code = $LASTEXITCODE
+  # Doctor's probe starts a service and stops it on exit; give that shutdown a moment so the check below
+  # cannot race a process that is already going away. A process the run really left stays and fails.
+  $deadline = [DateTime]::UtcNow.AddSeconds(2)
+  while ([DateTime]::UtcNow -lt $deadline) {
+    if (@(Get-OpenCodeProcess | Where-Object { $script:baselineIds -notcontains $_.ProcessId }).Count -eq 0) { break }
+    Start-Sleep -Milliseconds 250
+  }
   Write-OpenCodeProcess "after: $name"
   # Compare with the recorded baseline, so a service left by an earlier step also fails the later one.
   $leftover = @(Get-OpenCodeProcess | Where-Object { $script:baselineIds -notcontains $_.ProcessId })
