@@ -142,6 +142,21 @@ export function finalText(out) {
   return parts.join('\n');
 }
 
+// The answer, not the narration between tool calls: the last text event with real content.
+export function lastText(out) {
+  let last = '';
+  for (const line of out.split('\n')) {
+    try {
+      const ev = JSON.parse(line);
+      if (ev.type === 'text') {
+        const text = String((ev.part || ev).text || '');
+        if (text.trim()) last = text;
+      }
+    } catch {}
+  }
+  return last;
+}
+
 // Deterministic rule checks on the assistant's final text, only where the task makes them meaningful.
 export function complianceChecks(taskId, text) {
   const body = String(text || '');
@@ -1061,7 +1076,7 @@ async function main() {
         console.log(`  Spent so far (key usage): $${keySpent.toFixed(4)}`);
         const text = finalText(res.stdout || '');
         const pass = task.check(workdir, text);
-        const checks = complianceChecks(task.id, text);
+        const checks = complianceChecks(task.id, lastText(res.stdout || ''));
 
         console.log(`  Pass: ${pass}, In: ${usage.inputTokens}, Out: ${usage.outputTokens}, Cache: ${usage.cacheTokens}, Cost: $${usage.cost.toFixed(4)}, Time: ${wallTime}ms`);
         

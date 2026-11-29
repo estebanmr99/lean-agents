@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseTokenUsage, finalText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens } from './bench-savings.mjs';
+import { parseTokenUsage, finalText, lastText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { renderRules } from '../scripts/lib/render.mjs';
 
@@ -314,6 +314,30 @@ test('finalText keeps assistant text and drops tool output', () => {
     JSON.stringify({ type: 'text', part: { text: 'It was parseConfig.' } }),
   ].join('\n');
   assert.strictEqual(finalText(out), 'It was parseConfig.');
+});
+
+test('lastText returns the final answer, not the narration before tool calls', () => {
+  const out = [
+    JSON.stringify({ type: 'text', part: { text: 'Let me search big.mjs for ERR_X.' } }),
+    JSON.stringify({ type: 'tool_use', part: { state: { output: 'big.mjs:42' } } }),
+    JSON.stringify({ type: 'text', part: { text: 'culprit throws ERR_X because ...' } }),
+  ].join('\n');
+  assert.strictEqual(lastText(out), 'culprit throws ERR_X because ...');
+  const checks = complianceChecks('task4', lastText(out));
+  assert.deepStrictEqual(checks.find((c) => c.id === 'no-filler'), { id: 'no-filler', pass: true });
+  assert.deepStrictEqual(checks.find((c) => c.id === 'answer-first'), { id: 'answer-first', pass: true });
+  // The bug this guards: grading the whole joined stream fails no-filler on the first narration line.
+  assert.strictEqual(complianceChecks('task4', finalText(out)).find((c) => c.id === 'no-filler').pass, false);
+});
+
+test('lastText is empty with no text and skips a trailing whitespace-only event', () => {
+  assert.strictEqual(lastText(''), '');
+  assert.strictEqual(lastText(JSON.stringify({ type: 'tool_use', part: { text: 'x' } })), '');
+  const out = [
+    JSON.stringify({ type: 'text', part: { text: 'The answer.' } }),
+    JSON.stringify({ type: 'text', part: { text: '  \n ' } }),
+  ].join('\n');
+  assert.strictEqual(lastText(out), 'The answer.');
 });
 
 test('bench-savings variant and task parsing', () => {
