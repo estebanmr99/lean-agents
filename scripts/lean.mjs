@@ -23,7 +23,7 @@ import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
 import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld, rtkUpdateAdvice, isSameStep } from './lib/pins.mjs';
-import { findNvm, installedNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
+import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
 import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
@@ -74,7 +74,7 @@ const REAL_HOME = os.homedir();
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
-    lang: null, home: os.homedir(), exec: true, shell: null, adhdAlways: null, ponytailMode: null,
+    lang: null, home: os.homedir(), exec: true, shell: null, adhdAlways: null, ponytailMode: null, node: null,
     networkPreset: null, networkFlags: {}, gh: null, bun: null, terminals: null, app: false, cursorApp: false, core: true,
   };
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
@@ -110,6 +110,7 @@ function parseArgs(argv) {
       case '--lang': o.lang = next(); break;
       case '--home': o.home = path.resolve(next()); break;
       case '--project': o.project = fs.realpathSync(path.resolve(next())); break;
+      case '--node': o.node = next().replace(/^v/, ''); break;
       case '--no-exec': o.exec = false; break;
       case '--shell': o.shell = next(); if (!['default', 'git-bash'].includes(o.shell)) throw new Error('--shell takes default or git-bash'); break;
       case '--adhd-always': o.adhdAlways = true; break;
@@ -160,6 +161,7 @@ const HELP = `Usage: lean-agents [options]
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
   --ponytail-mode lite|full|ultra|off  With ponytail: its default mode (default: lite)
   --project <dir>        Write shared team files into one repository (AGENTS.md, .github/, .vscode/, .cursor/)
+  --node <version>       Use this installed Node version for Node-based tools (moves existing tools)
   --no-exec              Run no external commands
   --verbose              Print every command's output (default: one line per step, log under state dir)
   --json                 With --dry-run, --doctor or --yes: print one JSON object on stdout
@@ -326,10 +328,54 @@ async function choose(o, saved) {
   const needs = Object.fromEntries(NODE_TOOLS.filter(([tool]) => o.tools.includes(tool)).map(([tool, pin]) => [tool, { node: nodeRange(pin) }]));
   const nvm = findNvm({ env: process.env, home: o.home, platform: process.platform, realHome: REAL_HOME });
   o.nvm = nvm;
-  const resolved = resolveToolNodes({ pins: needs, active: NODE_VERSION, nvm, latest: (major) => nvmLatest(nvm, major, { run: quiet }) });
-  for (const s of resolved.skipped) console.log(s.line);
-  o.tools = o.tools.filter((t) => !resolved.skipped.some((s) => s.tool === t));
-  o.toolNode = resolved.toolNode && { ...resolved.toolNode, nvmDir: nvm.dir };
+  const prevLeanNode = readState(o.home)?.leanNode;
+  if (o.node) {
+    const installed = nvm ? installedNodes(nvm) : [];
+    const target = installed.find((n) => n.version === o.node) ?? (NODE_VERSION === o.node ? nodeFromPath(process.execPath, NODE_VERSION) : null);
+    if (!target) throw new Error(`Node ${o.node} is not installed`);
+    const bad = Object.entries(needs).find(([, range]) => !satisfies(target.version, range.node));
+    if (bad) throw new Error(`Node ${o.node} does not satisfy ${bad[0]} (${bad[1].node})`);
+    o.leanNode = { version: target.version, path: target.node };
+    if (prevLeanNode && (prevLeanNode.version !== o.leanNode.version || prevLeanNode.path !== o.leanNode.path)) {
+      o.moveLeanNodeFrom = prevLeanNode;
+    }
+    o.toolNode = target.version !== NODE_VERSION || target.node !== process.execPath ? { ...target, nvmDir: nvm?.dir } : null;
+  } else if (Object.keys(needs).length > 0) {
+    if (prevLeanNode?.path && fs.existsSync(prevLeanNode.path)) {
+      o.leanNode = prevLeanNode;
+      o.toolNode = o.leanNode.version !== NODE_VERSION || o.leanNode.path !== process.execPath
+        ? { ...nodeFromPath(o.leanNode.path, o.leanNode.version), nvmDir: nvm?.dir }
+        : null;
+    } else if (Object.values(needs).every((r) => satisfies(NODE_VERSION, r.node))) {
+      o.leanNode = { version: NODE_VERSION, path: process.execPath };
+      o.toolNode = null;
+    } else {
+      const fits = satisfyingNodes(needs, nvm);
+      if (fits.length > 1) {
+        const newest = fits.at(-1);
+        const ver = await p.select({
+          ask: `Select Node for lean tools (${fits.map((n) => n.version).join(', ')})?`,
+          message: 'Select Node for lean tools',
+          options: [...fits].reverse().map((n) => ({ value: n.version, label: `Node ${n.version}` })),
+          def: newest.version,
+        });
+        const chosen = fits.find((n) => n.version === ver) ?? newest;
+        o.leanNode = { version: chosen.version, path: chosen.node };
+        o.toolNode = { ...chosen, nvmDir: nvm?.dir };
+      } else if (fits.length === 1) {
+        o.leanNode = { version: fits[0].version, path: fits[0].node };
+        o.toolNode = { ...fits[0], nvmDir: nvm?.dir };
+      } else {
+        const resolved = resolveToolNodes({ pins: needs, active: NODE_VERSION, nvm, latest: (major) => nvmLatest(nvm, major, { run: quiet }) });
+        for (const s of resolved.skipped) console.log(s.line);
+        o.tools = o.tools.filter((t) => !resolved.skipped.some((s) => s.tool === t));
+        o.toolNode = resolved.toolNode && { ...resolved.toolNode, nvmDir: nvm.dir };
+        if (o.toolNode) o.leanNode = { version: o.toolNode.version, path: o.toolNode.node };
+      }
+    }
+  } else if (prevLeanNode) {
+    o.leanNode = prevLeanNode;
+  }
   if (o.toolNode && o.agents.includes('claude') && o.tools.includes('context-mode')) console.log('Context Mode on Claude Code runs as an MCP server on its own Node: its hooks and skills (the plugin) are not installed.');
 
   // The flag itself, before the saved choice fills o.installTerminals in below.
@@ -512,6 +558,15 @@ function prereqCommands(o, behind = new Set()) {
     const b = bunInstall(o.home, stateDir(o.home), process.platform, pm);
     if (b) out.push(b);
     else console.log('! Bun needs Homebrew on macOS (or Windows): install from https://bun.com/docs/installation. Context Mode will run on Node.');
+  }
+  if (o.moveLeanNodeFrom) {
+    const nodeTools = new Set(NODE_TOOLS.map(([t]) => t));
+    for (const c of o.prior ?? []) {
+      if (c.ok === false || !c.undo?.length || !nodeTools.has(c.tool)) continue;
+      if (c.desc?.includes(`on Node ${o.moveLeanNodeFrom.version}`)) {
+        out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc });
+      }
+    }
   }
   return out;
 }
@@ -773,6 +828,7 @@ async function install(o) {
       // A deferred or failed optional step keeps the old pin, so --doctor lists it as behind and --update retries it.
       pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || kept.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
       options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null },
+      ...(o.leanNode && { leanNode: o.leanNode }),
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       files: [...(previous?.files ?? []), ...files],
       ...(pendingRec() && { pending: pendingRec() }),
@@ -786,12 +842,12 @@ async function install(o) {
           const h = tracked[c.harness] ?? previous?.harnesses?.[c.harness] ?? {};
           const pinKey = c.harness === 'claude' ? 'claude-code' : c.harness === 'opencode-v2' ? 'opencode-v2' : c.harness === 'warp' ? 'warp-app' : c.harness === 'orca' ? 'orca-app' : c.harnessSource === 'brew' ? 'antigravity-cask' : 'antigravity-cli-win';
           const pin = PINS[pinKey];
-          tracked[c.harness] = { version: h.version ?? (c.harnessSource === 'brew' ? 'unknown' : pin?.version ?? null), path: h.path ?? null, source: h.source ?? c.harnessSource ?? 'unknown', owner: 'lean' };
+          tracked[c.harness] = { version: h.version ?? (c.harnessSource === 'brew' ? 'unknown' : pin?.version ?? null), path: h.path ?? null, source: h.source ?? c.harnessSource ?? 'unknown', owner: 'lean', ...(c.harnessSource === 'npm' && { node: process.execPath }) };
         }
         return tracked;
       })(),
       // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
-      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || r.desc === c.desc)), ...ran],
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || (r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc)), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);

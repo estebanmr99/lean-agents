@@ -8,7 +8,7 @@ import { sha, homeRel, userHash, hasMark } from './fsops.mjs';
 import { PINS, behindPins, nodeRange, npmSpec, rtkPin, rtkTooOld } from './pins.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
-import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, installedNodes, nodeFloorFix } from './node-runtime.mjs';
+import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
 import { mcpLaunches, classify, duplicateSkills, skillDirs } from './inventory.mjs';
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
@@ -207,7 +207,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       Object.assign(harnesses, detectedHarnesses);
     }
     for (const id of harnessesRequired) harnesses[id] ??= { version: null, path: null, source: 'unknown', owner: state.harnesses?.[id]?.owner ?? 'yours' };
-    const nodeNote = o.tools.includes('context-mode') && !state.toolNode && !satisfies(nodeVersion, nodeRange('context-mode')) ? nodeSkipLine('context-mode', nodeRange('context-mode'), nodeVersion) : '';
+    const leanNode = state.leanNode ?? state.toolNode;
+    const nodeNote = o.tools.includes('context-mode') && !leanNode && !satisfies(nodeVersion, nodeRange('context-mode')) ? nodeSkipLine('context-mode', nodeRange('context-mode'), nodeVersion) : '';
     if (nodeNote) o.tools = o.tools.filter((t) => t !== 'context-mode');
 
     const rulesFile = state.files.find((f) => /AGENTS\.md|CLAUDE\.md|copilot-instructions\.md|instructions/i.test(f.path) && fsx.existsSync(f.path));
@@ -217,6 +218,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
 
     add('lean-agents', 'ok', `v${state.version}, agents: ${o.agents.join(', ')}, privacy: ${o.privacy}`);
     add('node for lean-agents', nodeRow.status, nodeRow.detail);
+    if (state.leanNode?.version) add('lean Node', 'ok', state.leanNode.version);
     if (state.pending?.steps?.length) add('pending', 'note', `${state.pending.steps.length} OpenCode steps deferred from ${String(state.pending.since).slice(0, 10)}; close OpenCode, then run \`lean-agents --update\` in a terminal`);
     const pn = projectNode({ cwd, home, nodeVersion: active, fsx });
     if (pn) add(pn.item, pn.status, pn.detail);
@@ -260,17 +262,43 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     // The state pin is not enough: the context-mode package on the recorded Node must be the pinned version too.
     const ctxPin = PINS['context-mode']?.version;
     let ctxHave;
+    const leanNodeModules = (ln) => {
+      if (!ln?.version) return null;
+      if (ln.path) {
+        if (!exec && !path.resolve(ln.path).startsWith(path.resolve(home) + path.sep)) return null;
+        return nodeFromPath(ln.path, ln.version, platform).modules;
+      }
+      const nvm = findNvm({ env, home, platform, realHome: env.HOME || env.USERPROFILE || home });
+      if (!nvm) return null;
+      const dir = nvm.win ? path.join(nvm.dir, `v${ln.version}`) : path.join(nvm.dir, 'versions', 'node', `v${ln.version}`);
+      return nodeAt(nvm, dir, ln.version).modules;
+    };
     if (ctxPin && o.tools.includes('context-mode')) {
       ctxHave = null;
-      const nvm = state.toolNode?.version && findNvm({ env, home, platform, realHome: env.HOME || env.USERPROFILE || home });
-      if (nvm) {
-        const v = state.toolNode.version;
-        const dir = nvm.win ? path.join(nvm.dir, `v${v}`) : path.join(nvm.dir, 'versions', 'node', `v${v}`);
-        try { ctxHave = JSON.parse(fs.readFileSync(path.join(nodeAt(nvm, dir, v).modules, 'context-mode', 'package.json'), 'utf8')).version ?? null; } catch { ctxHave = null; }
+      const mod = leanNodeModules(leanNode);
+      if (mod) {
+        try { ctxHave = JSON.parse(fsx.readFileSync(path.join(mod, 'context-mode', 'package.json'), 'utf8')).version ?? null; } catch { ctxHave = null; }
       }
       // --update only moves a copy lean-agents installed on this Node; any other copy is the user's to update (#702).
-      const ours = state.commands.some((c) => c.ok && c.desc === `install context-mode on Node ${state.toolNode?.version}`);
+      const ours = state.commands.some((c) => c.ok && c.desc === `install context-mode on Node ${leanNode?.version}`);
       if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'changed', `context-mode ${ctxHave} behind pin ${ctxPin} (${ours ? 'run --update' : 'installed by you: update it yourself'})`);
+    }
+    for (const c of state.commands ?? []) {
+      if (!c.ok || !c.tool) continue;
+      const m = /^install .+ on Node (\d+\.\d+\.\d+)$/.exec(c.desc ?? '');
+      if (!m || m[1] === leanNode?.version) continue;
+      const oldNode = c.undo?.[0]?.[0];
+      const modDir = leanNodeModules({ version: m[1], path: oldNode });
+      if (!modDir) continue;
+      let ver = null;
+      try { ver = JSON.parse(fsx.readFileSync(path.join(modDir, c.tool, 'package.json'), 'utf8')).version ?? null; } catch { ver = null; }
+      if (ver) add(`${c.tool} on Node ${m[1]}`, 'changed', `${c.tool} ${ver} on Node ${m[1]} is an old lean-agents copy: run --update to remove it`);
+    }
+    for (const id of ['claude', 'opencode-v2']) {
+      const h = state.harnesses?.[id];
+      if (h?.owner === 'lean' && h?.source === 'npm') {
+        add(`${id} (npm)`, 'changed', `${id} ${h.version ?? 'unknown'} is an old lean-agents npm copy: run --update to migrate to the native installer`);
+      }
     }
     // Only a known mismatch withholds the line: a Node lean-agents did not record leaves the package unreadable here.
     if (state.pins && !drift.length && !(ctxHave && ctxHave !== ctxPin)) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);
@@ -284,14 +312,12 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
         const needed = o.tools.includes(tool);
         if (!needed) continue;
-        if (bin === 'context-mode' && state.toolNode?.version) {
-          const nvm = findNvm({ env, home, platform, realHome: env.HOME || env.USERPROFILE || home });
-          if (nvm) {
-            const dir = nvm.win ? path.join(nvm.dir, `v${state.toolNode.version}`) : path.join(nvm.dir, 'versions', 'node', `v${state.toolNode.version}`);
-            const n = nodeAt(nvm, dir, state.toolNode.version);
-            const cli = path.join(n.modules, 'context-mode', 'package.json');
+        if (bin === 'context-mode' && leanNode?.version) {
+          const mod = leanNodeModules(leanNode);
+          if (mod) {
+            const cli = path.join(mod, 'context-mode', 'package.json');
             const found = fsx.existsSync(cli);
-            add(`context-mode on Node ${state.toolNode.version}`, found ? 'ok' : 'error', found ? cli : `not found: ${cli}`);
+            add(`context-mode on Node ${leanNode.version}`, found ? 'ok' : 'error', found ? cli : `not found: ${cli}`);
             continue;
           }
         }

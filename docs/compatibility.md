@@ -889,3 +889,10 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
   - `git tag --list --sort=-v:refname` (pre-existing, #590; git 2.0.0, absent in 1.9.5): <https://github.com/git/git/blob/v2.0.0/Documentation/git-tag.txt>
   - So the gate needs git 2.0.0 or later. `git -C <path>` (git 1.8.5) is not used: the gate changes directory instead.
   - Ran on the local git shown by `git --version` on macOS (arm64). Not run on the `ubuntu-latest` runner yet.
+
+## Native harness installers (#707)
+
+| Harness | Command & pin | Checksum source | Install path | Uninstall | Source | Date |
+|---|---|---|---|---|---|---|
+| Claude Code (`claude`, pin `2.1.322`) | macOS: `curl -fsSL https://claude.ai/install.sh \| bash -s <version>`; Windows: `& ([scriptblock]::Create((irm https://claude.ai/install.ps1))) <version>` (+ HKCU `Path` edit for `%USERPROFILE%\.local\bin` with `.lean-path` marker). **VERIFY** in CI (`tests/real-restored.sh`, `tests/real-windows.ps1`) | Releases publish a GPG-signed `manifest.json` with SHA256 per platform (from 2.1.89) | `~/.local/bin/claude` (Windows `%USERPROFILE%\.local\bin\claude.exe`), versions under `~/.local/share/claude/versions/<v>` | Remove binary/link and `~/.local/share/claude` (never `~/.claude` or `~/.claude.json`) | [Setup](https://code.claude.com/docs/en/setup), [Troubleshoot install](https://code.claude.com/docs/en/troubleshoot-install) | 2026-12-05 |
+| OpenCode 2 (`opencode-v2`, pin `2.2.7`) | Download `opencode-{darwin-arm64,darwin-x64,windows-x64,windows-arm64}.zip` from `anomalyco/opencode` tag `v2.2.7`, verify SHA256, extract binary, write `.lean-owner` hash marker (+ HKCU `Path` edit on Windows). **VERIFY** in CI (`tests/real-restored.sh`, `tests/real-windows.ps1`) | Release `SHA256SUMS` / GitHub asset digests in `core/pins.json` | `~/.opencode/bin/opencode` (Windows `%USERPROFILE%\.opencode\bin\opencode.exe`) | Remove binary only if its SHA256 still matches `.lean-owner` (plus `.lean-path` on Windows) | `gh api repos/anomalyco/opencode/releases/tags/v2.2.7` | 2026-12-05 |

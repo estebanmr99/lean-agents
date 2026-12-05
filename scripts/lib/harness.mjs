@@ -10,6 +10,7 @@ import { detectTerminals, installedAppPath, installedAppVersions } from './termi
 
 export const INSTALLABLE_HARNESSES = ['claude', 'opencode-v2', 'antigravity'];
 const PIN_KEY = { claude: 'claude-code', 'opencode-v2': 'opencode-v2', antigravity: 'antigravity-cli-win' };
+export const NPM_HARNESS_PACKAGES = { claude: '@anthropic-ai/claude-code', 'opencode-v2': '@opencode/cli' };
 const pinFor = (id, platform) => PINS[id === 'antigravity' && platform === 'darwin' ? 'antigravity-cask' : PIN_KEY[id]];
 const BINS = { claude: ['claude'], 'opencode-v2': ['opencode'], antigravity: ['agy'], vscode: ['code'], 'vscode-insiders': ['code-insiders'] };
 const managedSettings = (platform) => platform === 'win32'
@@ -34,6 +35,7 @@ function pathSource(id, file, platform, brewPrefix, realpath) {
   if ((brew && paths.some((p) => p === brew || p.startsWith(`${brew}/`))) || paths.some((p) => /\/cellar\/|\/homebrew\/|\/linuxbrew\//.test(p))) return 'brew';
   if (platform === 'win32' && paths.some((p) => /\/windowsapps\/|\/winget\//.test(p))) return 'winget';
   if (id === 'antigravity' && paths.some((p) => /\/agy\/bin\/|\/\.gemini\/bin\//.test(p))) return 'zip';
+  if (id === 'opencode-v2' && paths.some((p) => /\/\.opencode\/bin\//.test(p))) return 'zip';
   if (paths.some((value) => /\.app\/contents\/|\/applications\/|\/\.local\/bin\/|\/\.opencode\/bin\/|\/program files\/|\/programs\//.test(value))) return 'native';
   return 'unknown';
 }
@@ -107,6 +109,9 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
   return found;
 }
 
+const WIN_WRITE_PATH = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)} finally {$rk.Close()}; $present=$false; foreach($e in ($u -split ';')){if(([Environment]::ExpandEnvironmentVariables($e)).TrimEnd([char]92) -ieq $d.TrimEnd([char]92)){$present=$true}}; if(-not $present){$next=if([string]::IsNullOrEmpty($u)){$d}else{$u.TrimEnd(';')+';'+$d}; $rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$rk.SetValue('Path',$next,[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()}; if(-not (Test-Path -LiteralPath $marker)){[IO.File]::WriteAllText($marker,'managed by lean-agents')}};";
+const WIN_REMOVE_PATH = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $entries=@($u -split ';' | Where-Object { $_ -and ([Environment]::ExpandEnvironmentVariables($_)).TrimEnd([char]92) -ine $d.TrimEnd([char]92) }); $rk.SetValue('Path',($entries -join ';'),[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()};";
+
 function winZipCommands({ arch, update = false }) {
   const pin = PINS['antigravity-cli-win'];
   const sha = pin.sha256[arch];
@@ -115,32 +120,103 @@ function winZipCommands({ arch, update = false }) {
   const ownerGuard = update
     ? "if(!(Test-Path -LiteralPath $owner) -or !(Test-Path -LiteralPath (Join-Path $d 'agy.exe'))){throw 'Antigravity CLI owner marker or binary is missing'}; $ownedHash=([string](Get-Content -Raw -LiteralPath $owner)).Trim(); $currentHash=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d 'agy.exe')).Hash.ToLower(); if(-not $ownedHash -or $ownedHash -ne $currentHash){throw 'Antigravity CLI was changed outside lean-agents; left unchanged'};"
     : "if((Test-Path -LiteralPath $owner)){throw 'Antigravity CLI owner marker already exists'}; if((Test-Path -LiteralPath (Join-Path $d 'agy.exe'))){throw 'Antigravity CLI already exists; left unchanged'};";
-  const writePath = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)} finally {$rk.Close()}; $present=$false; foreach($e in ($u -split ';')){if(([Environment]::ExpandEnvironmentVariables($e)).TrimEnd([char]92) -ieq $d.TrimEnd([char]92)){$present=$true}}; if(-not $present){$next=if([string]::IsNullOrEmpty($u)){$d}else{$u.TrimEnd(';')+';'+$d}; $rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$rk.SetValue('Path',$next,[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()}; if(-not (Test-Path -LiteralPath $marker)){[IO.File]::WriteAllText($marker,'managed by lean-agents')}};";
-  const install = "$ErrorActionPreference='Stop'; $d=Join-Path $env:LOCALAPPDATA 'agy\\bin'; $root=Join-Path $env:LOCALAPPDATA 'agy'; $z=Join-Path $root 'agy_cli_windows.zip'; $t=Join-Path $root 'extract'; $marker=Join-Path $root '.lean-path'; $owner=Join-Path $root '.lean-owner'; " + ownerGuard + " if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -ne 'managed by lean-agents'){throw 'Antigravity PATH ownership marker is not managed by lean-agents'}; New-Item -ItemType Directory -Force $root | Out-Null; & curl.exe -fsSL " + CURL_RETRY.join(' ') + " -o $z '" + url + "'; if($LASTEXITCODE -ne 0){throw 'Antigravity CLI download failed'}; $h=(Get-FileHash -Algorithm SHA256 -LiteralPath $z).Hash.ToLower(); if($h -ne '" + sha + "'){Remove-Item -Force $z; throw 'Antigravity CLI archive SHA256 mismatch'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; if(Test-Path -LiteralPath $t){Remove-Item -Recurse -Force -LiteralPath $t}; [System.IO.Compression.ZipFile]::ExtractToDirectory($z,$t); New-Item -ItemType Directory -Force $d | Out-Null; Move-Item -Force (Join-Path $t 'antigravity.exe') (Join-Path $d 'agy.exe'); $binaryHash=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d 'agy.exe')).Hash.ToLower(); [IO.File]::WriteAllText($owner,$binaryHash); Remove-Item -Recurse -Force $t; " + writePath + " Remove-Item -Force $z;";
-  const removePath = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $entries=@($u -split ';' | Where-Object { $_ -and ([Environment]::ExpandEnvironmentVariables($_)).TrimEnd([char]92) -ine $d.TrimEnd([char]92) }); $rk.SetValue('Path',($entries -join ';'),[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()};";
-  const undo = "$ErrorActionPreference='Stop'; $d=Join-Path $env:LOCALAPPDATA 'agy\\bin'; $f=Join-Path $d 'agy.exe'; $root=Join-Path $env:LOCALAPPDATA 'agy'; $marker=Join-Path $root '.lean-path'; $owner=Join-Path $root '.lean-owner'; $keep=Test-Path -LiteralPath $f; if($keep){$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower(); $owned=if(Test-Path -LiteralPath $owner){([string](Get-Content -Raw -LiteralPath $owner)).Trim()}else{''}; if($owned -and $h -eq $owned){Remove-Item -Force -LiteralPath $f; $keep=$false}}; if($keep){if(Test-Path -LiteralPath $owner){Remove-Item -Force -LiteralPath $owner}; if(Test-Path -LiteralPath $marker){Remove-Item -Force -LiteralPath $marker}}else{if(Test-Path -LiteralPath $owner){Remove-Item -Force -LiteralPath $owner}; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -eq 'managed by lean-agents'){" + removePath + " Remove-Item -Force -LiteralPath $marker}}; foreach($x in @($d,$root)){if((Test-Path -LiteralPath $x) -and @(Get-ChildItem -Force -LiteralPath $x).Count -eq 0){Remove-Item -Force -LiteralPath $x}};";
+  const install = "$ErrorActionPreference='Stop'; $d=Join-Path $env:LOCALAPPDATA 'agy\\bin'; $root=Join-Path $env:LOCALAPPDATA 'agy'; $z=Join-Path $root 'agy_cli_windows.zip'; $t=Join-Path $root 'extract'; $marker=Join-Path $root '.lean-path'; $owner=Join-Path $root '.lean-owner'; " + ownerGuard + " if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -ne 'managed by lean-agents'){throw 'Antigravity PATH ownership marker is not managed by lean-agents'}; New-Item -ItemType Directory -Force $root | Out-Null; & curl.exe -fsSL " + CURL_RETRY.join(' ') + " -o $z '" + url + "'; if($LASTEXITCODE -ne 0){throw 'Antigravity CLI download failed'}; $h=(Get-FileHash -Algorithm SHA256 -LiteralPath $z).Hash.ToLower(); if($h -ne '" + sha + "'){Remove-Item -Force $z; throw 'Antigravity CLI archive SHA256 mismatch'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; if(Test-Path -LiteralPath $t){Remove-Item -Recurse -Force -LiteralPath $t}; [System.IO.Compression.ZipFile]::ExtractToDirectory($z,$t); New-Item -ItemType Directory -Force $d | Out-Null; Move-Item -Force (Join-Path $t 'antigravity.exe') (Join-Path $d 'agy.exe'); $binaryHash=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d 'agy.exe')).Hash.ToLower(); [IO.File]::WriteAllText($owner,$binaryHash); Remove-Item -Recurse -Force $t; " + WIN_WRITE_PATH + " Remove-Item -Force $z;";
+  const undo = "$ErrorActionPreference='Stop'; $d=Join-Path $env:LOCALAPPDATA 'agy\\bin'; $f=Join-Path $d 'agy.exe'; $root=Join-Path $env:LOCALAPPDATA 'agy'; $marker=Join-Path $root '.lean-path'; $owner=Join-Path $root '.lean-owner'; $keep=Test-Path -LiteralPath $f; if($keep){$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower(); $owned=if(Test-Path -LiteralPath $owner){([string](Get-Content -Raw -LiteralPath $owner)).Trim()}else{''}; if($owned -and $h -eq $owned){Remove-Item -Force -LiteralPath $f; $keep=$false}}; if($keep){if(Test-Path -LiteralPath $owner){Remove-Item -Force -LiteralPath $owner}; if(Test-Path -LiteralPath $marker){Remove-Item -Force -LiteralPath $marker}}else{if(Test-Path -LiteralPath $owner){Remove-Item -Force -LiteralPath $owner}; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -eq 'managed by lean-agents'){" + WIN_REMOVE_PATH + " Remove-Item -Force -LiteralPath $marker}}; foreach($x in @($d,$root)){if((Test-Path -LiteralPath $x) -and @(Get-ChildItem -Force -LiteralPath $x).Count -eq 0){Remove-Item -Force -LiteralPath $x}};";
   return { desc: (update ? 'update' : 'install') + ' Antigravity CLI ' + pin.version + ' (pinned Windows zip)', run: [['powershell', '-NoProfile', '-NonInteractive', '-Command', install]], undo: [['powershell', '-NoProfile', '-NonInteractive', '-Command', undo]], harness: 'antigravity', harnessSource: 'zip' };
 }
+
+function claudeNativeCommands({ platform, update = false }) {
+  const pin = PINS['claude-code'];
+  const desc = `${update ? 'update' : 'install'} claude ${pin.version} (native)`;
+  if (platform === 'darwin') {
+    const install = `curl -fsSL ${CURL_RETRY.join(' ')} https://claude.ai/install.sh | bash -s ${pin.version}`;
+    const undo = 'rm -f "$HOME/.local/bin/claude" && rm -rf "$HOME/.local/share/claude"';
+    return { desc, run: [['bash', '-c', install]], undo: [['bash', '-c', undo]], harness: 'claude', harnessSource: 'native' };
+  }
+  if (platform === 'win32') {
+    const install = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.local\\bin'; $root=Join-Path $env:USERPROFILE '.local\\share\\claude'; $marker=Join-Path $root '.lean-path'; & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) " + pin.version + "; New-Item -ItemType Directory -Force $root | Out-Null; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -ne 'managed by lean-agents'){throw 'Claude Code PATH ownership marker is not managed by lean-agents'}; " + WIN_WRITE_PATH;
+    const undo = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.local\\bin'; $f=Join-Path $d 'claude.exe'; $root=Join-Path $env:USERPROFILE '.local\\share\\claude'; $marker=Join-Path $root '.lean-path'; if(Test-Path -LiteralPath $f){Remove-Item -Force -LiteralPath $f}; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -eq 'managed by lean-agents'){" + WIN_REMOVE_PATH + "}; if(Test-Path -LiteralPath $root){Remove-Item -Recurse -Force -LiteralPath $root};";
+    return { desc, run: [['powershell', '-NoProfile', '-NonInteractive', '-Command', install]], undo: [['powershell', '-NoProfile', '-NonInteractive', '-Command', undo]], harness: 'claude', harnessSource: 'native' };
+  }
+  return { desc: 'Claude Code native install is supported only on macOS and Windows', run: [], undo: [], manual: true, harness: 'claude' };
+}
+
+function opencodeZipCommands({ platform, arch, update = false }) {
+  const pin = PINS['opencode-v2'];
+  const osKey = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'darwin' : null;
+  const asset = osKey && `${osKey}-${arch}`;
+  const sha = asset && pin.sha256?.[asset];
+  if (!sha) return { desc: `OpenCode 2 has no pinned ${platform} ${arch} archive`, run: [], undo: [], manual: true, harness: 'opencode-v2' };
+  const url = `https://github.com/${pin.source}/releases/download/v${pin.version}/opencode-${asset}.zip`;
+  const desc = `${update ? 'update' : 'install'} opencode-v2 ${pin.version} (pinned zip)`;
+  if (platform === 'win32') {
+    const ownerGuard = update
+      ? "if(!(Test-Path -LiteralPath $owner) -or !(Test-Path -LiteralPath (Join-Path $d 'opencode.exe'))){throw 'OpenCode owner marker or binary is missing'}; $ownedHash=([string](Get-Content -Raw -LiteralPath $owner)).Trim(); $currentHash=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d 'opencode.exe')).Hash.ToLower(); if(-not $ownedHash -or $ownedHash -ne $currentHash){throw 'OpenCode was changed outside lean-agents; left unchanged'};"
+      : "if((Test-Path -LiteralPath $owner)){throw 'OpenCode owner marker already exists'}; if((Test-Path -LiteralPath (Join-Path $d 'opencode.exe'))){throw 'OpenCode already exists; left unchanged'};";
+    const install = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.opencode\\bin'; $root=Join-Path $env:USERPROFILE '.opencode'; $z=Join-Path $root 'opencode.zip'; $t=Join-Path $root 'extract'; $marker=Join-Path $root '.lean-path'; $owner=Join-Path $root '.lean-owner'; " + ownerGuard + " if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -ne 'managed by lean-agents'){throw 'OpenCode PATH ownership marker is not managed by lean-agents'}; New-Item -ItemType Directory -Force $root | Out-Null; & curl.exe -fsSL " + CURL_RETRY.join(' ') + " -o $z '" + url + "'; if($LASTEXITCODE -ne 0){throw 'OpenCode download failed'}; $h=(Get-FileHash -Algorithm SHA256 -LiteralPath $z).Hash.ToLower(); if($h -ne '" + sha + "'){Remove-Item -Force $z; throw 'OpenCode archive SHA256 mismatch'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; if(Test-Path -LiteralPath $t){Remove-Item -Recurse -Force -LiteralPath $t}; [System.IO.Compression.ZipFile]::ExtractToDirectory($z,$t); New-Item -ItemType Directory -Force $d | Out-Null; Move-Item -Force (Join-Path $t 'opencode.exe') (Join-Path $d 'opencode.exe'); $binaryHash=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d 'opencode.exe')).Hash.ToLower(); [IO.File]::WriteAllText($owner,$binaryHash); Remove-Item -Recurse -Force $t; " + WIN_WRITE_PATH + " Remove-Item -Force $z;";
+    const undo = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.opencode\\bin'; $f=Join-Path $d 'opencode.exe'; $root=Join-Path $env:USERPROFILE '.opencode'; $marker=Join-Path $root '.lean-path'; $owner=Join-Path $root '.lean-owner'; $keep=Test-Path -LiteralPath $f; if($keep){$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower(); $owned=if(Test-Path -LiteralPath $owner){([string](Get-Content -Raw -LiteralPath $owner)).Trim()}else{''}; if($owned -and $h -eq $owned){Remove-Item -Force -LiteralPath $f; $keep=$false}}; if($keep){if(Test-Path -LiteralPath $owner){Remove-Item -Force -LiteralPath $owner}; if(Test-Path -LiteralPath $marker){Remove-Item -Force -LiteralPath $marker}}else{if(Test-Path -LiteralPath $owner){Remove-Item -Force -LiteralPath $owner}; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -eq 'managed by lean-agents'){" + WIN_REMOVE_PATH + " Remove-Item -Force -LiteralPath $marker}}; foreach($x in @($d,$root)){if((Test-Path -LiteralPath $x) -and @(Get-ChildItem -Force -LiteralPath $x).Count -eq 0){Remove-Item -Force -LiteralPath $x}};";
+    return { desc, run: [['powershell', '-NoProfile', '-NonInteractive', '-Command', install]], undo: [['powershell', '-NoProfile', '-NonInteractive', '-Command', undo]], harness: 'opencode-v2', harnessSource: 'zip' };
+  }
+  const guard = update
+    ? '[ -f "$owner" ] && [ -f "$f" ] || { echo "OpenCode owner marker or binary is missing" >&2; exit 1; }; owned="$(tr -d "[:space:]" < "$owner")"; cur="$(shasum -a 256 "$f" | awk \'{print $1}\')"; [ -n "$owned" ] && [ "$owned" = "$cur" ] || { echo "OpenCode was changed outside lean-agents; left unchanged" >&2; exit 1; }'
+    : '[ ! -e "$owner" ] || { echo "OpenCode owner marker already exists" >&2; exit 1; }; [ ! -e "$f" ] || { echo "OpenCode already exists; left unchanged" >&2; exit 1; }';
+  const install = `set -euo pipefail; d="$HOME/.opencode/bin"; root="$HOME/.opencode"; f="$d/opencode"; z="$root/opencode.zip"; t="$root/extract"; owner="$root/.lean-owner"; ${guard}; mkdir -p "$root"; curl -fsSL ${CURL_RETRY.join(' ')} -o "$z" '${url}'; h="$(shasum -a 256 "$z" | awk '{print $1}')"; [ "$h" = '${sha}' ] || { rm -f "$z"; echo "OpenCode archive SHA256 mismatch" >&2; exit 1; }; rm -rf "$t"; unzip -qo "$z" -d "$t"; mkdir -p "$d"; mv -f "$t/opencode" "$f"; chmod +x "$f"; shasum -a 256 "$f" | awk '{print $1}' > "$owner"; rm -rf "$t" "$z"`;
+  const undo = 'set -euo pipefail; d="$HOME/.opencode/bin"; root="$HOME/.opencode"; f="$d/opencode"; owner="$root/.lean-owner"; if [ -f "$f" ] && [ -f "$owner" ]; then cur="$(shasum -a 256 "$f" | awk \'{print $1}\')"; owned="$(tr -d "[:space:]" < "$owner")"; if [ -n "$owned" ] && [ "$cur" = "$owned" ]; then rm -f "$f"; fi; fi; rm -f "$owner"; rmdir "$d" 2>/dev/null || true; rmdir "$root" 2>/dev/null || true';
+  return { desc, run: [['bash', '-c', install]], undo: [['bash', '-c', undo]], harness: 'opencode-v2', harnessSource: 'zip' };
+}
+
 function installCommand(id, { platform, arch, update = false }) {
   const pin = pinFor(id, platform);
-  if (id === 'claude' || id === 'opencode-v2') {
-    return { desc: `install ${id} ${pin.version}`, run: [['npm', 'i', '-g', `${pin.source}@${pin.version}`]], undo: [['npm', 'rm', '-g', pin.source]], harness: id, harnessSource: 'npm' };
-  }
+  if (id === 'claude') return claudeNativeCommands({ platform, update });
+  if (id === 'opencode-v2') return opencodeZipCommands({ platform, arch, update });
   if (platform === 'darwin') return { desc: `${update ? 'update' : 'install'} Antigravity CLI (${pin.version} cask; Homebrew follows its current version)`, run: [['brew', update ? 'upgrade' : 'install', '--cask', 'antigravity-cli']], undo: [['brew', 'uninstall', '--cask', 'antigravity-cli']], harness: id, harnessSource: 'brew' };
   if (platform === 'win32') return winZipCommands({ arch, update });
   return { desc: 'Antigravity CLI install is supported only on macOS and Windows', run: [], undo: [], manual: true, harness: id };
 }
 
-export function planHarnesses({ requested = [], installed = {}, saved = {}, update = false, platform = process.platform, home = os.homedir(), arch = process.arch } = {}) {
+function npmMigration(id, entry, { platform, exists }) {
+  const pkg = NPM_HARNESS_PACKAGES[id];
+  if (!pkg) return { command: null, note: null };
+  const refPath = entry?.node || entry?.path;
+  if (refPath) {
+    const binDir = path.dirname(refPath);
+    const env = { PATH: [binDir, process.env.PATH].filter(Boolean).join(path.delimiter) };
+    if (entry?.node) {
+      const npmCli = platform === 'win32'
+        ? path.join(binDir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+        : path.join(binDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+      if (exists(entry.node) && exists(npmCli)) {
+        return { command: { desc: `remove old npm ${id} (${pkg})`, run: [[entry.node, npmCli, 'rm', '-g', pkg]], undo: [], env, migratedFromNpm: id }, note: null };
+      }
+    }
+    const npmBin = path.join(binDir, platform === 'win32' ? 'npm.cmd' : 'npm');
+    if (exists(npmBin)) {
+      return { command: { desc: `remove old npm ${id} (${pkg})`, run: [[npmBin, 'rm', '-g', pkg]], undo: [], env, migratedFromNpm: id }, note: null };
+    }
+  }
+  return { command: null, note: `old npm ${id} copy could not be removed automatically; run \`npm rm -g ${pkg}\` on the Node where it was installed.` };
+}
+
+export function planHarnesses({ requested = [], installed = {}, saved = {}, update = false, platform = process.platform, home = os.homedir(), arch = process.arch, exists = fs.existsSync } = {}) {
   const commands = [];
   const notes = [];
   const add = (id, updating = false) => {
     if (commands.some((command) => command.harness === id)) return;
     commands.push(installCommand(id, { platform, arch, update: updating }));
   };
+  const addMigration = (id) => {
+    if (commands.some((command) => command.migratedFromNpm === id)) return;
+    const { command, note } = npmMigration(id, saved[id], { platform, exists });
+    if (command) commands.push(command);
+    if (note) notes.push(note);
+  };
+  const isLeanNpm = (id) => saved[id]?.owner === 'lean' && saved[id]?.source === 'npm' && (!installed[id] || installed[id].owner === 'lean');
   for (const id of new Set(requested)) {
     if (!INSTALLABLE_HARNESSES.includes(id)) throw new Error(`unknown harness "${id}" (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
-    if (installed[id]) {
+    if (isLeanNpm(id)) {
+      add(id, false);
+      addMigration(id);
+    } else if (installed[id]) {
       if (!(update && installed[id].owner === 'lean' && saved[id]?.owner === 'lean')) {
         const owner = installed[id].owner === 'lean' ? 'managed by lean-agents' : 'yours';
         notes.push(`${id} ${installed[id].version ?? 'unknown'} is already installed; it is ${owner}, so --install-harness skipped it.`);
@@ -150,6 +226,11 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
   if (update) {
     for (const [id, entry] of Object.entries(saved)) {
       if (entry?.owner !== 'lean' || !INSTALLABLE_HARNESSES.includes(id) || (installed[id] && installed[id].owner !== 'lean')) continue;
+      if (isLeanNpm(id)) {
+        add(id, false);
+        addMigration(id);
+        continue;
+      }
       const pin = pinFor(id, platform);
       const currentVersion = /^\d+\.\d+\.\d+/.test(installed[id]?.version ?? '');
       if (id === 'antigravity' && currentVersion && compare(installed[id].version, pin.version) > 0) {

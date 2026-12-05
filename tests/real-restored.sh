@@ -99,4 +99,31 @@ test -f "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
 rm -rf "$HOME"
 echo "ok    --install-harness configures claude and opencode-v2"
 
+# 5. Native claude + pinned opencode-v2 zip + Node switch (#707).
+fresh_home
+claude_pin="$(node -p "require('$repo/core/pins.json').pins['claude-code'].version")"
+oc_pin="$(node -p "require('$repo/core/pins.json').pins['opencode-v2'].version")"
+lean --yes --install-harness claude,opencode-v2
+"$HOME/.local/bin/claude" --version | grep -q "$claude_pin"
+"$HOME/.opencode/bin/opencode" --version | grep -q "$oc_pin"
+refute npm ls -g @anthropic-ai/claude-code >/dev/null 2>&1
+echo "ok    native claude ($claude_pin) and zip opencode ($oc_pin) installed without npm"
+
+cur_node="$(node -v)"
+alt_bin=""
+for d in "${NVM_DIR:-/dev/null}"/versions/node/*/bin "${RUNNER_TOOL_CACHE:-/dev/null}"/node/*/*/bin; do
+  [ -x "$d/node" ] || continue
+  v="$("$d/node" -v 2>/dev/null || true)"
+  if [ -n "$v" ] && [ "$v" != "$cur_node" ]; then alt_bin="$d"; break; fi
+done
+if [ -n "$alt_bin" ]; then
+  PATH="$alt_bin:$PATH" node "$repo/scripts/lean.mjs" --home "$HOME" --update --yes </dev/null > "$HOME/update2.txt" 2>&1
+  refute grep -qE 'install claude|install context-mode' "$HOME/update2.txt"
+  echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)) ran no new install"
+else
+  echo "SKIP  node-switch: only one Node installed"
+fi
+lean --uninstall --yes >/dev/null 2>&1 || true
+rm -rf "$HOME"
+
 echo "real-restored: OK"

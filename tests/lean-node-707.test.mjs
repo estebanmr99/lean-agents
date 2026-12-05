@@ -1,0 +1,168 @@
+// Regression tests for #707 items 3, 4, 5: one leanNode, --node <version>, --update never reinstalls on Node switch, doctor rows.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { doctor } from '../scripts/lib/doctor.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
+
+function withTempHome(fn) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-707-node-'));
+  try {
+    return fn(home);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+function makeFakeNvm(home, versions) {
+  const nvmDir = path.join(home, '.nvm');
+  fs.mkdirSync(nvmDir, { recursive: true });
+  fs.writeFileSync(path.join(nvmDir, 'nvm.sh'), '# stub\n');
+  const win = process.platform === 'win32';
+  const nodes = {};
+  for (const v of versions) {
+    const dir = win ? path.join(nvmDir, `v${v}`) : path.join(nvmDir, 'versions', 'node', `v${v}`);
+    const binDir = win ? dir : path.join(dir, 'bin');
+    const modules = win ? path.join(dir, 'node_modules') : path.join(dir, 'lib', 'node_modules');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(path.join(modules, 'npm', 'bin'), { recursive: true });
+    const nodeBin = path.join(binDir, win ? 'node.exe' : 'node');
+    fs.writeFileSync(nodeBin, '');
+    fs.writeFileSync(path.join(modules, 'npm', 'bin', 'npm-cli.js'), '');
+    nodes[v] = { dir, binDir, modules, node: nodeBin };
+  }
+  return { nvmDir, nodes };
+}
+
+function runLean(home, args, extraEnv = {}) {
+  const emptyBin = path.join(home, 'empty-bin');
+  fs.mkdirSync(emptyBin, { recursive: true });
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    NVM_DIR: '',
+    PATH: `${emptyBin}${path.delimiter}${path.dirname(process.execPath)}`,
+    ...extraEnv,
+  };
+  return spawnSync(process.execPath, [LEAN, '--home', home, ...args], { cwd: ROOT, encoding: 'utf8', env });
+}
+
+test('item 3: --help documents --node and --node validates missing or too-old versions', () => {
+  withTempHome((home) => {
+    const help = runLean(home, ['--help']);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /--node\s+<version>/);
+
+    makeFakeNvm(home, ['20.0.0', '24.15.0']);
+    const missing = runLean(home, ['--no-exec', '--dry-run', '--yes', '--agents', 'opencode-v2', '--node', '24.99.0']);
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /not installed/i);
+
+    const tooOld = runLean(home, ['--no-exec', '--dry-run', '--yes', '--agents', 'opencode-v2', '--node', '20.0.0']);
+    assert.notEqual(tooOld.status, 0);
+    assert.match(tooOld.stderr, /does not satisfy|24\.15\.0/i);
+  });
+});
+
+test('item 3: --node <version> moves leanNode and plans removal of old Node tool copy', () => {
+  withTempHome((home) => {
+    const { nvmDir, nodes } = makeFakeNvm(home, ['24.11.0', '24.15.0']);
+    const oldCtxPkg = path.join(nodes['24.11.0'].modules, 'context-mode', 'package.json');
+    fs.mkdirSync(path.dirname(oldCtxPkg), { recursive: true });
+    fs.writeFileSync(oldCtxPkg, JSON.stringify({ version: '2.1.7' }));
+
+    const stateDir = path.join(home, '.config', 'lean-agents');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, 'state.json'), JSON.stringify({
+      version: '2.2.0',
+      installedAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      leanNode: { version: '24.11.0', path: nodes['24.11.0'].node },
+      pins: { 'context-mode': '2.1.7' },
+      options: { agents: ['opencode-v2'], tools: ['rtk', 'context-mode'], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
+      files: [],
+      commands: [{
+        tool: 'context-mode',
+        desc: 'install context-mode on Node 24.11.0',
+        ok: true,
+        undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
+      }],
+    }));
+
+    const res = runLean(home, ['--update', '--dry-run', '--json', '--yes', '--node', '24.15.0'], { NVM_DIR: nvmDir });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    const plan = JSON.parse(res.stdout);
+    assert.ok(plan.commands.some((c) => /install context-mode on Node 24\.15\.0/.test(c.desc)), 'installs context-mode on new Node');
+    assert.ok(plan.commands.some((c) => /24\.11\.0/.test(c.desc) && c.run.some((argv) => argv.includes('uninstall'))), 'removes context-mode from old Node via recorded undo');
+  });
+});
+
+test('item 4: state with leanNode 24.11.0 + context-mode installed there, active Node 24.15.0 -> --update --dry-run --no-exec plans no install', () => {
+  withTempHome((home) => {
+    const { nvmDir, nodes } = makeFakeNvm(home, ['24.11.0', '24.15.0']);
+    const ctxCli = path.join(nodes['24.11.0'].modules, 'context-mode', 'cli.mjs');
+    fs.mkdirSync(path.dirname(ctxCli), { recursive: true });
+    fs.writeFileSync(path.join(nodes['24.11.0'].modules, 'context-mode', 'package.json'), JSON.stringify({ version: '2.1.7' }));
+    fs.writeFileSync(ctxCli, '');
+
+    const stateDir = path.join(home, '.config', 'lean-agents');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, 'state.json'), JSON.stringify({
+      version: '2.2.0',
+      installedAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      leanNode: { version: '24.11.0', path: nodes['24.11.0'].node },
+      pins: { 'context-mode': '2.1.7' },
+      options: { agents: ['opencode-v2'], tools: ['rtk', 'context-mode'], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
+      files: [],
+      commands: [{ tool: 'context-mode', desc: 'install context-mode on Node 24.11.0', ok: true, undo: [] }],
+    }));
+
+    const res = runLean(home, ['--update', '--dry-run', '--no-exec', '--json', '--yes'], {
+      NVM_DIR: nvmDir,
+      LEAN_AGENTS_NODE: '24.15.0',
+    });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    const plan = JSON.parse(res.stdout);
+    assert.ok(!plan.commands.some((c) => /install context-mode/.test(c.desc)), 'no context-mode install planned');
+  });
+});
+
+test('item 5: doctor shows lean Node row and warns on old lean-recorded npm copy on another Node', () => {
+  withTempHome((home) => {
+    const { nvmDir, nodes } = makeFakeNvm(home, ['22.20.0', '24.15.0']);
+    const oldPkg = path.join(nodes['22.20.0'].modules, 'context-mode', 'package.json');
+    fs.mkdirSync(path.dirname(oldPkg), { recursive: true });
+    fs.writeFileSync(oldPkg, JSON.stringify({ version: '2.1.7' }));
+
+    const state = {
+      version: '2.2.0',
+      installedAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      leanNode: { version: '24.15.0', path: nodes['24.15.0'].node },
+      pins: {},
+      options: { agents: ['opencode-v2'], tools: ['context-mode'], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
+      files: [],
+      commands: [{
+        tool: 'context-mode',
+        desc: 'install context-mode on Node 22.20.0',
+        ok: true,
+        undo: [[nodes['22.20.0'].node, path.join(nodes['22.20.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['22.20.0'].dir, 'context-mode']],
+      }],
+    };
+    const rows = [];
+    doctor({ home, state, exec: false, nodeVersion: '24.15.0', env: { NVM_DIR: nvmDir }, collect: rows });
+    const leanRow = rows.find((r) => r.item === 'lean Node');
+    assert.ok(leanRow && leanRow.status === 'ok' && leanRow.detail.includes('24.15.0'), 'lean Node row present and ok');
+    const oldRow = rows.find((r) => /context-mode 2\.1\.7 on Node 22\.20\.0 is an old lean-agents copy: run --update to remove it/.test(r.detail));
+    assert.ok(oldRow && oldRow.status === 'changed', 'old lean-agents copy warning present');
+  });
+});
