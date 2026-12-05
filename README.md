@@ -137,7 +137,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--adhd-always` / `--no-adhd-always` | Load i-have-adhd on every answer (default: on) |
 | `--gh` / `--no-gh` | Install GitHub CLI (`gh`) when missing (default: on) |
 | `--bun` / `--no-bun` | Install Bun for faster Context Mode execution (default: on) |
-| `--no-app` | Skip Antigravity IDE app install |
+| `--antigravity-ide` | Opt-in: also install the Antigravity IDE app (winget `Google.AntigravityIDE` / brew cask `antigravity-ide`). Off by default; `--no-app` is accepted as a no-op |
 | `--cursor-app` | Opt-in: install the Cursor app when missing |
 | `--shell default\|git-bash` | OpenCode 2 on Windows: set `shell` to Git Bash when found (default: `git-bash`) |
 | `--project <dir>` | Write shared team files into a repository (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |

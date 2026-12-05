@@ -147,6 +147,26 @@ export function antigravityFootprint(home, fsx = fs) {
 
 export const agyVersion = (home) => { const a = findAgy(home); return a && version(a); };
 
+// VS Code's version from the install's package.json: `code --version` can start or hang the editor on Windows (#3, #10).
+// Returns null when no package.json is found; the caller decides whether to fall back to the probe (Linux only).
+export function vscodeInstallVersion(bin, platform = process.platform, fsx = fs) {
+  let real = bin;
+  try { real = fsx.realpathSync.native(bin); } catch { /* not on disk: use the path as given */ }
+  const readVersion = (file) => { try { return JSON.parse(fsx.readFileSync(file, 'utf8')).version ?? null; } catch { return null; } };
+  // bin/code: two levels up is the app folder on macOS (Contents/Resources/app) and the install root on Windows and Linux.
+  const up = path.dirname(path.dirname(real));
+  if (platform === 'darwin') return readVersion(path.join(up, 'package.json'));
+  const direct = readVersion(path.join(up, 'resources', 'app', 'package.json'));
+  if (direct) return direct;
+  let folders = [];
+  try { folders = fsx.readdirSync(up, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => d.name); } catch { return null; }
+  for (const name of folders) {
+    const v = readVersion(path.join(up, name, 'resources', 'app', 'package.json'));
+    if (v) return v;
+  }
+  return null;
+}
+
 export function detectAgents() {
   const found = {};
   const claude = version('claude');
@@ -155,7 +175,8 @@ export function detectAgents() {
   if (oc && !oc.startsWith('1.')) found['opencode-v2'] = oc;
   const agy = agyVersion(os.homedir());
   if (agy) found.antigravity = agy;
-  const code = version('code') || version('code-insiders');
+  const codeBin = which('code') || which('code-insiders');
+  const code = codeBin ? (vscodeInstallVersion(codeBin) ?? (process.platform === 'linux' ? version(codeBin) : null)) : null;
   if (code) found['vscode-copilot'] = code;
   const cursor = version('cursor-agent');
   if (cursor) found.cursor = cursor;
@@ -210,7 +231,8 @@ export const BREW_AGY_LIMIT = 'Homebrew cannot pin or verify this cask: you get 
 const WINGET_NONE = [0x8A150014, 0x8A150014 - 2 ** 32];
 export const wingetAnswer = (r) => (r.ok ? 'present' : !r.failed && WINGET_NONE.includes(r.status) ? 'absent' : 'unknown');
 
-export function antigravityPrereqs(pm, platform, home, app = true, q = quiet) {
+// `ide` is the opt-in Antigravity IDE (Google.AntigravityIDE / cask antigravity-ide), not the agent platform app (#1).
+export function antigravityPrereqs(pm, platform, home, ide = false, q = quiet) {
   const out = [];
   const winApp = pm === 'winget' && platform === 'win32';
   if (!findAgy(home, platform)) {
@@ -218,16 +240,16 @@ export function antigravityPrereqs(pm, platform, home, app = true, q = quiet) {
       ? { desc: `install agy (${BREW_AGY_LIMIT})`, run: [['brew', 'install', '--cask', 'antigravity-cli']] }
       : { desc: `agy is missing: install it from https://antigravity.google/docs/getting-started`, run: [], manual: true });
   }
-  if (!app) return out;
-  const listed = winApp ? wingetAnswer(q(['winget', 'list', '--id', 'Google.Antigravity', '-e'])) : null;
-  if (listed === 'unknown') { out.push({ desc: 'could not check for the Antigravity app (winget list gave no answer): install it from https://antigravity.google/download', note: true }); return out; }
-  const appInstalled = platform === 'darwin'
-    ? exists('/Applications/Antigravity.app') || exists(path.join(home, 'Applications', 'Antigravity.app'))
+  if (!ide) return out;
+  const listed = winApp ? wingetAnswer(q(['winget', 'list', '--id', 'Google.AntigravityIDE', '-e'])) : null;
+  if (listed === 'unknown') { out.push({ desc: 'could not check for the Antigravity IDE (winget list gave no answer): install it from https://antigravity.google/download', note: true }); return out; }
+  const ideInstalled = platform === 'darwin'
+    ? exists('/Applications/Antigravity IDE.app') || exists(path.join(home, 'Applications', 'Antigravity IDE.app'))
     : listed === 'present';
-  if (!appInstalled) {
-    if (platform === 'darwin' && pm === 'brew') out.push({ desc: 'install the Antigravity app', run: [['brew', 'install', '--cask', 'antigravity']] });
-    else if (winApp) out.push({ desc: 'install the Antigravity app', run: [['winget', 'install', '--id', 'Google.Antigravity', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', '--id', 'Google.Antigravity', '-e']] });
-    else out.push({ desc: 'The Antigravity app is optional: download it from https://antigravity.google/download', note: true });
+  if (!ideInstalled) {
+    if (platform === 'darwin' && pm === 'brew') out.push({ desc: 'install the Antigravity IDE app', run: [['brew', 'install', '--cask', 'antigravity-ide']], undo: [['brew', 'uninstall', '--cask', 'antigravity-ide']] });
+    else if (winApp) out.push({ desc: 'install the Antigravity IDE app', run: [['winget', 'install', '--id', 'Google.AntigravityIDE', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e']] });
+    else out.push({ desc: 'The Antigravity IDE is optional: download it from https://antigravity.google/download', note: true });
   }
   return out;
 }

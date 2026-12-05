@@ -31,7 +31,7 @@ test('A1: steps print one line each, child output goes to the log, none on the t
   const s = sandbox();
   const r = lean(s, []);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /\[\d+\/\d+\] .* ✓/);
+  assert.match(r.stdout, /\[\d+\/\d+\] .* ok$/m); // ASCII only: PowerShell 5.1 mangles ✓ (#11)
   assert.doesNotMatch(r.stdout + r.stderr, /stub-std(err|out)-npx/);
   assert.match(logOf(s), /stub-stderr-npx -y skills/);
 });
@@ -40,7 +40,7 @@ test('A1: a failing step prints its last lines and the log path', { skip: !posix
   const s = sandbox();
   fs.writeFileSync(path.join(s.bin, 'fail'), '');
   const r = lean(s, []);
-  assert.match(r.stdout, /✗/);
+  assert.match(r.stdout, /\[\d+\/\d+\] .* FAILED$/m);
   assert.match(r.stdout, /stub-stderr-npx -y skills/);
   assert.match(r.stdout, /full output: ~\/\.config\/lean-agents\/logs\//); // literal-tilde: POSIX-only test
   assert.ok(!r.stdout.split('Done.')[0].split('Commands:')[1].split('\n\n')[1].includes(s.home), 'home printed as ~');
