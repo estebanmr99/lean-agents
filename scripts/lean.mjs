@@ -75,7 +75,7 @@ function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
     lang: null, home: os.homedir(), exec: true, shell: null, adhdAlways: null, ponytailMode: null,
-    networkPreset: null, networkFlags: {}, gh: null, bun: null, terminals: null, app: true, cursorApp: false, core: true,
+    networkPreset: null, networkFlags: {}, gh: null, bun: null, terminals: null, app: false, cursorApp: false, core: true,
   };
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
@@ -94,7 +94,8 @@ function parseArgs(argv) {
       case '--install-harness': o.installHarnesses = list(next()); break;
       case '--bun': o.bun = true; break;
       case '--no-bun': o.bun = false; break;
-      case '--no-app': o.app = false; break;
+      case '--no-app': o.app = false; break; // the default; kept as an alias
+      case '--antigravity-ide': o.app = true; break;
       case '--cursor-app': o.cursorApp = true; break;
       case '--privacy': o.privacy = next(); fromPrivacy(o.privacy); break;
       case '--gh': o.gh = true; break;
@@ -152,7 +153,8 @@ const HELP = `Usage: lean-agents [options]
   --install-harness claude,opencode-v2,antigravity  Experimental, not CI-proven: install missing harnesses at their pins; only lean-owned harnesses update or uninstall
   --gh / --no-gh         Install GitHub CLI (gh) if missing (default: on)
   --bun / --no-bun       Install Bun for Context Mode (default: on)
-  --no-app               Skip Antigravity IDE app install
+  --antigravity-ide      also install the Antigravity IDE app (winget Google.AntigravityIDE / brew cask antigravity-ide)
+  --no-app               (default) no Antigravity IDE app; accepted alias
   --cursor-app           With Cursor: also install the Cursor app when missing (opt-in)
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
@@ -260,7 +262,7 @@ async function chooseNetwork(o, saved, p) {
 const RETIRED_KEYS = { 'code-mode': [['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE']] };
 
 async function choose(o, saved) {
-  const p = await prompter(o.yes || (o.dryRun && !process.stdin.isTTY));
+  const p = await prompter(o.yes || (o.dryRun && (o.json || !process.stdin.isTTY)));
   if (!o.agents) {
     o.agents = saved?.agents ?? [];
     if (!saved) {
@@ -589,7 +591,7 @@ function stopStartedOpenCode(o, before) {
 }
 
 async function install(o) {
-  if (o.json && !o.yes) throw new Error('--json needs --yes: the menus would write questions to stdout');
+  if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
   const saved = o.command === 'update' ? readState(o.home) : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
@@ -714,7 +716,7 @@ async function install(o) {
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${c.desc}. full output: ${tilde(logFile, o.home)}`);
   const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
-  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? '✓' : '✗'}`, { home: o.home }));
+  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
   const previous = readState(o.home);
   if (previous?.files) {
     const retiring = retiringNames(o);

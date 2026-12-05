@@ -174,6 +174,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (state.options.agents.includes(agent)) harnessesRequired.add(id);
     }
   }
+  // Either VS Code build satisfies vscode-copilot.
+  if (harnesses['vscode-insiders']?.version) harnessesRequired.delete('vscode');
 
   const active = (exec && /\d+\.\d+\.\d+/.exec(version('node') ?? '')?.[0]) || nodeVersion;
   const floor = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node;
@@ -339,19 +341,22 @@ function checkAntigravityIde({ home, exec, run, platform, fsx }, add) {
   if (!found.length) return;
   const folders = found.map((f) => f.name).join(', ');
   const link = 'https://antigravity.google/download';
-  if (platform === 'darwin') {
-    const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, 'Antigravity.app')));
-    if (there) return add('antigravity ide', 'ok', folders);
-    return add('antigravity ide', 'note', `app not installed (config found: ${folders}); download: ${link}`);
+  // Two rows: the IDE (Antigravity IDE.app, Google.AntigravityIDE) and the agent platform app (Antigravity.app, Google.Antigravity) (#1).
+  for (const [item, appName, wingetId] of [['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE'], ['antigravity app', 'Antigravity.app', 'Google.Antigravity']]) {
+    const missing = `app not installed (config found: ${folders}); download: ${link}`;
+    if (platform === 'darwin') {
+      const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, appName)));
+      add(item, there ? 'ok' : 'note', there ? folders : missing);
+    } else if (platform === 'win32') {
+      if (!exec) add(item, 'note', `app check skipped without exec (config found: ${folders})`);
+      else {
+        const app = wingetAnswer(run(['winget', 'list', '--id', wingetId, '-e'], 20000));
+        if (app === 'present') add(item, 'ok', folders);
+        else if (app === 'absent') add(item, 'note', missing);
+        else add(item, 'note', `could not check whether the app is installed (config found: ${folders}); download: ${link}`);
+      }
+    } else add(item, 'note', `app check not available on this OS (config found: ${folders})`);
   }
-  if (platform === 'win32') {
-    if (!exec) return add('antigravity ide', 'note', `app check skipped without exec (config found: ${folders})`);
-    const app = wingetAnswer(run(['winget', 'list', '--id', 'Google.Antigravity', '-e'], 20000));
-    if (app === 'present') return add('antigravity ide', 'ok', folders);
-    if (app === 'absent') return add('antigravity ide', 'note', `app not installed (config found: ${folders}); download: ${link}`);
-    return add('antigravity ide', 'note', `could not check whether the app is installed (config found: ${folders}); download: ${link}`);
-  }
-  add('antigravity ide', 'note', `app check not available on this OS (config found: ${folders})`);
 }
 
 const STALE_MCP_OAUTH = { clientId: 'client_id', clientSecret: 'client_secret', callbackPort: 'callback_port', redirectUri: 'redirect_uri' };
