@@ -5,6 +5,7 @@
 #  2. DCP + Ponytail on OpenCode 2: the real `opencode debug config` resolves both plugins once, with no load error;
 #     --remove-tools takes them out again and --uninstall restores the original opencode.jsonc byte for byte.
 #  3. Codeburn: the pinned CLI runs.
+#  4. --install-harness configures the requested agents with no lean state.
 # Needs opencode on PATH. Used by CI; safe locally.
 set -euo pipefail
 
@@ -89,4 +90,14 @@ echo "ok    DCP + Ponytail resolve once in OpenCode 2, --remove-tools and --unin
 # 3. Codeburn: the pinned package runs.
 npx -y "$(node -e "import('$repo/scripts/lib/pins.mjs').then((m) => console.log(m.npmSpec('codeburn')))")" --help >/dev/null
 echo "ok    Codeburn CLI runs"
+
+# 4. --install-harness configures the requested agents even with no lean state.
+fresh_home
+lean --yes --no-exec --install-harness claude,opencode-v2
+refute grep -q 'plan for no agents' "$HOME/lean.txt"
+test -f "$HOME/.claude/CLAUDE.md"
+test -f "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
+rm -rf "$HOME"
+echo "ok    --install-harness configures claude and opencode-v2"
+
 echo "real-restored: OK"

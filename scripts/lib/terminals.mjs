@@ -125,6 +125,8 @@ export function terminalCommands({ home, terminals = [], installTerminals = [], 
     if (platform === 'darwin') {
       commands.push({
         tool: 'warp',
+        harness: 'warp',
+        harnessSource: 'native',
         // One desc per app for install and update: state.commands is keyed by desc, so --uninstall runs the undo once.
         desc: 'Install Warp app',
         optional: true,
@@ -144,6 +146,8 @@ export function terminalCommands({ home, terminals = [], installTerminals = [], 
       const guard = updating ? [ps(`if (Get-Process -Name warp -ErrorAction SilentlyContinue) { Write-Error 'Warp is running: quit Warp, then run --update again'; exit 1 }`)] : [];
       commands.push({
         tool: 'warp',
+        harness: 'warp',
+        harnessSource: 'native',
         desc: 'Install Warp app',
         optional: true,
         skipIfExists: updating ? undefined : [`${local}\\Programs\\Warp`],
@@ -202,6 +206,8 @@ mv "$TARGET.new" "$TARGET"
 `;
       commands.push({
         tool: 'orca',
+        harness: 'orca',
+        harnessSource: 'native',
         desc: 'Install Orca app',
         optional: true,
         skipIfExists: updating ? undefined : [path.join(home, 'Applications', 'Orca.app'), '/Applications/Orca.app'],
@@ -218,6 +224,8 @@ mv "$TARGET.new" "$TARGET"
       const guard = updating ? [ps(`if (Get-Process -Name Orca -ErrorAction SilentlyContinue) { Write-Error 'Orca is running: quit Orca, then run --update again'; exit 1 }`)] : [];
       commands.push({
         tool: 'orca',
+        harness: 'orca',
+        harnessSource: 'native',
         desc: 'Install Orca app',
         optional: true,
         skipIfExists: updating ? undefined : [`${local}\\Programs\\Orca`],

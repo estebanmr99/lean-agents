@@ -53,12 +53,19 @@ test('--install-harness skips an existing user-owned harness', () => {
   assert.match(result.notes[0], /it is yours/);
 });
 
-test('--install-harness plans pinned npm install and undo commands', () => {
+test('--install-harness plans pinned native install and undo commands for claude', () => {
   const result = planHarnesses({ requested: ['claude'], installed: {}, platform: 'win32' });
   const [cmd] = result.commands;
-  assert.deepEqual(cmd.run, [['npm', 'i', '-g', '@anthropic-ai/claude-code@' + PINS['claude-code'].version]]);
-  assert.deepEqual(cmd.undo, [['npm', 'rm', '-g', '@anthropic-ai/claude-code']]);
+  assert.deepEqual(cmd.run[0].slice(0, 4), ['powershell', '-NoProfile', '-NonInteractive', '-Command']);
+  assert.match(cmd.run[0][4], new RegExp(`https://claude\\.ai/install\\.ps1.*${PINS['claude-code'].version}`));
+  assert.match(cmd.undo[0][4], /\.local/);
+  // A pwsh 7 parent's module folders are dropped inside the command only (Get-FileHash), not for every child.
+  for (const id of ['claude', 'opencode-v2', 'antigravity']) {
+    const c = planHarnesses({ requested: [id], installed: {}, platform: 'win32', arch: 'x64' }).commands[0];
+    for (const s of [c.run[0].at(-1), c.undo[0].at(-1)]) assert.match(s, /^\$ErrorActionPreference='Stop'; \$env:PSModulePath=.*-notmatch '\(\^\|\\\\\)PowerShell/, id);
+  }
   assert.equal(cmd.harness, 'claude');
+  assert.equal(cmd.harnessSource, 'native');
 });
 
 test('--update plans only lean-owned harnesses', () => {

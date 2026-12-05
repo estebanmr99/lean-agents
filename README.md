@@ -47,6 +47,8 @@ npx lean-agents@latest --update      # refresh rules, configs, and pinned tools 
 npx lean-agents@latest --uninstall   # undo everything lean-agents changed
 ```
 
+After each install or update, a short summary page (`summary.html` in `~/.config/lean-agents`) opens in your browser: what was set up and how to use it. It does not open in CI, with `--json`, or in a dry run.
+
 <img src="docs/assets/demo-dry-run.gif" alt="Dry run: lean-agents previews every file and command without changing anything" width="720">
 
 <img src="docs/assets/demo-uninstall.gif" alt="Uninstall: lean-agents undoes everything it changed" width="720">
@@ -132,7 +134,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
 | `--install-terminal warp\|orca\|both` | Experimental: also install the app (macOS and Windows; pinned, SHA256-checked, except Warp on macOS via the Homebrew cask) and keep it current on `--update` |
-| `--install-harness claude,opencode-v2,antigravity` | Experimental, not CI-proven: opt in to installing missing harnesses at their pins; only lean-owned binaries update or uninstall |
+| `--install-harness claude,opencode-v2,antigravity` | Experimental: opt in to installing missing harnesses at their pins (Claude Code native installer, OpenCode 2 SHA256-checked release zip, Antigravity CLI) and configuring them; only lean-owned binaries update or uninstall |
 | `--ponytail-mode lite\|full\|ultra\|off` | Ponytail default mode (default: `lite`). Written only with `opencode-v2`: sets `defaultMode` in `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows) if not already set; a mode you chose is kept |
 | `--adhd-always` / `--no-adhd-always` | Load i-have-adhd on every answer (default: on) |
 | `--gh` / `--no-gh` | Install GitHub CLI (`gh`) when missing (default: on) |
@@ -141,6 +143,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--cursor-app` | Opt-in: install the Cursor app when missing |
 | `--shell default\|git-bash` | OpenCode 2 on Windows: set `shell` to Git Bash when found (default: `git-bash`) |
 | `--project <dir>` | Write shared team files into a repository (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
+| `--node <version>` | Use this installed Node version for Node-based tools (moves existing tools) |
 | `--no-exec` | Write config files only; run no external install commands |
 | `--verbose` | Print full command output instead of one line per step |
 | `--json` | With `--dry-run`, `--doctor`, or `--yes`: print one JSON object on stdout |

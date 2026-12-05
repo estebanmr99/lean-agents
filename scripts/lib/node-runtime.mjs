@@ -90,6 +90,21 @@ export function nodeAt(nvm, dir, version) {
   return { version, dir, node: path.join(dir, nvm.win ? 'node.exe' : path.join('bin', 'node')), pathDir: nvm.win ? dir : path.join(dir, 'bin'), modules, npmCli: path.join(modules, 'npm', 'bin', 'npm-cli.js'), npxCli: path.join(modules, 'npm', 'bin', 'npx-cli.js') };
 }
 
+export function nodeFromPath(nodePath, version, platform = process.platform) {
+  const win = platform === 'win32' || /\.exe$/i.test(nodePath);
+  const P = win ? path.win32 : path;
+  const binDir = P.dirname(nodePath);
+  const dir = win ? binDir : P.dirname(binDir);
+  const modules = P.join(dir, win ? 'node_modules' : P.join('lib', 'node_modules'));
+  return { version, dir, node: nodePath, pathDir: binDir, modules, npmCli: P.join(modules, 'npm', 'bin', 'npm-cli.js'), npxCli: P.join(modules, 'npm', 'bin', 'npx-cli.js') };
+}
+
+export function satisfyingNodes(pins, nvm) {
+  if (!nvm) return [];
+  const ranges = Object.values(pins).map((p) => p.node).filter(Boolean);
+  return installedNodes(nvm).filter((n) => ranges.every((r) => satisfies(n.version, r)));
+}
+
 export const nodeSkipLine = (tool, range, found) => `${tool} needs Node ${range}, found ${found}: skipped. Install nvm or Node ${minVersion(range).slice(0, 2).join('.')}+, then run --update.`;
 
 // Fix command for an old Node: nvm use if a fit is installed, else install the major (#392). Full version: nvm-windows needs it.

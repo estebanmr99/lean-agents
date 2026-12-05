@@ -564,12 +564,12 @@ test('with nvm, Context Mode is registered with an absolute Node in every agent 
   assert.ok(!/needs Node/.test(out));
   assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command, [node, cli, 'server', '--agent', 'opencode']);
   assert.equal(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).mcpServers['context-mode'].command, 'my-own-ctx');
-  // A rerun changes nothing; on a new Node the entry flips back to npx.
+  // A rerun changes nothing; on a new active Node, leanNode stays on 24.22.2 (#707).
   const before = fs.readFileSync(ocFile, 'utf8');
   lean(home, args, oldNode(nvm));
   assert.equal(fs.readFileSync(ocFile, 'utf8'), before);
   lean(home, args, { ...process.env, LEAN_AGENTS_NODE: '24.22.2', NVM_DIR: nvm });
-  assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command.slice(0, 2), ['npx', '-y']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command.slice(0, 2), [node, cli]);
   lean(home, args, oldNode(nvm));
   lean(home, ['--uninstall', '--yes'], oldNode(nvm));
   assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command, ['npx', '-y', 'context-mode@2.1.3', 'server']);
@@ -606,6 +606,7 @@ test('Claude: a run on a new Node removes the absolute Context Mode MCP an earli
   lean(home, args, oldNode(nvm));
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  delete state.leanNode;
   const record = { desc: 'Context Mode MCP server (user scope)', ok: true, undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'context-mode']] };
   state.commands = [record];
   fs.writeFileSync(stateFile, JSON.stringify(state));
@@ -1539,7 +1540,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     ]);
     for (const c of skills) {
       assert.equal(c.filesOnly, true);
-      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.1\.1$/);
+      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.2\.0$/);
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);

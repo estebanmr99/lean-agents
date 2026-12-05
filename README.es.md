@@ -47,6 +47,8 @@ npx lean-agents@latest --update      # actualiza reglas, configs y pins en un so
 npx lean-agents@latest --uninstall   # deshace todo lo que lean-agents cambió
 ```
 
+Tras cada instalación o actualización se abre en tu navegador una página de resumen corta (`summary.html` en `~/.config/lean-agents`): qué se configuró y cómo usarlo. No se abre en CI, con `--json` ni en un dry run.
+
 <img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
 
 <img src="docs/assets/demo-uninstall.gif" alt="Desinstalación: lean-agents revierte todo lo que cambió" width="720">
@@ -124,7 +126,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--lang en\|es` | Idioma de reglas y respuestas |
 | `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |
 | `--install-terminal warp\|orca\|both` | Experimental: además instala la app (macOS y Windows; versión fijada y SHA256 verificado, salvo Warp en macOS con el cask de Homebrew) y la mantiene al día con `--update` |
-| `--install-harness claude,opencode-v2,antigravity` | Experimental, sin prueba en CI: opta por instalar harnesses ausentes con sus pins; solo los binarios que lean-agents posee se actualizan o eliminan |
+| `--install-harness claude,opencode-v2,antigravity` | Experimental: opta por instalar harnesses ausentes con sus pins (instalador nativo de Claude Code, zip de release de OpenCode 2 verificado con SHA256, Antigravity CLI) y configurarlos; solo los binarios que lean-agents posee se actualizan o eliminan |
 | `--ponytail-mode lite\|full\|ultra\|off` | Modo por defecto de Ponytail (por defecto: `lite`). Solo se escribe con `opencode-v2`: fija `defaultMode` en `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` en Windows) si aún no existe; un modo que ya elegiste se respeta |
 | `--adhd-always` / `--no-adhd-always` | Cargar i-have-adhd en cada respuesta (por defecto: sí) |
 | `--gh` / `--no-gh` | Instala GitHub CLI (`gh`) si falta (por defecto: sí) |
@@ -133,6 +135,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--cursor-app` | Opcional: instala la app de Cursor si falta |
 | `--shell default\|git-bash` | OpenCode 2 en Windows: usa Git Bash si lo encuentra (por defecto: `git-bash`) |
 | `--project <dir>` | Escribe los archivos compartidos del equipo en un repositorio (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
+| `--node <versión>` | Usa esta versión de Node instalada para las herramientas de Node (mueve las existentes) |
 | `--no-exec` | Solo escribe configuración; no ejecuta comandos externos |
 | `--verbose` | Muestra la salida completa de cada comando |
 | `--json` | Con `--dry-run`, `--doctor` o `--yes`: imprime un objeto JSON en stdout |

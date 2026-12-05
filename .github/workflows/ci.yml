@@ -68,10 +68,14 @@ jobs:
       - name: Build release artifacts
         run: node scripts/release.mjs "$(node -p "require('./package.json').version")"
 
-  real-macos:
-    name: real-macos
+  real-macos-part:
+    name: real-macos (${{ matrix.group }})
     runs-on: macos-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [opencode, restored, native, extras]
     env:
       # The lean-update skill comes from this checkout: the pinned tag does not exist until the release.
       LEAN_AGENTS_SKILL_SOURCE: ${{ github.workspace }}
@@ -83,6 +87,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --omit=dev
+      - name: Share one npm cache across the throwaway HOMEs
+        run: echo "NPM_CONFIG_CACHE=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
       - name: Install OpenCode 2 and RTK
         run: |
           bash scripts/ci-install-opencode-v2.sh
@@ -92,30 +98,57 @@ jobs:
           tar -xzf "$RUNNER_TEMP/rtk.tar.gz" -C "$RUNNER_TEMP/rtk-bin"
           echo "$RUNNER_TEMP/rtk-bin" >> "$GITHUB_PATH"
       - name: Install Claude Code
+        if: matrix.group != 'native'
         run: |
-          npm install -g "$(node -e "import('./scripts/lib/pins.mjs').then((m) => console.log(m.npmSpec('claude-code')))")"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude-install.sh" https://claude.ai/install.sh
+          bash "$RUNNER_TEMP/claude-install.sh" "$(node -p "require('./core/pins.json').pins['claude-code'].version")"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Real OpenCode 2 config, Context Mode, and RTK rewrite
+        if: matrix.group == 'opencode'
         run: bash tests/real-opencode.sh
       - name: Real OpenCode 2 TUI copilot-usage meter
+        if: matrix.group == 'opencode'
         run: python3 tests/real-usage-v2.py
       - name: Real Skills CLI install and undo
+        if: matrix.group == 'restored'
         run: bash tests/real-skills-undo.sh claude,opencode-v2
       - name: Real lean-update skill, DCP and Ponytail on OpenCode 2
+        if: matrix.group == 'restored'
         run: bash tests/real-restored.sh
+      - name: Real native Claude Code, OpenCode 2 zip and Node switch
+        if: matrix.group == 'native'
+        run: bash tests/real-native.sh
       - name: Real Warp and Orca integrations on Claude Code and OpenCode 2
+        if: matrix.group == 'extras'
         run: |
           bash tests/real-terminals.sh claude
           bash tests/real-terminals.sh opencode-v2
       - name: Real DCP pruning on OpenCode 2 (mock LLM)
+        if: matrix.group == 'extras'
         run: bash tests/real-dcp-v2.sh
       - name: Real parallel worktrees
+        if: matrix.group == 'extras'
         run: bash tests/real-parallel.sh
 
-  real-windows:
-    name: real-windows
+  # Branch protection requires one check named real-macos: it passes only when every part passed.
+  real-macos:
+    name: real-macos
+    needs: real-macos-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULT: ${{ needs.real-macos-part.result }}
+        run: test "$RESULT" = success
+
+  real-windows-part:
+    name: real-windows (${{ matrix.group }})
     runs-on: windows-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [install, native, opencode, orca]
     env:
       LEAN_AGENTS_SKILL_SOURCE: ${{ github.workspace }}
     steps:
@@ -126,6 +159,9 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --omit=dev
+      - name: Share one npm cache across the throwaway USERPROFILEs
+        shell: bash
+        run: echo "NPM_CONFIG_CACHE=$(cygpath -w "$RUNNER_TEMP/npm-cache")" >> "$GITHUB_ENV"
       - name: Install OpenCode 2
         shell: bash
         run: |
@@ -140,17 +176,37 @@ jobs:
           Expand-Archive "$env:RUNNER_TEMP\rtk.zip" "$env:RUNNER_TEMP\rtk-bin" -Force
           "$env:RUNNER_TEMP\rtk-bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Real Windows install.ps1 + OpenCode 2 + Context Mode + copilot-usage + uninstall
+        if: matrix.group == 'install'
         shell: pwsh
         run: ./tests/real-windows.ps1
+      - name: Real native Claude Code, OpenCode 2 zip and Node switch on Windows
+        if: matrix.group == 'native'
+        shell: pwsh
+        run: ./tests/real-native.ps1
       - name: Real OpenCode 2 Git Bash shell on Windows
+        if: matrix.group == 'opencode'
         shell: pwsh
         run: ./tests/real-opencode-shell.ps1 -Major v2
       - name: Real OpenCode 2 service stop on Windows
+        if: matrix.group == 'opencode'
         shell: pwsh
         run: ./tests/real-opencode-service.ps1
       - name: Real OpenCode 2 RTK hook rewrite on Windows
+        if: matrix.group == 'opencode'
         shell: pwsh
         run: ./tests/real-opencode-rtk.ps1
       - name: Real Orca user env, app adopt and update on Windows
+        if: matrix.group == 'orca'
         shell: pwsh
         run: ./tests/real-terminals.ps1
+
+  # Branch protection requires one check named real-windows: it passes only when every part passed.
+  real-windows:
+    name: real-windows
+    needs: real-windows-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULT: ${{ needs.real-windows-part.result }}
+        run: test "$RESULT" = success

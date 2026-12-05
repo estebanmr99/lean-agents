@@ -42,7 +42,7 @@ test('doctor: no row without config; config alone is never ok (#466)', () => {
   for (const platform of ['darwin', 'win32', 'linux']) {
     const row = ide(doctorRows(home, { platform, fsx: noHostApp, exec: true, run: () => ({ ok: false, failed: false, status: 0x8A150014 }) }));
     assert.equal(row.status, 'note');
-    assert.match(row.detail, /antigravity-cli/);
+    assert.doesNotMatch(row.detail, /antigravity-cli|config found/);
   }
   assert.match(ide(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).detail, /not installed/);
 });
