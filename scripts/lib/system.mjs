@@ -292,6 +292,14 @@ export function bunPathCommand(home) {
   };
 }
 
+// Did an earlier run record a PATH removal for this bin (state.json sits in `dir`)? Then lean-agents added the entry (#702).
+function leanPathEdit(dir, bin) {
+  try {
+    const st = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+    return (st.commands ?? []).some((c) => c.tool === 'bun' && c.undo?.some((argv) => argv.at(-1) === psRemovePath(bin)));
+  } catch { return false; }
+}
+
 // `userPath`: is the entry already in the user PATH at plan time? Then lean-agents did not add it and its undo leaves it (#15).
 export function bunInstall(home, dir, platform, pm, arch = process.arch, { userPath = (bin) => quiet(psOnUserPath(bin)).ok } = {}) {
   const bunDir = path.join(home, '.bun');
@@ -307,7 +315,7 @@ export function bunInstall(home, dir, platform, pm, arch = process.arch, { userP
   const verify = [process.execPath, VERIFY, zip, sha256[name.slice(4)]];
   const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(require("os").homedir(), ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "bun.exe")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
   const bin = path.join(bunDir, 'bin');
-  const onPath = userPath(bin);
+  const onPath = userPath(bin) && !leanPathEdit(dir, bin);
   const tmp = path.join(dir, `${name}-${version}`);
   const ps = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath '${psQ(tmp)}') { Remove-Item -Recurse -Force -LiteralPath '${psQ(tmp)}' }; [System.IO.Compression.ZipFile]::ExtractToDirectory('${psQ(zip)}', '${psQ(tmp)}'); New-Item -ItemType Directory -Force '${psQ(bin)}' | Out-Null; Move-Item -Force '${psQ(path.join(tmp, name, 'bun.exe'))}' '${psQ(path.join(bin, 'bun.exe'))}'; Remove-Item -Recurse -Force '${psQ(tmp)}'; ${psAddPath(bin)}`;
   return {

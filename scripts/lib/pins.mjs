@@ -47,9 +47,10 @@ export function rtkUpdateAdvice(bin, { localAppData, brewPrefixes = ['/opt/homeb
 }
 
 // A step recorded under another Node version is the same step: `install context-mode on Node 22.20.0` matches a Node 24 run.
-export const isSameStep = (recorded, desc) => {
+// A step recorded under another Node counts as ours only while this Node does not already have the tool (#702).
+export const isSameStep = (recorded, desc, installedHere = false) => {
   const m = /^(.*on Node )/.exec(desc);
-  return recorded === desc || (Boolean(m) && recorded.startsWith(m[1]));
+  return recorded === desc || (!installedHere && Boolean(m) && recorded.startsWith(m[1]));
 };
 
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));

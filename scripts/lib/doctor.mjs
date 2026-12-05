@@ -261,7 +261,9 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         const dir = nvm.win ? path.join(nvm.dir, `v${v}`) : path.join(nvm.dir, 'versions', 'node', `v${v}`);
         try { ctxHave = JSON.parse(fs.readFileSync(path.join(nodeAt(nvm, dir, v).modules, 'context-mode', 'package.json'), 'utf8')).version ?? null; } catch { ctxHave = null; }
       }
-      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'changed', `context-mode ${ctxHave} behind pin ${ctxPin} (run --update)`);
+      // --update only moves a copy lean-agents installed on this Node; any other copy is the user's to update (#702).
+      const ours = state.commands.some((c) => c.ok && c.desc === `install context-mode on Node ${state.toolNode?.version}`);
+      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'changed', `context-mode ${ctxHave} behind pin ${ctxPin} (${ours ? 'run --update' : 'installed by you: update it yourself'})`);
     }
     // Only a known mismatch withholds the line: a Node lean-agents did not record leaves the package unreadable here.
     if (state.pins && !drift.length && !(ctxHave && ctxHave !== ctxPin)) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);

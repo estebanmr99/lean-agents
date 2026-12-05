@@ -808,7 +808,7 @@ async function install(o) {
         if (there) {
           if (!behind.has(c.tool)) continue;
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
-          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
           if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));

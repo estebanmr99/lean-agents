@@ -480,7 +480,7 @@ export function apply(planned, backupDir, home, roots = [home], entries = []) {
     // A rerun that inherits (plan) keeps the earlier entry's created flag, backup and folders (#12).
     const kept = p.inherit;
     const made = kept ? { created: !!kept.created, backup: kept.backup ?? null, dirs: kept.dirs ?? dirs } : { created: p.before === null, backup, dirs };
-    entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
+    entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: kept?.noRestore || p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
     fs.writeFileSync(p.path, p.after);
   }
   return entries;
@@ -506,6 +506,7 @@ export function retireOwned(entries, names, keyPaths = []) {
   }
   const dirs = new Set(gone.map((e) => path.dirname(e.path)));
   const touched = [];
+  const before = new Map(); // path -> text before this call wrote it: sibling entries still match that text
   const keyed = (a) => keyPaths.some((k) => samePath(k, a.path));
   const files = entries.filter((e) => !gone.includes(e)).map((e) => {
     const claimed = (a) => (dirs.has(path.dirname(e.path)) && a.path.join('.') === 'statusLine') || keyed(a);
@@ -514,12 +515,14 @@ export function retireOwned(entries, names, keyPaths = []) {
     const mine = e.applied.filter((a) => claimed(a) && (now === null || !keyed(a) || isDeepStrictEqual(getAt(now, a.path), a.value)));
     const rest = e.applied.filter((a) => !claimed(a));
     if (now === null) return { ...e, applied: rest };
+    if (!before.has(e.path)) before.set(e.path, now);
     const text = revertJsonEdits(now, mine);
-    const untouched = sha(now) === e.hash;
     if (text !== now) { fs.writeFileSync(e.path, text); touched.push(e.path); }
-    return { ...e, applied: rest, ...(untouched && { hash: sha(text) }) };
+    return { ...e, applied: rest };
   });
-  return { files, removed, touched };
+  // Every entry for a rewritten file that matched its text before this call now matches the new text, not only the one above.
+  const moved = files.map((e) => (touched.includes(e.path) && e.hash === sha(before.get(e.path)) ? { ...e, hash: sha(read(e.path)) } : e));
+  return { files: moved, removed, touched };
 }
 
 // --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
