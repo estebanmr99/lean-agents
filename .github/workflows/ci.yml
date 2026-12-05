@@ -93,7 +93,8 @@ jobs:
           echo "$RUNNER_TEMP/rtk-bin" >> "$GITHUB_PATH"
       - name: Install Claude Code
         run: |
-          npm install -g "$(node -e "import('./scripts/lib/pins.mjs').then((m) => console.log(m.npmSpec('claude-code')))")"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude-install.sh" https://claude.ai/install.sh
+          bash "$RUNNER_TEMP/claude-install.sh" "$(node -p "require('./core/pins.json').pins['claude-code'].version")"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Real OpenCode 2 config, Context Mode, and RTK rewrite
         run: bash tests/real-opencode.sh

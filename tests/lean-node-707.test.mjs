@@ -55,7 +55,7 @@ function runLean(home, args, extraEnv = {}) {
   return spawnSync(process.execPath, [LEAN, '--home', home, ...args], { cwd: ROOT, encoding: 'utf8', env });
 }
 
-test('item 3: --help documents --node and --node validates missing or too-old versions', () => {
+test('item 3: --help documents --node and --node validates missing or too-old versions', { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)' : false }, () => {
   withTempHome((home) => {
     const help = runLean(home, ['--help']);
     assert.equal(help.status, 0);
@@ -72,7 +72,7 @@ test('item 3: --help documents --node and --node validates missing or too-old ve
   });
 });
 
-test('item 3: --node <version> moves leanNode and plans removal of old Node tool copy', () => {
+test('item 3: --node <version> moves leanNode and plans removal of old Node tool copy', { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)' : false }, () => {
   withTempHome((home) => {
     const emptyBin = path.join(home, 'empty-bin');
     fs.mkdirSync(emptyBin, { recursive: true });
@@ -260,7 +260,7 @@ test('round2 fix 4: --node keeps old Node copy when new install fails', { skip: 
   });
 });
 
-test('round2 fix 5: recorded leanNode 24.11.0 is not reused when context-mode needs >=24.15.0', () => {
+test('round2 fix 5: recorded leanNode 24.11.0 is not reused when context-mode needs >=24.15.0', { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)' : false }, () => {
   withTempHome((home) => {
     const emptyBin = path.join(home, 'empty-bin');
     fs.mkdirSync(emptyBin, { recursive: true });

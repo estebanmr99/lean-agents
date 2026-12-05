@@ -86,6 +86,8 @@ try {
   $env:XDG_CONFIG_HOME = "$nativeDir\.config"
   $env:LOCALAPPDATA = "$nativeDir\AppData\Local"
   $env:APPDATA = "$nativeDir\AppData\Roaming"
+  # The runner's own opencode (job setup) would count as yours and be skipped.
+  $env:Path = (($savedPath -split ';') | Where-Object { $_ -and $_ -notmatch '\\\.local\\bin\\?$|\\\.opencode\\bin\\?$' }) -join ';'
   $claudePin = $pins.'claude-code'.version
   $ocPin = $pins.'opencode-v2'.version
   if (-not $claudePin -or -not $ocPin) { throw "missing pin in core/pins.json: claude-code='$claudePin' opencode-v2='$ocPin'" }
@@ -112,7 +114,7 @@ try {
     if ($altNodeDir) { break }
   }
   if ($altNodeDir) {
-    $env:Path = "$altNodeDir;$savedPath"
+    $env:Path = "$altNodeDir;$env:Path"
     $updOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --update --yes 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw "Node-switch --update failed ($LASTEXITCODE): $updOut" }
     if ($updOut -match 'install claude|install opencode-v2|install context-mode') { throw "Node switch triggered unexpected install: $updOut" }

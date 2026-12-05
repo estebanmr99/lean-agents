@@ -273,9 +273,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const dir = nvm.win ? path.join(nvm.dir, `v${ln.version}`) : path.join(nvm.dir, 'versions', 'node', `v${ln.version}`);
       return nodeAt(nvm, dir, ln.version).modules;
     };
+    // Only a Node lean installed tools on by absolute path has a known module folder; the active Node keeps the PATH check (Windows npm globals live outside the Node folder).
+    const ctxNode = state.toolNode?.version ? leanNode : null;
     if (ctxPin && o.tools.includes('context-mode')) {
       ctxHave = null;
-      const mod = leanNodeModules(leanNode);
+      const mod = leanNodeModules(ctxNode);
       if (mod) {
         try { ctxHave = JSON.parse(fsx.readFileSync(path.join(mod, 'context-mode', 'package.json'), 'utf8')).version ?? null; } catch { ctxHave = null; }
       }
@@ -312,8 +314,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
         const needed = o.tools.includes(tool);
         if (!needed) continue;
-        if (bin === 'context-mode' && leanNode?.version) {
-          const mod = leanNodeModules(leanNode);
+        if (bin === 'context-mode' && ctxNode?.version) {
+          const mod = leanNodeModules(ctxNode);
           if (mod) {
             const cli = path.join(mod, 'context-mode', 'package.json');
             const found = fsx.existsSync(cli);

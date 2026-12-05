@@ -101,6 +101,9 @@ echo "ok    --install-harness configures claude and opencode-v2"
 
 # 5. Native claude + pinned opencode-v2 zip + Node switch (#707).
 fresh_home
+# The runner's own claude/opencode (job setup) would count as yours and be skipped.
+saved_path="$PATH"
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vE '/\.local/bin/?$|/\.opencode/bin/?$' | paste -sd: -)"
 claude_pin="$(node -p "require('$repo/core/pins.json').pins['claude-code'].version")"
 oc_pin="$(node -p "require('$repo/core/pins.json').pins['opencode-v2'].version")"
 lean --yes --install-harness claude,opencode-v2
@@ -124,6 +127,7 @@ else
   echo "SKIP  node-switch: only one Node >= 22.20.0 installed"
 fi
 lean --uninstall --yes >/dev/null 2>&1 || true
+PATH="$saved_path"
 rm -rf "$HOME"
 
 echo "real-restored: OK"
