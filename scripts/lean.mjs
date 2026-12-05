@@ -901,10 +901,12 @@ async function install(o) {
         tail.length = 0;
         const out = (l) => console.log(tilde(l, o.home));
         const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail }); });
-        if (ok && c.harness === 'antigravity' && c.harnessSource === 'zip' && process.env.LOCALAPPDATA) {
-          const agyBin = path.win32.join(process.env.LOCALAPPDATA, 'agy', 'bin');
-          if (!String(process.env.PATH ?? '').split(path.delimiter).some((entry) => entry.toLowerCase() === agyBin.toLowerCase())) process.env.PATH = `${agyBin}${path.delimiter}${process.env.PATH ?? ''}`;
-        }
+        // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
+        const newBin = !ok ? null
+          : c.harness === 'claude' && c.harnessSource === 'native' ? path.join(o.home, '.local', 'bin')
+            : c.harness === 'opencode-v2' && c.harnessSource === 'zip' ? path.join(o.home, '.opencode', 'bin')
+              : c.harness === 'antigravity' && c.harnessSource === 'zip' && process.env.LOCALAPPDATA ? path.win32.join(process.env.LOCALAPPDATA, 'agy', 'bin') : null;
+        if (newBin && !String(process.env.PATH ?? '').split(path.delimiter).some((entry) => entry.toLowerCase() === newBin.toLowerCase())) process.env.PATH = `${newBin}${path.delimiter}${process.env.PATH ?? ''}`;
         for (const argv of c.always ?? []) run(argv, { dryRun: false, log: out, env: c.env, json: o.json, logFile, tail });
         if (logFile && !ui) stepLine(c, ok);
         if (logFile && !ok && !ui) showFailure(c);
