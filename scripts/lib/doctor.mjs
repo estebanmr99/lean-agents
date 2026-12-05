@@ -248,7 +248,21 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     }
     const drift = Object.entries(state.pins ?? {}).filter(([k, v]) => PINS[k] && PINS[k].version !== v);
     for (const [k, v] of drift) add(`pin ${k}`, 'changed', `installed ${v}, core/pins.json has ${PINS[k].version} (run --update)`);
-    if (state.pins && !drift.length) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);
+    // The state pin is not enough: the context-mode package on the recorded Node must be the pinned version too.
+    const ctxPin = PINS['context-mode']?.version;
+    let ctxHave;
+    if (ctxPin && o.tools.includes('context-mode')) {
+      ctxHave = null;
+      const nvm = state.toolNode?.version && findNvm({ env, home, platform, realHome: env.HOME || env.USERPROFILE || home });
+      if (nvm) {
+        const v = state.toolNode.version;
+        const dir = nvm.win ? path.join(nvm.dir, `v${v}`) : path.join(nvm.dir, 'versions', 'node', `v${v}`);
+        try { ctxHave = JSON.parse(fs.readFileSync(path.join(nodeAt(nvm, dir, v).modules, 'context-mode', 'package.json'), 'utf8')).version ?? null; } catch { ctxHave = null; }
+      }
+      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'changed', `context-mode ${ctxHave} behind pin ${ctxPin} (run --update)`);
+    }
+    // Only a known mismatch withholds the line: a Node lean-agents did not record leaves the package unreadable here.
+    if (state.pins && !drift.length && !(ctxHave && ctxHave !== ctxPin)) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);
     for (const c of state.commands) add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
     if (o.tools.includes('i-have-adhd')) {
       const reset = adhdSkillFiles(home).filter((f) => fs.readFileSync(f, 'utf8').includes('disable-model-invocation: true'));

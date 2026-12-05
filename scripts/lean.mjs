@@ -22,7 +22,7 @@ import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOp
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
-import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld } from './lib/pins.mjs';
+import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld, rtkUpdateAdvice, isSameStep } from './lib/pins.mjs';
 import { findNvm, installedNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
@@ -256,6 +256,9 @@ async function chooseNetwork(o, saved, p) {
   o.privacy = privacyOf(o.network);
 }
 
+// Settings keys an older release wrote for a tool that is gone; --update takes each back only while its value is still ours.
+const RETIRED_KEYS = { 'code-mode': [['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE']] };
+
 async function choose(o, saved) {
   const p = await prompter(o.yes || (o.dryRun && !process.stdin.isTTY));
   if (!o.agents) {
@@ -273,7 +276,10 @@ async function choose(o, saved) {
   for (const a of o.agents) if (!ADAPTERS[a]) throw new Error(`agent "${a}" is not supported (available: ${Object.keys(ADAPTERS).join(', ')})`);
 
   const known = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
+  const removed = (saved?.tools ?? []).filter((t) => !known.includes(t));
+  o.retiredKeys = removed.flatMap((t) => RETIRED_KEYS[t] ?? []);
   if (!o.tools) {
+    for (const t of removed) console.log(`${t} was removed in 2.0: removing its settings`);
     o.tools = saved?.tools ? saved.tools.filter((t) => known.includes(t)) : (o.core ? [...MINIMAL_TOOLS] : []);
     if (!saved) {
       const offered = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -454,6 +460,10 @@ function buildPlan(o) {
   return { planned: plan(actions, writeRoots(o), readState(o.home)?.files), commands, warnings };
 }
 
+// A prereq already on PATH is skipped, unless the tool is its own binary (rtk) and its pin moved. npx and uvx tools share a
+// runner, so a moved pin needs no step of its own.
+const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool));
+
 function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   const out = [];
@@ -470,7 +480,7 @@ function prereqCommands(o, behind = new Set()) {
       continue;
     }
     const p = prereqFor(t, pm);
-    if (!p || (which(p.bin) && !behind.has(t))) continue;
+    if (!p || prereqSkip({ tool: t, bin: p.bin }, behind)) continue;
     if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin, ...(ocTool(t) && { opencode: true }) });
     else out.push({ tool: t, desc: `${p.bin} is missing: install it from ${p.manual}`, run: [], undo: [], manual: true, optional: t === 'gh', bin: p.bin });
   }
@@ -566,10 +576,7 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = []) {
   console.log('');
 }
 
-const rtkUpdateHow = () => {
-  const pm = packageManager();
-  return pm === 'brew' ? 'brew upgrade rtk' : pm === 'winget' ? 'winget upgrade --id rtk-ai.rtk -e' : prereqFor('rtk', pm).manual;
-};
+const rtkUpdateHow = () => rtkUpdateAdvice(which('rtk'), { localAppData: process.env.LOCALAPPDATA, brewPrefixes: [process.env.HOMEBREW_PREFIX, '/opt/homebrew', '/usr/local/Cellar'].filter(Boolean) });
 
 function stopStartedOpenCode(o, before) {
   if (!o.exec || o.dryRun) return;
@@ -705,24 +712,27 @@ async function install(o) {
   }
   const tail = [];
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${c.desc}. full output: ${tilde(logFile, o.home)}`);
-  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !(c.bin && !behind.has(c.tool) && which(c.bin)) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
+  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? '✓' : '✗'}`, { home: o.home }));
   const previous = readState(o.home);
   if (previous?.files) {
     const retiring = retiringNames(o);
     const dirs = new Set(previous.files.filter((e) => retiring.includes(path.basename(e.path))).map((e) => path.dirname(e.path)));
-    const r = retireOwned(previous.files, retiring);
+    const r = retireOwned(previous.files, retiring, o.retiredKeys);
     previous.files = r.files;
     for (const f of r.removed) {
       const reason = path.basename(f) === 'lean-copilot-usage-statusline.mjs' ? 'copilot-usage is OpenCode-only' : 'no longer planned';
       console.log(`  removed ${tilde(f, o.home)} (${reason})`);
     }
-    planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && dirs.has(path.dirname(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
+    // A planned write holds the text read at plan time: re-plan the JSON files this pass changed on disk.
+    planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && (dirs.has(path.dirname(x.path)) || r.touched.includes(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
   }
   const files = [];
   const ran = [];
   let failed = 0;
+  // Tools left as they are (lean-agents did not install them): their pin stays the old one.
+  const kept = new Set();
   let finished = false;
   const tracked = () => [...(previous?.files ?? []), ...files];
   const snap = () => new Map(tracked().map((f) => [f.path, fs.existsSync(f.path) && fs.statSync(f.path).isFile() ? sha(fs.readFileSync(f.path, 'utf8')) : null]));
@@ -753,7 +763,7 @@ async function install(o) {
       installedAt: previous?.installedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       // A deferred or failed optional step keeps the old pin, so --doctor lists it as behind and --update retries it.
-      pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
+      pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || kept.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
       options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null },
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       files: [...(previous?.files ?? []), ...files],
@@ -790,13 +800,13 @@ async function install(o) {
     const errors = [];
     if (o.exec) {
       for (const [i, c] of commands.entries()) {
-        if (c.bin && !behind.has(c.tool) && which(c.bin)) continue;
+        if (prereqSkip(c, behind)) continue;
         if (c.manual) { console.log(`! ${c.desc}`); if (!c.optional) { failed++; errors.push(c.desc); } continue; }
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
         if (there) {
           if (!behind.has(c.tool)) continue;
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
-          if (!previous?.commands?.some((r) => r.ok && r.desc === c.desc)) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); continue; }
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
           if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));

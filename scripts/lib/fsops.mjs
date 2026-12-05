@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-parser';
 
@@ -204,7 +205,9 @@ export function applyJsonEdits(original, edits, owned = []) {
     }
     if (current !== undefined) {
       if (JSON.stringify(current) === JSON.stringify(e.value)) continue;
-      if (e.mode !== 'set' && !(e.mode === 'upgradeIf' && isLegacy(current, e.legacy))) {
+      // A value an earlier lean run wrote at this path is ours: an older pin is upgraded, a value the user changed is kept.
+      const ours = owned.some((o) => JSON.stringify(o.path) === JSON.stringify(e.path) && isDeepStrictEqual(o.value, current));
+      if (e.mode !== 'set' && !ours && !(e.mode === 'upgradeIf' && isLegacy(current, e.legacy))) {
         kept.push({ path: e.path, value: current });
         continue;
       }
@@ -490,28 +493,33 @@ function removeEmptyDirs(dirs = []) {
 
 // Files an earlier release wrote and this one no longer plans (#593). Removes each recorded owned file (by basename) only while it
 // still carries the mark, drops its record either way, and takes back our `statusLine` edit of a sibling settings.json while the
-// value is still ours. Returns the records to keep and the paths removed.
-export function retireOwned(entries, names) {
+// value is still ours. `keyPaths` (settings keys of a retired tool) are taken back the same way, only while the value is still
+// the one we wrote; a value the user changed is theirs and its record goes. Returns the records to keep, the paths removed and
+// the JSON files changed.
+export function retireOwned(entries, names, keyPaths = []) {
   const gone = entries.filter((e) => e.kind === 'file' && names.includes(path.basename(e.path)));
-  if (!gone.length) return { files: entries, removed: [] };
+  if (!gone.length && !keyPaths.length) return { files: entries, removed: [], touched: [] };
   const removed = [];
   for (const e of gone) {
     const now = read(e.path);
     if (now !== null && hasMark(now)) { fs.rmSync(e.path); removed.push(e.path); removeEmptyDirs(e.dirs); }
   }
   const dirs = new Set(gone.map((e) => path.dirname(e.path)));
+  const touched = [];
+  const keyed = (a) => keyPaths.some((k) => samePath(k, a.path));
   const files = entries.filter((e) => !gone.includes(e)).map((e) => {
-    if (e.kind !== 'json' || !dirs.has(path.dirname(e.path)) || !e.applied?.some((a) => a.path.join('.') === 'statusLine')) return e;
+    const claimed = (a) => (dirs.has(path.dirname(e.path)) && a.path.join('.') === 'statusLine') || keyed(a);
+    if (e.kind !== 'json' || !e.applied?.some(claimed)) return e;
     const now = read(e.path);
-    const mine = e.applied.filter((a) => a.path.join('.') === 'statusLine');
-    const rest = e.applied.filter((a) => !mine.includes(a));
+    const mine = e.applied.filter((a) => claimed(a) && (now === null || !keyed(a) || isDeepStrictEqual(getAt(now, a.path), a.value)));
+    const rest = e.applied.filter((a) => !claimed(a));
     if (now === null) return { ...e, applied: rest };
     const text = revertJsonEdits(now, mine);
     const untouched = sha(now) === e.hash;
-    if (text !== now) fs.writeFileSync(e.path, text);
+    if (text !== now) { fs.writeFileSync(e.path, text); touched.push(e.path); }
     return { ...e, applied: rest, ...(untouched && { hash: sha(text) }) };
   });
-  return { files, removed };
+  return { files, removed, touched };
 }
 
 // --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
