@@ -8,6 +8,7 @@ import { npmSpec, bunPin } from './pins.mjs';
 import { allowedEnv } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
 import { isInside } from './fsops.mjs';
+import { decodeOutput, psUtf8Argv } from './decode.mjs';
 
 const isWin = process.platform === 'win32';
 // Only a local drive-letter path is trusted: a relative or UNC value lets Windows find the file in the child's cwd (#640).
@@ -71,12 +72,19 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
 export const spawnFor = (argv, opts = {}) => {
-  const s = spawnArgs(argv[0], argv.slice(1), process.platform, (b) => whereAll(b, opts.env));
+  const effectiveArgv = psUtf8Argv(argv);
+  const s = spawnArgs(effectiveArgv[0], effectiveArgv.slice(1), process.platform, (b) => whereAll(b, opts.env));
   if (s.missing) {
     const empty = opts.encoding ? '' : Buffer.alloc(0);
-    return { pid: 0, status: null, signal: null, stdout: empty, stderr: empty, output: [null, empty, empty], error: Object.assign(new Error(`spawn ${argv[0]} ENOENT`), { code: 'ENOENT' }) };
+    return { pid: 0, status: null, signal: null, stdout: empty, stderr: empty, output: [null, empty, empty], error: Object.assign(new Error(`spawn ${effectiveArgv[0]} ENOENT`), { code: 'ENOENT' }) };
   }
-  return spawnSync(s.file, s.args, { ...opts, ...s.opts });
+  const wantUtf8 = opts.encoding === 'utf8';
+  const r = spawnSync(s.file, s.args, wantUtf8 ? { ...opts, ...s.opts, encoding: 'buffer' } : { ...opts, ...s.opts });
+  if (wantUtf8) {
+    if (Buffer.isBuffer(r.stdout)) r.stdout = decodeOutput(r.stdout);
+    if (Buffer.isBuffer(r.stderr)) r.stderr = decodeOutput(r.stderr);
+  }
+  return r;
 };
 
 // The version string as the binary prints it, pre-release tag included (2.0.1-beta): what an undo must reinstall.

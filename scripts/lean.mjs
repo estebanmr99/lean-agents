@@ -784,7 +784,8 @@ async function install(o) {
         }
         for (const c of ran.filter((x) => x.harness && x.ok)) {
           const h = tracked[c.harness] ?? previous?.harnesses?.[c.harness] ?? {};
-          const pin = PINS[c.harness === 'claude' ? 'claude-code' : c.harness === 'opencode-v2' ? 'opencode-v2' : c.harnessSource === 'brew' ? 'antigravity-cask' : 'antigravity-cli-win'];
+          const pinKey = c.harness === 'claude' ? 'claude-code' : c.harness === 'opencode-v2' ? 'opencode-v2' : c.harness === 'warp' ? 'warp-app' : c.harness === 'orca' ? 'orca-app' : c.harnessSource === 'brew' ? 'antigravity-cask' : 'antigravity-cli-win';
+          const pin = PINS[pinKey];
           tracked[c.harness] = { version: h.version ?? (c.harnessSource === 'brew' ? 'unknown' : pin?.version ?? null), path: h.path ?? null, source: h.source ?? c.harnessSource ?? 'unknown', owner: 'lean' };
         }
         return tracked;

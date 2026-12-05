@@ -129,7 +129,8 @@ export function npxFailDetail(out, opts) {
   const raw = (out ?? '').split('\n').find((l) => /error/i.test(l))?.trim();
   if (!raw) return '';
   let line = redactText(raw, opts).slice(0, 200);
-  if (/ECOMPROMISED|EINTEGRITY/.test(out)) line += '. Fix: run npm cache verify, then --doctor again';
+  if (/ECOMPROMISED/.test(out)) line += '. Fix: delete %LOCALAPPDATA%\\npm-cache\\_npx (macOS: ~/.npm/_npx), then --doctor again';
+  else if (/EINTEGRITY/.test(out)) line += '. Fix: run npm cache verify, then --doctor again';
   const npx = /enoent/i.test(out) && out.match(/[^\s'"]*_npx[\\/][0-9a-f]+/i)?.[0];
   if (npx) return `${line} (broken npx cache entry: delete ${redactText(npx, opts)}, then run again)`;
   return line;
@@ -194,7 +195,13 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const network = o.network ?? fromPrivacy(o.privacy) ?? {};
     const q = (argv, timeout) => run(argv, timeout, childEnv(network));
     const withMcp = network.outbound !== 'off';
-    const detectedHarnesses = exec ? detectHarnesses({ home, platform, env, state: state.harnesses, exists: fsx.existsSync, system: home === os.homedir(), q: (argv) => q(argv) }) : {};
+    const harnessState = { ...(state.harnesses ?? {}) };
+    for (const id of ['warp', 'orca']) {
+      if (harnessState[id]?.owner !== 'lean' && state.commands?.some((c) => c.ok && (c.tool === id || c.harness === id))) {
+        harnessState[id] = { ...(harnessState[id] ?? {}), owner: 'lean', source: harnessState[id]?.source && harnessState[id].source !== 'unknown' ? harnessState[id].source : 'native' };
+      }
+    }
+    const detectedHarnesses = exec ? detectHarnesses({ home, platform, env, state: harnessState, exists: fsx.existsSync, system: home === os.homedir(), q: (argv) => q(argv) }) : {};
     if (exec) {
       for (const [id, h] of Object.entries(state.harnesses ?? {})) if (!detectedHarnesses[id]) harnesses[id] = { ...h, version: null, path: null };
       Object.assign(harnesses, detectedHarnesses);
@@ -341,23 +348,28 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
 function checkAntigravityIde({ home, exec, run, platform, fsx }, add) {
   const found = antigravityFootprint(home, fsx);
   if (!found.length) return;
-  const folders = found.map((f) => f.name).join(', ');
   const link = 'https://antigravity.google/download';
   // Two rows: the IDE (Antigravity IDE.app, Google.AntigravityIDE) and the agent platform app (Antigravity.app, Google.Antigravity) (#1).
-  for (const [item, appName, wingetId] of [['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE'], ['antigravity app', 'Antigravity.app', 'Google.Antigravity']]) {
-    const missing = `app not installed (config found: ${folders}); download: ${link}`;
+  const rowConfigs = [
+    ['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE', (f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension')],
+    ['antigravity app', 'Antigravity.app', 'Google.Antigravity', (f) => f.name === 'antigravity (legacy)' || f.name === 'antigravity'],
+  ];
+  for (const [item, appName, wingetId, match] of rowConfigs) {
+    const folders = found.filter(match).map((f) => f.name).join(', ');
+    const configSuffix = folders ? ` (config found: ${folders})` : '';
+    const missing = `app not installed${configSuffix}; download: ${link}`;
     if (platform === 'darwin') {
       const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, appName)));
-      add(item, there ? 'ok' : 'note', there ? folders : missing);
+      add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
     } else if (platform === 'win32') {
-      if (!exec) add(item, 'note', `app check skipped without exec (config found: ${folders})`);
+      if (!exec) add(item, 'note', `app check skipped without exec${configSuffix}`);
       else {
         const app = wingetAnswer(run(['winget', 'list', '--id', wingetId, '-e'], 20000));
-        if (app === 'present') add(item, 'ok', folders);
+        if (app === 'present') add(item, 'ok', folders || 'installed');
         else if (app === 'absent') add(item, 'note', missing);
-        else add(item, 'note', `could not check whether the app is installed (config found: ${folders}); download: ${link}`);
+        else add(item, 'note', `could not check whether the app is installed${configSuffix}; download: ${link}`);
       }
-    } else add(item, 'note', `app check not available on this OS (config found: ${folders})`);
+    } else add(item, 'note', `app check not available on this OS${configSuffix}`);
   }
 }
 
