@@ -76,6 +76,8 @@ try {
 }
 
 # Native claude + pinned opencode-v2 zip + Node switch (#707).
+# --update refuses while an opencode process runs; the earlier steps started one.
+opencode service stop 2>&1 | Out-Null
 $nativeDir = Join-Path $env:RUNNER_TEMP "lean-native-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $nativeDir | Out-Null
 $savedProfile = $env:USERPROFILE; $savedHome = $env:HOME; $savedXdg = $env:XDG_CONFIG_HOME
@@ -118,7 +120,8 @@ try {
     $env:Path = "$altNodeDir;$nativeDir\.local\bin;$nativeDir\.opencode\bin;$env:Path"
     $updOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --update --yes 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw "Node-switch --update failed ($LASTEXITCODE): $updOut" }
-    if ($updOut -match 'install claude|install opencode-v2|install context-mode') { throw "Node switch triggered unexpected install: $updOut" }
+    $reinstall = ($updOut -split "`n") | Where-Object { $_ -match 'install claude|install opencode-v2|install context-mode' -and $_ -notmatch 'already there, skipped' }
+    if ($reinstall) { throw "Node switch triggered unexpected install: $updOut" }
   } else {
     Write-Host 'SKIP  node-switch: only one Node >= 22.20.0 installed'
   }
