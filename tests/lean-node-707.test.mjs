@@ -215,3 +215,78 @@ test('fix 3: after --node move, no install context-mode on Node <old> record rem
     assert.equal(state.commands.some((c) => c.desc === 'install context-mode on Node 24.11.0'), false, 'old Node install record dropped');
   });
 });
+
+test('round2 fix 4: --node keeps old Node copy when new install fails', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, () => {
+  withTempHome((home) => {
+    const emptyBin = path.join(home, 'empty-bin');
+    fs.mkdirSync(emptyBin, { recursive: true });
+    fs.writeFileSync(path.join(emptyBin, 'ps'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(emptyBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const { nvmDir, nodes } = makeFakeNvm(home, ['24.11.0', '24.15.0']);
+    const rmLog = path.join(home, 'old-rm.log');
+    fs.writeFileSync(nodes['24.11.0'].node, `#!/bin/sh\necho "$@" >> "${rmLog}"\nexit 0\n`, { mode: 0o755 });
+    fs.chmodSync(nodes['24.11.0'].node, 0o755);
+    fs.writeFileSync(nodes['24.15.0'].node, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    fs.chmodSync(nodes['24.15.0'].node, 0o755);
+
+    const oldCtxPkg = path.join(nodes['24.11.0'].modules, 'context-mode', 'package.json');
+    fs.mkdirSync(path.dirname(oldCtxPkg), { recursive: true });
+    fs.writeFileSync(oldCtxPkg, JSON.stringify({ version: '2.1.7' }));
+
+    const stateDir = path.join(home, '.config', 'lean-agents');
+    fs.mkdirSync(stateDir, { recursive: true });
+    const stateFile = path.join(stateDir, 'state.json');
+    fs.writeFileSync(stateFile, JSON.stringify({
+      version: '2.2.0',
+      installedAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      leanNode: { version: '24.11.0', path: nodes['24.11.0'].node },
+      pins: { 'context-mode': '2.1.7' },
+      options: { agents: ['opencode-v2'], tools: ['context-mode'], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
+      files: [],
+      commands: [{
+        tool: 'context-mode',
+        desc: 'install context-mode on Node 24.11.0',
+        ok: true,
+        undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
+      }],
+    }));
+
+    const res = runLean(home, ['--update', '--yes', '--verbose', '--node', '24.15.0'], { NVM_DIR: nvmDir });
+    assert.notEqual(res.status, 0);
+    assert.equal(fs.existsSync(rmLog), false, 'old Node uninstall did not run after new install failed');
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(state.commands.some((c) => c.desc === 'install context-mode on Node 24.11.0'), true, 'old Node install record kept');
+  });
+});
+
+test('round2 fix 5: recorded leanNode 24.11.0 is not reused when context-mode needs >=24.15.0', () => {
+  withTempHome((home) => {
+    const emptyBin = path.join(home, 'empty-bin');
+    fs.mkdirSync(emptyBin, { recursive: true });
+    fs.writeFileSync(path.join(emptyBin, 'ps'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(emptyBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const { nvmDir, nodes } = makeFakeNvm(home, ['24.11.0', '24.15.0']);
+    const stateDir = path.join(home, '.config', 'lean-agents');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, 'state.json'), JSON.stringify({
+      version: '2.2.0',
+      installedAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      leanNode: { version: '24.11.0', path: nodes['24.11.0'].node },
+      pins: { 'context-mode': '2.1.7' },
+      options: { agents: ['opencode-v2'], tools: ['context-mode'], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
+      files: [],
+      commands: [],
+    }));
+
+    const res = runLean(home, ['--update', '--dry-run', '--json', '--yes'], {
+      NVM_DIR: nvmDir,
+      LEAN_AGENTS_NODE: '22.20.0',
+    });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    const plan = JSON.parse(res.stdout);
+    assert.ok(plan.commands.some((c) => /install context-mode on Node 24\.15\.0/.test(c.desc)), 'selects 24.15.0 instead of reusing 24.11.0');
+    assert.ok(!plan.commands.some((c) => /24\.11\.0/.test(c.desc)), 'does not reuse 24.11.0');
+  });
+});

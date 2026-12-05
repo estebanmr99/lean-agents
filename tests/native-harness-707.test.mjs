@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectHarnesses, harnessDoctorRows, planHarnesses } from '../scripts/lib/harness.mjs';
+import { plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 
@@ -213,7 +214,7 @@ test('fix 1: self-updated lean-owned claude and opencode-v2 newer than pin never
   assert.equal(rows[1].detail, `opencode-v2 updated itself to 2.3.0 (newer than pin ${ocPin}): left as it is`);
 });
 
-function setupNpmClaudeMigration(home, { installExit }) {
+function setupNpmClaudeMigration(home, { installExit, npmRmExit = 0 }) {
   const stubBin = path.join(home, 'stub-bin');
   const oldNodeDir = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'bin');
   const npmCli = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
@@ -226,7 +227,7 @@ function setupNpmClaudeMigration(home, { installExit }) {
   fs.writeFileSync(path.join(stubBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const oldNode = path.join(oldNodeDir, 'node');
   const logFile = path.join(home, 'npm-rm.log');
-  fs.writeFileSync(oldNode, `#!/bin/sh\necho "$@" >> "${logFile}"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(oldNode, `#!/bin/sh\necho "$@" >> "${logFile}"\nexit ${npmRmExit}\n`, { mode: 0o755 });
   fs.writeFileSync(npmCli, '');
   const oldClaude = path.join(oldNodeDir, 'claude');
   fs.writeFileSync(oldClaude, '#!/bin/sh\necho "2.1.322"\n', { mode: 0o755 });
@@ -285,4 +286,71 @@ test('fix 3: after successful migration, state.commands has no npm rm -g undo re
     const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     assert.equal(state.commands.some((c) => c.harness === 'claude' && /rm.*-g/.test(JSON.stringify(c.undo))), false, 'no npm rm -g undo record remains for claude');
   });
+});
+
+test('round2 fix 1: darwin native harness install adds reversible PATH block for ~/.local/bin and ~/.opencode/bin', () => {
+  withTempHome((home) => {
+    const zshrc = path.join(home, '.zshrc');
+    fs.writeFileSync(zshrc, '# user zshrc\n');
+    const hp = planHarnesses({ requested: ['claude', 'opencode-v2'], installed: {}, platform: 'darwin', arch: 'arm64', home });
+    assert.ok(hp.actions.length >= 1, 'darwin plan includes block action(s)');
+    assert.ok(hp.actions.every((a) => a.kind === 'block'), 'uses block action kind');
+    const bodies = hp.actions.map((a) => a.body).join('\n');
+    assert.match(bodies, /\.local\/bin/, 'contains .local/bin');
+    assert.match(bodies, /\.opencode\/bin/, 'contains .opencode/bin');
+
+    const planned = planActions(hp.actions, [home]);
+    const entries = applyActions(planned, path.join(home, 'backups'), home, [home]);
+    const afterInstall = fs.readFileSync(zshrc, 'utf8');
+    assert.match(afterInstall, /\.local\/bin/);
+    assert.match(afterInstall, /\.opencode\/bin/);
+
+    undoActions(entries, [home]);
+    assert.equal(fs.readFileSync(zshrc, 'utf8'), '# user zshrc\n');
+  });
+});
+
+test('round2 fix 2: native install ok + npm rm fails keeps the npm record in state.commands', { skip: process.platform !== 'darwin' ? 'macOS bash stub' : false }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  withTempHome((home) => {
+    const { stubBin, logFile, stateFile } = setupNpmClaudeMigration(home, { installExit: 0, npmRmExit: 1 });
+    const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: `${stubBin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin` },
+    });
+    assert.notEqual(res.status, 0);
+    assert.equal(fs.existsSync(logFile), true, 'npm rm -g was attempted');
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.ok(state.commands.some((c) => c.harness === 'claude' && c.harnessSource === 'npm' && JSON.stringify(c.undo).includes('rm')), 'npm record kept when npm rm -g fails');
+  });
+});
+
+test('round2 fix 3: claude fresh native install refuses existing binary; update does not', () => {
+  const macFresh = planHarnesses({ requested: ['claude'], installed: {}, platform: 'darwin', arch: 'arm64' });
+  const macFreshCmd = macFresh.commands[0].run[0][2];
+  assert.match(macFreshCmd, /\[ ! -e "\$HOME\/\.local\/bin\/claude" \] \|\| \{ echo "Claude Code already exists; left unchanged" >&2; exit 1; \}/);
+  assert.ok(macFreshCmd.indexOf('.local/bin/claude') < macFreshCmd.indexOf('curl'), 'guard runs before curl');
+
+  const winFresh = planHarnesses({ requested: ['claude'], installed: {}, platform: 'win32', arch: 'x64' });
+  const winFreshCmd = winFresh.commands[0].run[0][4];
+  assert.match(winFreshCmd, /Test-Path -LiteralPath \(Join-Path \$d 'claude\.exe'\).*Claude Code already exists; left unchanged/);
+
+  const macUpd = planHarnesses({
+    update: true,
+    platform: 'darwin',
+    arch: 'arm64',
+    saved: { claude: { owner: 'lean', source: 'native', version: '2.1.0' } },
+    installed: { claude: { owner: 'lean', source: 'native', version: '2.1.0' } },
+  });
+  assert.doesNotMatch(macUpd.commands[0].run[0][2], /already exists; left unchanged/);
+
+  const winUpd = planHarnesses({
+    update: true,
+    platform: 'win32',
+    arch: 'x64',
+    saved: { claude: { owner: 'lean', source: 'native', version: '2.1.0' } },
+    installed: { claude: { owner: 'lean', source: 'native', version: '2.1.0' } },
+  });
+  assert.doesNotMatch(winUpd.commands[0].run[0][4], /already exists; left unchanged/);
 });

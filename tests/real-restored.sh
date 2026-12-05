@@ -114,14 +114,14 @@ alt_bin=""
 for d in "${NVM_DIR:-/dev/null}"/versions/node/*/bin "${RUNNER_TOOL_CACHE:-/dev/null}"/node/*/*/bin; do
   [ -x "$d/node" ] || continue
   v="$("$d/node" -v 2>/dev/null || true)"
-  if [ -n "$v" ] && [ "$v" != "$cur_node" ]; then alt_bin="$d"; break; fi
+  if [ -n "$v" ] && [ "$v" != "$cur_node" ] && node -e 'const [a,b]=process.argv[1].replace(/^v/,"").split(".").map(Number); process.exit(a>22||(a===22&&b>=20)?0:1)' "$v"; then alt_bin="$d"; break; fi
 done
 if [ -n "$alt_bin" ]; then
   PATH="$alt_bin:$PATH" node "$repo/scripts/lean.mjs" --home "$HOME" --update --yes </dev/null > "$HOME/update2.txt" 2>&1
-  refute grep -qE 'install claude|install context-mode' "$HOME/update2.txt"
+  refute grep -qE 'install claude|install opencode-v2|install context-mode' "$HOME/update2.txt"
   echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)) ran no new install"
 else
-  echo "SKIP  node-switch: only one Node installed"
+  echo "SKIP  node-switch: only one Node >= 22.20.0 installed"
 fi
 lean --uninstall --yes >/dev/null 2>&1 || true
 rm -rf "$HOME"

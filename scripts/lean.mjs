@@ -341,7 +341,7 @@ async function choose(o, saved) {
     }
     o.toolNode = target.version !== NODE_VERSION || target.node !== process.execPath ? { ...target, nvmDir: nvm?.dir } : null;
   } else if (Object.keys(needs).length > 0) {
-    if (prevLeanNode?.path && fs.existsSync(prevLeanNode.path)) {
+    if (prevLeanNode?.path && fs.existsSync(prevLeanNode.path) && Object.values(needs).every((r) => satisfies(prevLeanNode.version, r.node))) {
       o.leanNode = prevLeanNode;
       o.toolNode = o.leanNode.version !== NODE_VERSION || o.leanNode.path !== process.execPath
         ? { ...nodeFromPath(o.leanNode.path, o.leanNode.version), nvmDir: nvm?.dir }
@@ -675,7 +675,8 @@ async function install(o) {
   const mayInstallHarness = o.home === REAL_HOME;
   const harnessPlan = mayInstallHarness
     ? planHarnesses({ requested: o.installHarnesses ?? [], installed: harnesses, saved: saved?.harnesses, update: o.command === 'update', platform: process.platform, home: o.home })
-    : { commands: [], notes: [] };
+    : { actions: [], commands: [], notes: [] };
+  if (harnessPlan.actions?.length) planned.push(...plan(harnessPlan.actions, writeRoots(o), readState(o.home)?.files));
   if (!mayInstallHarness && ((o.installHarnesses?.length ?? 0) || (o.command === 'update' && Object.values(saved?.harnesses ?? {}).some((h) => h.owner === 'lean')))) {
     harnessPlan.notes.push('Harness installs need the real home; skipped.');
   }
@@ -683,7 +684,7 @@ async function install(o) {
   const behind = new Set((saved ? behindPins(saved) : []).map((b) => pinTool(b.tool)));
   const prereqs = o.exec ? prereqCommands(o, behind) : [];
   const installsAntigravity = harnessPlan.commands.some((c) => c.harness === 'antigravity' && !c.manual);
-  const commands = [...prereqs.filter((c) => !(installsAntigravity && /^(?:install agy|agy is missing:)/.test(c.desc))), ...harnessPlan.commands, ...agentCommands];
+  const commands = [...prereqs.filter((c) => !c.removeCmdDesc && !(installsAntigravity && /^(?:install agy|agy is missing:)/.test(c.desc))), ...harnessPlan.commands, ...agentCommands, ...prereqs.filter((c) => c.removeCmdDesc)];
 
   if (o.exec) {
     const missing = new Map();
@@ -847,7 +848,7 @@ async function install(o) {
         return tracked;
       })(),
       // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
-      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness) || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc)), ...ran],
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc)), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -869,6 +870,10 @@ async function install(o) {
         if (c.manual) { console.log(`! ${c.desc}`); if (!c.optional) { failed++; errors.push(c.desc); } continue; }
         if (c.migratedFromNpm && !ran.some((r) => r.harness === c.migratedFromNpm && r.ok)) {
           console.log(`  - kept the old npm ${c.migratedFromNpm}: the native install failed`);
+          continue;
+        }
+        if (c.removeCmdDesc && ran.some((r) => r.tool === c.tool && !r.removeCmdDesc && !r.ok)) {
+          console.log(`  - kept ${c.tool} on old Node: the new install failed`);
           continue;
         }
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);

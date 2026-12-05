@@ -129,12 +129,14 @@ function claudeNativeCommands({ platform, update = false }) {
   const pin = PINS['claude-code'];
   const desc = `${update ? 'update' : 'install'} claude ${pin.version} (native)`;
   if (platform === 'darwin') {
-    const install = `set -o pipefail; curl -fsSL ${CURL_RETRY.join(' ')} https://claude.ai/install.sh | bash -s ${pin.version}`;
+    const guard = update ? '' : '[ ! -e "$HOME/.local/bin/claude" ] || { echo "Claude Code already exists; left unchanged" >&2; exit 1; }; ';
+    const install = `set -o pipefail; ${guard}curl -fsSL ${CURL_RETRY.join(' ')} https://claude.ai/install.sh | bash -s ${pin.version}`;
     const undo = 'rm -f "$HOME/.local/bin/claude" && rm -rf "$HOME/.local/share/claude"';
     return { desc, run: [['bash', '-c', install]], undo: [['bash', '-c', undo]], harness: 'claude', harnessSource: 'native' };
   }
   if (platform === 'win32') {
-    const install = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.local\\bin'; $root=Join-Path $env:USERPROFILE '.local\\share\\claude'; $marker=Join-Path $root '.lean-path'; & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) " + pin.version + "; New-Item -ItemType Directory -Force $root | Out-Null; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -ne 'managed by lean-agents'){throw 'Claude Code PATH ownership marker is not managed by lean-agents'}; " + WIN_WRITE_PATH;
+    const guard = update ? '' : "if(Test-Path -LiteralPath (Join-Path $d 'claude.exe')){throw 'Claude Code already exists; left unchanged'}; ";
+    const install = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.local\\bin'; $root=Join-Path $env:USERPROFILE '.local\\share\\claude'; $marker=Join-Path $root '.lean-path'; " + guard + "& ([scriptblock]::Create((irm https://claude.ai/install.ps1))) " + pin.version + "; New-Item -ItemType Directory -Force $root | Out-Null; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -ne 'managed by lean-agents'){throw 'Claude Code PATH ownership marker is not managed by lean-agents'}; " + WIN_WRITE_PATH;
     const undo = "$ErrorActionPreference='Stop'; $d=Join-Path $env:USERPROFILE '.local\\bin'; $f=Join-Path $d 'claude.exe'; $root=Join-Path $env:USERPROFILE '.local\\share\\claude'; $marker=Join-Path $root '.lean-path'; if(Test-Path -LiteralPath $f){Remove-Item -Force -LiteralPath $f}; if((Test-Path -LiteralPath $marker) -and ([string](Get-Content -Raw -LiteralPath $marker)).Trim() -eq 'managed by lean-agents'){" + WIN_REMOVE_PATH + "}; if(Test-Path -LiteralPath $root){Remove-Item -Recurse -Force -LiteralPath $root};";
     return { desc, run: [['powershell', '-NoProfile', '-NonInteractive', '-Command', install]], undo: [['powershell', '-NoProfile', '-NonInteractive', '-Command', undo]], harness: 'claude', harnessSource: 'native' };
   }
@@ -240,7 +242,21 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
       if (!installed[id] || installed[id].version !== pin.version) add(id, Boolean(installed[id]));
     }
   }
-  return { actions: [], commands, notes };
+  const actions = [];
+  if (platform === 'darwin') {
+    const hasClaude = commands.some((c) => c.harness === 'claude' && !c.manual) || (saved.claude?.owner === 'lean' && (installed.claude?.source === 'native' || saved.claude?.source === 'native'));
+    const hasOpencode = commands.some((c) => c.harness === 'opencode-v2' && !c.manual) || (saved['opencode-v2']?.owner === 'lean' && (installed['opencode-v2']?.source === 'zip' || saved['opencode-v2']?.source === 'zip'));
+    const pathLines = [];
+    if (hasClaude) pathLines.push('case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac');
+    if (hasOpencode) pathLines.push('case ":$PATH:" in *":$HOME/.opencode/bin:"*) ;; *) export PATH="$HOME/.opencode/bin:$PATH" ;; esac');
+    if (pathLines.length) {
+      const body = pathLines.join('\n');
+      for (const rc of ['.zshrc', '.bashrc']) {
+        actions.push({ kind: 'block', id: 'harness-path', path: path.join(home, rc), body });
+      }
+    }
+  }
+  return { actions, commands, notes };
 }
 
 export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Set(), platform = process.platform) {

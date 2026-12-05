@@ -86,12 +86,15 @@ try {
   $env:XDG_CONFIG_HOME = "$nativeDir\.config"
   $env:LOCALAPPDATA = "$nativeDir\AppData\Local"
   $env:APPDATA = "$nativeDir\AppData\Roaming"
+  $claudePin = $pins.'claude-code'.version
+  $ocPin = $pins.'opencode-v2'.version
+  if (-not $claudePin -or -not $ocPin) { throw "missing pin in core/pins.json: claude-code='$claudePin' opencode-v2='$ocPin'" }
   $nativeOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --yes --install-harness claude,opencode-v2 2>&1 | Out-String)
   if ($LASTEXITCODE -ne 0) { throw "native --install-harness failed ($LASTEXITCODE): $nativeOut" }
   $claudeVer = (& "$nativeDir\.local\bin\claude.exe" --version 2>&1 | Out-String)
-  if ($claudeVer -notmatch [regex]::Escape($pins.'claude-code'.version)) { throw "claude --version mismatch: $claudeVer" }
+  if ($claudeVer -notmatch [regex]::Escape($claudePin)) { throw "claude --version mismatch: $claudeVer" }
   $ocVer = (& "$nativeDir\.opencode\bin\opencode.exe" --version 2>&1 | Out-String)
-  if ($ocVer -notmatch [regex]::Escape($pins.'opencode-v2'.version)) { throw "opencode --version mismatch: $ocVer" }
+  if ($ocVer -notmatch [regex]::Escape($ocPin)) { throw "opencode --version mismatch: $ocVer" }
   $npmList = (& npm ls -g @anthropic-ai/claude-code 2>&1 | Out-String)
   if ($LASTEXITCODE -eq 0 -and $npmList -match '@anthropic-ai/claude-code') { throw "claude should not be installed via npm: $npmList" }
 
@@ -101,7 +104,9 @@ try {
     if ($root -and (Test-Path $root)) {
       foreach ($exe in Get-ChildItem -Path $root -Filter 'node.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue) {
         $v = (& $exe.FullName -v 2>$null).Trim()
-        if ($v -and $v -ne $curNode) { $altNodeDir = $exe.DirectoryName; break }
+        $parts = ($v -replace '^v','').Split('.')
+        $okFloor = $parts.Count -ge 2 -and ([int]$parts[0] -gt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -ge 20))
+        if ($v -and $v -ne $curNode -and $okFloor) { $altNodeDir = $exe.DirectoryName; break }
       }
     }
     if ($altNodeDir) { break }
@@ -110,10 +115,14 @@ try {
     $env:Path = "$altNodeDir;$savedPath"
     $updOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --update --yes 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw "Node-switch --update failed ($LASTEXITCODE): $updOut" }
-    if ($updOut -match 'install claude|install context-mode') { throw "Node switch triggered unexpected install: $updOut" }
+    if ($updOut -match 'install claude|install opencode-v2|install context-mode') { throw "Node switch triggered unexpected install: $updOut" }
   } else {
-    Write-Host 'SKIP  node-switch: only one Node installed'
+    Write-Host 'SKIP  node-switch: only one Node >= 22.20.0 installed'
   }
+  $unOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --uninstall --yes 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0) { throw "native --uninstall failed ($LASTEXITCODE): $unOut" }
+  if (Test-Path "$nativeDir\.local\bin\claude.exe") { throw 'claude.exe was not removed by --uninstall' }
+  if (Test-Path "$nativeDir\.opencode\bin\opencode.exe") { throw 'opencode.exe was not removed by --uninstall' }
 } finally {
   $env:USERPROFILE = $savedProfile; $env:HOME = $savedHome; $env:XDG_CONFIG_HOME = $savedXdg
   $env:LOCALAPPDATA = $savedLocal; $env:APPDATA = $savedAppData; $env:Path = $savedPath
