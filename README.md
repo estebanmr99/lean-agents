@@ -132,7 +132,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
 | `--install-terminal warp\|orca\|both` | Experimental: also install the app (macOS and Windows; pinned, SHA256-checked, except Warp on macOS via the Homebrew cask) and keep it current on `--update` |
-| `--install-harness claude,opencode-v2,antigravity` | Experimental, not CI-proven: opt in to installing missing harnesses at their pins; only lean-owned binaries update or uninstall |
+| `--install-harness claude,opencode-v2,antigravity` | Experimental: opt in to installing missing harnesses at their pins (Claude Code native installer, OpenCode 2 SHA256-checked release zip, Antigravity CLI) and configuring them; only lean-owned binaries update or uninstall |
 | `--ponytail-mode lite\|full\|ultra\|off` | Ponytail default mode (default: `lite`). Written only with `opencode-v2`: sets `defaultMode` in `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows) if not already set; a mode you chose is kept |
 | `--adhd-always` / `--no-adhd-always` | Load i-have-adhd on every answer (default: on) |
 | `--gh` / `--no-gh` | Install GitHub CLI (`gh`) when missing (default: on) |

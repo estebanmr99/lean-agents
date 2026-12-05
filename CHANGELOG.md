@@ -4,6 +4,23 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-05
+
+### Added
+- Native Claude Code installer (`claude.ai/install.sh` / `install.ps1`) and SHA256-verified OpenCode 2 release zip installer (`~/.opencode/bin/opencode`) with automatic migration from lean-owned npm copies (#707)
+- Persistent `leanNode` in `state.json` and `--node <version>` flag so `nvm use` never causes `--update` to reinstall Node tools on another Node (#707)
+- `--doctor` `lean Node` row and warnings for old lean-recorded npm copies on other Nodes (#707)
+
+### Fixed
+- `--install-harness` now adds the requested agents to the configured agent list so rules, plugins, and IDE prerequisites are planned even when no agents are on `PATH` (#704)
+- Skip printing the saved-setup note when `state.json` has an empty `agents` list (#704)
+- `--doctor` now shows Warp and Orca as `lean` when installed by lean-agents (#705)
+- `--doctor` Antigravity IDE and app rows no longer list `~/.gemini/antigravity-cli` and only show their own config directories (#705)
+- `--update` and `--doctor` treat a self-updated Antigravity CLI (`agy`) newer than the pin as `ok` without attempting a downgrade or failing (#705)
+- `--doctor` now advises deleting the `_npx` cache folder (`%LOCALAPPDATA%\npm-cache\_npx` on Windows, `~/.npm/_npx` on macOS) instead of `npm cache verify` when `npx` reports `ECOMPROMISED` (#706)
+- Child process output from Windows PowerShell 5.1 and OEM CP850 locales now decodes accented characters instead of `U+FFFD` replacement characters (#706)
+- `--update` leaves a lean-installed Claude Code or OpenCode that updated itself past the pin as it is, and removes an old npm copy only after the native install succeeded (#707)
+
 ## [2.1.1] - 2026-12-05
 
 ### Changed

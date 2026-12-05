@@ -6,7 +6,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 
 | Feature | Claude Code | OpenCode 2.x | Antigravity (CLI & IDE) |
 | --- | --- | --- | --- |
-| Harness tracking (2026-12-03) | `--doctor` reports version/path/source/owner; state records observations on install/update; experimental `--install-harness` installs the 2.1.322 npm pin only when missing (**VERIFY**, not CI-proven) | `--doctor` reports version/path/source/owner; state records observations on install/update; experimental `--install-harness` installs the 2.2.7 npm pin only when missing (**VERIFY**, not CI-proven) | Sources include zip; Windows CLI pin 1.5.3 is SHA-256 checked; experimental `--install-harness`; macOS Homebrew cask is unpinned (**VERIFY**) |
+| Harness tracking (2026-12-03) | `--doctor` reports version/path/source/owner; state records observations on install/update; experimental `--install-harness` installs Claude Code 2.1.322 with its native installer and OpenCode 2 2.2.7 from the SHA256-checked release zip only when missing (2.2.0, #707; CI proof in tests/real-restored.sh and tests/real-windows.ps1) | `--doctor` reports version/path/source/owner; state records observations on install/update; experimental `--install-harness` installs the 2.2.7 npm pin only when missing (**VERIFY**, not CI-proven) | Sources include zip; Windows CLI pin 1.5.3 is SHA-256 checked; experimental `--install-harness`; macOS Homebrew cask is unpinned (**VERIFY**) |
 | Global rules | `@` import in `~/.claude/CLAUDE.md` | `instructions` entry | `~/.gemini/config/rules/lean-agents.md` |
 | Subagents by tier | `~/.claude/agents/*.md` | `~/.config/opencode/agents/*.md` | `~/.gemini/config/agents/*.md` (`subagent: true`) |
 | Primary agent models | `model` in settings (only if unset) | `agents.plan` / `agents.build` from profile | planned |
@@ -33,7 +33,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 | `lean-team` skill | Installed through the pinned Skills CLI for selected agents; OpenCode receives an owned `/lean-team` command. It adds `$XDG_CONFIG_HOME/lean-agents/team.json` or `~/.config/lean-agents/team.json` with set-if-absent role defaults. The roster uses Orca ids `claude`, `opencode2`, `antigravity`, verified with `orca agent installed` on Orca 1.4.269 (2026-12-05); still **VERIFY** on the pinned Orca 1.4.280. The OpenCode orchestrator alternative is `github-copilot/gpt-6.2-sol`. | 2026-12-05 |
 | Karpathy guidelines | [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills): principles are paraphrased in lean-agents rules; source has no license and no text is copied. | 2026-12-03 |
 
-`--install-harness` is experimental and not CI-proven. It only plans installs when `--home` is the real home; temporary homes get a skip note. On Windows Antigravity, it writes `%LOCALAPPDATA%\agy\bin\agy.exe`, ownership markers under `%LOCALAPPDATA%\agy`, and the User `Path` registry value as `REG_EXPAND_SZ`.
+`--install-harness` is experimental; tests/real-restored.sh and tests/real-windows.ps1 install Claude Code and OpenCode 2 with it in CI (2.2.0). It only plans installs when `--home` is the real home; temporary homes get a skip note. On Windows Antigravity, it writes `%LOCALAPPDATA%\agy\bin\agy.exe`, ownership markers under `%LOCALAPPDATA%\agy`, and the User `Path` registry value as `REG_EXPAND_SZ`.
 
 ### VS Code Copilot and Cursor
 
