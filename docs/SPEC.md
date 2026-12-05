@@ -183,7 +183,7 @@ When piped, the script clones (or downloads a release tarball of) the repo to `~
 | Minimal | Global rules (`core/AGENTS.md`), tiered subagents, compaction settings, output limits (`BASH_MAX_OUTPUT_LENGTH=15000`), RTK, Context Mode | Always |
 | Optional tools | Serena MCP, Playwright MCP, Copilot usage (OpenCode 2), DCP (OpenCode 2), Caveman, Codeburn; experimental: Ponytail, i-have-adhd | Asked one by one; `--all-tools` selects all but the experimental ones and `playwright-extension` |
 | Experimental: EGM | Pinned Claude EGM plugin (`scripts/lib/egm.mjs`); Antigravity EGM stays manual | Off; opt in with `--tools egm` |
-| Experimental: harness tracking | Records detected harness versions, paths, sources and ownership; `--install-harness` installs only missing harnesses, not CI-proven | Off; opt in with `--install-harness` |
+| Harness tracking + experimental `--install-harness` | Tracking always records detected harness versions, paths, sources and ownership; `--install-harness` installs only missing harnesses | Tracking on; installs off, opt in with `--install-harness` |
 | lean-team | Shared `lean-team` skill and reversible role roster | Not experimental: part of `--all-tools`; or `--tools lean-team` |
 | Strict privacy | Section 11 | Off; one question or `--privacy strict` |
 
@@ -527,7 +527,7 @@ Mark each `[x]` when merged.
 - [ ] **Code Mode proxy, PRs 2 to 5** (1.3.0; `tools/code-mode-proxy/` removed in 2.0.0). Issue #407. PR 1 (core) merged in #423 for 1.2.0. Core proxy in lean-agents first, separate project second. — deferred (paused after 2.1.0)
 - [ ] **Benchmark v2** (1.3.0). Issues #404, #430, #431. — deferred (paused after 2.1.0)
 - [ ] **Multi-CLI orchestration** (1.3.0). Issues #428, #436. — deferred (paused after 2.1.0)
-- [x] **Restore pruned tools** (branch `restore-tools`). DCP (OpenCode 2), Ponytail, i-have-adhd, Codeburn and `--install-terminal`, back from #663 as opt-in tools. Ponytail, i-have-adhd and `--install-terminal` are experimental (out of `--all-tools`). Real-binary steps restored: `tests/real-restored.sh`, `tests/real-terminals.sh`, `tests/real-dcp-v2.sh` (`real-macos`) and `tests/real-terminals.ps1` (`real-windows`). Pending: those steps green in CI. Folded into Session 527 (2.1.0).
+- [x] **Restore pruned tools** (branch `restore-tools`). DCP (OpenCode 2), Ponytail, i-have-adhd, Codeburn and `--install-terminal`, back from #663 as opt-in tools. Ponytail, i-have-adhd and `--install-terminal` are experimental (out of `--all-tools`). Real-binary steps restored: `tests/real-restored.sh`, `tests/real-terminals.sh`, `tests/real-dcp-v2.sh` (`real-macos`) and `tests/real-terminals.ps1` (`real-windows`), green in PR #697 CI. Folded into Session 527 (2.1.0).
 - [ ] **Session 527 — 2.1.0 kit: restored tools, harness tracking, methodology, lean-team** (`session-527-kit`). Stays unchecked until the coordinator sees 2.1.0 on npm.
 - [x] **Codex CLI spike** (1.2.0). Issue #432, PR #445. Verdict go; adapter later.
 - [x] **Gemini CLI spike**: dropped. Issue #433, PR #448 closed: upstream made Gemini CLI enterprise-only (2026-06-18); Antigravity CLI covers individual accounts.
