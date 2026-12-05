@@ -41,8 +41,9 @@ test('allowedEnv: names match case-insensitively; Windows names only on win32', 
   assert.deepEqual(Object.keys(allowedEnv(env, 'win32')).sort(), ['Path', 'SystemRoot', 'XDG_DATA_HOME', 'lc_all']);
 });
 
-test('allowedEnv drops PSModulePath: a pwsh 7 value breaks powershell.exe 5.1 children (Get-FileHash not found)', () => {
-  assert.equal('PSModulePath' in allowedEnv({ PSModulePath: 'C:\\pwsh7\\Modules', SystemRoot: 'C:\\Windows' }, 'win32'), false);
+test('allowedEnv keeps PSModulePath without the pwsh 7 folders (Get-FileHash in powershell.exe 5.1 children)', () => {
+  const v = 'D:\\p\\Documents\\PowerShell\\Modules;C:\\Program Files\\PowerShell\\Modules;c:\\program files\\powershell\\7\\Modules;D:\\p\\Documents\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules';
+  assert.equal(allowedEnv({ PSModulePath: v }, 'win32').PSModulePath, 'D:\\p\\Documents\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules');
 });
 
 test('allowedEnv keeps git identity and curl/pip CA vars', () => {

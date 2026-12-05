@@ -35,8 +35,7 @@ export const SECRET_NAME = /TOKEN|SECRET|PASSW|API_?KEY|(^|_)AUTH($|_)|CREDENTIA
 
 // What a child process may inherit. Sources are in docs/compatibility.md; the rest (GH_TOKEN, API keys, ...) stays here.
 const ENV_EXACT = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'USERNAME', 'SHELL', 'TERM', 'COLORTERM', 'LANG', 'TZ', 'TMPDIR', 'TMP', 'TEMP', 'CI', 'NODE_OPTIONS', 'NODE_USE_ENV_PROXY', 'OPENSSL_CONF', 'DO_NOT_TRACK', 'COPILOT_HOME', 'CLAUDE_CONFIG_DIR', 'BUN_INSTALL']);
-// PSModulePath stays out: a pwsh 7 value makes a powershell.exe 5.1 child miss its own modules (Get-FileHash not found).
-const ENV_WINDOWS = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'HOMEDRIVE', 'HOMEPATH', 'OS', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'ALLUSERSPROFILE', 'PUBLIC', 'COMPUTERNAME'];
+const ENV_WINDOWS = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'HOMEDRIVE', 'HOMEPATH', 'OS', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'PSModulePath', 'ALLUSERSPROFILE', 'PUBLIC', 'COMPUTERNAME'];
 const ENV_PREFIX = ['LC_', 'XDG_', 'NPM_CONFIG_', 'NODE_', 'NVM_', 'FNM_', 'VOLTA_', 'HOMEBREW_', 'UV_', 'GIT_', 'BUN_', 'OPENCODE_'];
 
 // Names that run code or carry a credential inside a prefix we otherwise pass (#163). `:` and `//` are npm per-registry keys (`//host/:_authToken`).
@@ -70,6 +69,10 @@ function warnDropped(names) {
 }
 
 // onDrop gets the names of variables that would have passed but were dropped; never their values.
+// pwsh 7 puts its own folders (...\\PowerShell\\...) first; a powershell.exe 5.1 child then loads the wrong Utility module
+// (Get-FileHash not found). Dropping the variable fixes that but makes every 5.1 start ~70 s slower, so only those folders go.
+const windowsPsModulePath = (v) => v.split(';').filter((e) => e && !/(^|\\)PowerShell(\\|$)/i.test(e)).join(';');
+
 export function allowedEnv(env = process.env, platform = process.platform, onDrop = warnDropped) {
   const exact = new Set([...ENV_EXACT, ...PROXY_VARS, ...CA_VARS, ...(platform === 'win32' ? ENV_WINDOWS : [])].map((n) => n.toUpperCase()));
   const out = {};
@@ -83,7 +86,7 @@ export function allowedEnv(env = process.env, platform = process.platform, onDro
     const unsafe = (up === 'NODE_OPTIONS' && value && !safeNodeOptions(value)) || SECRET_NAME.test(name) || ENV_DROP.test(name)
       || (!exact.has(up) && SECRET_VALUE.test(PROXY_VARS.includes(up) ? value.replace(/:\/\/[^/\s@]*@/, '://') : value));
     if (unsafe) { if (wanted && !seen.has(up)) dropped.push(name); continue; }
-    if (wanted) { out[name] = value; seen.add(up); }
+    if (wanted) { out[name] = up === 'PSMODULEPATH' ? windowsPsModulePath(value) : value; seen.add(up); }
   }
   if (dropped.length) onDrop(dropped);
   return out;
