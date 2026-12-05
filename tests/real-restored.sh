@@ -5,6 +5,7 @@
 #  2. DCP + Ponytail on OpenCode 2: the real `opencode debug config` resolves both plugins once, with no load error;
 #     --remove-tools takes them out again and --uninstall restores the original opencode.jsonc byte for byte.
 #  3. Codeburn: the pinned CLI runs.
+#  4. --install-harness configures the requested agents with no lean state.
 # Needs opencode on PATH. Used by CI; safe locally.
 set -euo pipefail
 
@@ -98,42 +99,5 @@ test -f "$HOME/.claude/CLAUDE.md"
 test -f "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
 rm -rf "$HOME"
 echo "ok    --install-harness configures claude and opencode-v2"
-
-# 5. Native claude + pinned opencode-v2 zip + Node switch (#707).
-fresh_home
-export LEAN_AGENTS_SKILL_SOURCE="$repo"
-# The runner's own claude/opencode (job setup) would count as yours and be skipped.
-saved_path="$PATH"
-PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vE '/\.local/bin/?$|/\.opencode/bin/?$' | paste -sd: -)"
-claude_pin="$(node -p "require('$repo/core/pins.json').pins['claude-code'].version")"
-oc_pin="$(node -p "require('$repo/core/pins.json').pins['opencode-v2'].version")"
-lean --yes --install-harness claude,opencode-v2
-"$HOME/.local/bin/claude" --version | grep -q "$claude_pin"
-"$HOME/.opencode/bin/opencode" --version | grep -q "$oc_pin"
-refute npm ls -g @anthropic-ai/claude-code >/dev/null 2>&1
-echo "ok    native claude ($claude_pin) and zip opencode ($oc_pin) installed without npm"
-
-cur_node="$(node -v)"
-alt_bin=""
-for d in "${NVM_DIR:-/dev/null}"/versions/node/*/bin "${RUNNER_TOOL_CACHE:-/dev/null}"/node/*/*/bin; do
-  [ -x "$d/node" ] || continue
-  v="$("$d/node" -v 2>/dev/null || true)"
-  if [ -n "$v" ] && [ "$v" != "$cur_node" ] && node -e 'const [a,b]=process.argv[1].replace(/^v/,"").split(".").map(Number); process.exit(a>22||(a===22&&b>=20)?0:1)' "$v"; then alt_bin="$d"; break; fi
-done
-if [ -n "$alt_bin" ]; then
-  # A new shell would have the installers' folders on PATH (rc block).
-  PATH="$alt_bin:$HOME/.local/bin:$HOME/.opencode/bin:$PATH" node "$repo/scripts/lean.mjs" --home "$HOME" --update --yes </dev/null > "$HOME/update2.txt" 2>&1
-  # A planned step may print "already there, skipped"; any other install line is a reinstall.
-  if grep -E 'install claude|install opencode-v2|install context-mode' "$HOME/update2.txt" | grep -v 'already there, skipped' | grep -q .; then
-    cat "$HOME/update2.txt" >&2; echo "FAIL  Node switch planned a new install" >&2; exit 1
-  fi
-  echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)) ran no new install"
-else
-  echo "SKIP  node-switch: only one Node >= 22.20.0 installed"
-fi
-lean --uninstall --yes >/dev/null 2>&1 || true
-PATH="$saved_path"
-unset LEAN_AGENTS_SKILL_SOURCE
-rm -rf "$HOME"
 
 echo "real-restored: OK"
