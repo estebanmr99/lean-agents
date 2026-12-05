@@ -41,11 +41,6 @@ test('allowedEnv: names match case-insensitively; Windows names only on win32', 
   assert.deepEqual(Object.keys(allowedEnv(env, 'win32')).sort(), ['Path', 'SystemRoot', 'XDG_DATA_HOME', 'lc_all']);
 });
 
-test('allowedEnv keeps PSModulePath without the pwsh 7 folders (Get-FileHash in powershell.exe 5.1 children)', () => {
-  const v = 'D:\\p\\Documents\\PowerShell\\Modules;C:\\Program Files\\PowerShell\\Modules;c:\\program files\\powershell\\7\\Modules;D:\\p\\Documents\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules';
-  assert.equal(allowedEnv({ PSModulePath: v }, 'win32').PSModulePath, 'D:\\p\\Documents\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules');
-});
-
 test('allowedEnv keeps git identity and curl/pip CA vars', () => {
   const kept = Object.keys(allowedEnv({ GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'e', CURL_CA_BUNDLE: '/c', PIP_CERT: '/p', GIT_ASKPASS_TOKEN: 'x' }, 'linux')).sort();
   assert.deepEqual(kept, ['CURL_CA_BUNDLE', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_NAME', 'PIP_CERT']);

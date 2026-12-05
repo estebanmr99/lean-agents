@@ -69,10 +69,6 @@ function warnDropped(names) {
 }
 
 // onDrop gets the names of variables that would have passed but were dropped; never their values.
-// pwsh 7 puts its own folders (...\\PowerShell\\...) first; a powershell.exe 5.1 child then loads the wrong Utility module
-// (Get-FileHash not found). Dropping the variable fixes that but makes every 5.1 start ~70 s slower, so only those folders go.
-const windowsPsModulePath = (v) => v.split(';').filter((e) => e && !/(^|\\)PowerShell(\\|$)/i.test(e)).join(';');
-
 export function allowedEnv(env = process.env, platform = process.platform, onDrop = warnDropped) {
   const exact = new Set([...ENV_EXACT, ...PROXY_VARS, ...CA_VARS, ...(platform === 'win32' ? ENV_WINDOWS : [])].map((n) => n.toUpperCase()));
   const out = {};
@@ -86,7 +82,7 @@ export function allowedEnv(env = process.env, platform = process.platform, onDro
     const unsafe = (up === 'NODE_OPTIONS' && value && !safeNodeOptions(value)) || SECRET_NAME.test(name) || ENV_DROP.test(name)
       || (!exact.has(up) && SECRET_VALUE.test(PROXY_VARS.includes(up) ? value.replace(/:\/\/[^/\s@]*@/, '://') : value));
     if (unsafe) { if (wanted && !seen.has(up)) dropped.push(name); continue; }
-    if (wanted) { out[name] = up === 'PSMODULEPATH' ? windowsPsModulePath(value) : value; seen.add(up); }
+    if (wanted) { out[name] = value; seen.add(up); }
   }
   if (dropped.length) onDrop(dropped);
   return out;

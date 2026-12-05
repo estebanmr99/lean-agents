@@ -43,9 +43,11 @@ try {
   if ($altNodeDir) {
     # A new terminal would read the user PATH the installers wrote.
     $env:Path = "$altNodeDir;$nativeDir\.local\bin;$nativeDir\.opencode\bin;$env:Path"
+    # npm -g on Windows uses %APPDATA%\npm, so context-mode may be reinstalled on the recorded Node; never on the new one.
+    $altVer = (& "$altNodeDir\node.exe" -v).Trim().TrimStart('v')
     $updOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --update --yes 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw "Node-switch --update failed ($LASTEXITCODE): $updOut" }
-    $reinstall = ($updOut -split "`n") | Where-Object { $_ -match 'install claude|install opencode-v2|install context-mode' -and $_ -notmatch 'already there, skipped' }
+    $reinstall = ($updOut -split "`n") | Where-Object { $_ -match "install claude|install opencode-v2|install context-mode on Node $altVer" -and $_ -notmatch 'already there, skipped' }
     if ($reinstall) { throw "Node switch triggered unexpected install: $updOut" }
   } else {
     Write-Host 'SKIP  node-switch: only one Node >= 22.20.0 installed'

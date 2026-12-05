@@ -59,6 +59,11 @@ test('--install-harness plans pinned native install and undo commands for claude
   assert.deepEqual(cmd.run[0].slice(0, 4), ['powershell', '-NoProfile', '-NonInteractive', '-Command']);
   assert.match(cmd.run[0][4], new RegExp(`https://claude\\.ai/install\\.ps1.*${PINS['claude-code'].version}`));
   assert.match(cmd.undo[0][4], /\.local/);
+  // A pwsh 7 parent's module folders are dropped inside the command only (Get-FileHash), not for every child.
+  for (const id of ['claude', 'opencode-v2', 'antigravity']) {
+    const c = planHarnesses({ requested: [id], installed: {}, platform: 'win32', arch: 'x64' }).commands[0];
+    for (const s of [c.run[0].at(-1), c.undo[0].at(-1)]) assert.match(s, /^\$ErrorActionPreference='Stop'; \$env:PSModulePath=.*-notmatch '\(\^\|\\\\\)PowerShell/, id);
+  }
   assert.equal(cmd.harness, 'claude');
   assert.equal(cmd.harnessSource, 'native');
 });
