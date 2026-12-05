@@ -146,7 +146,7 @@ test('a pin bump leaves an i-have-adhd checkout lean-agents did not install', { 
   // Stubs: every command succeeds except git, so a clone attempt would show.
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
-  for (const name of ['npx', 'opencode', 'git']) {
+  for (const name of ['npx', 'opencode', 'git', 'ps']) {
     const code = name === 'git' ? 9 : 0;
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, `${name}.cmd`), `@exit /b ${code}\r\n`);

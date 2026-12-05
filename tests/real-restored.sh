@@ -34,6 +34,7 @@ test -f "$HOME/.agents/skills/lean-update/SKILL.md"
 grep -q 'managed by lean-agents' "$XDG_CONFIG_HOME/opencode/commands/lean-update.md"
 # stdout only: stderr notes after the JSON would break the parse.
 node "$repo/scripts/lean.mjs" --home "$HOME" --doctor --json </dev/null 2>/dev/null > "$HOME/doctor.json" || true
+# shellcheck disable=SC2016 # node script: $ and backticks are JavaScript.
 node -e '
 const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").replace(/^[^{]*/, "")).rows;
 for (const a of ["claude", "opencode-v2"]) {
