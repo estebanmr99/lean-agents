@@ -77,6 +77,8 @@ if LC_ALL=C grep -E -i 'LoadError|failed to load plugin' "$HOME/stderr.txt" "$HO
 fi
 
 opencode debug agents > "$HOME/agents.txt" 2>&1 || true
+# The debug probes start this HOME's managed service on OpenCode's fixed port; stop it so later scripts in the job can start theirs.
+opencode service stop >/dev/null 2>&1 || true
 node --input-type=module - "$HOME/resolved.txt" "$repo" "$HOME/agents.txt" <<'JS'
 import fs from 'node:fs';
 const out = fs.readFileSync(process.argv[2], 'utf8');
