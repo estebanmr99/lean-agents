@@ -10,6 +10,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Native Claude Code installer (`claude.ai/install.sh` / `install.ps1`) and SHA256-verified OpenCode 2 release zip installer (`~/.opencode/bin/opencode`) with automatic migration from lean-owned npm copies (#707)
 - Persistent `leanNode` in `state.json` and `--node <version>` flag so `nvm use` never causes `--update` to reinstall Node tools on another Node (#707)
 - `--doctor` `lean Node` row and warnings for old lean-recorded npm copies on other Nodes (#707)
+- The how-to-use summary page is back: after each install or update, `summary.html` in the state folder lists what was set up and the main commands, and opens in your browser on a real terminal (never in CI, `--json` or a dry run); `--uninstall` removes it (#181)
 
 ### Fixed
 - `--install-harness` now adds the requested agents to the configured agent list so rules, plugins, and IDE prerequisites are planned even when no agents are on `PATH` (#704)
@@ -20,6 +21,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `--doctor` now advises deleting the `_npx` cache folder (`%LOCALAPPDATA%\npm-cache\_npx` on Windows, `~/.npm/_npx` on macOS) instead of `npm cache verify` when `npx` reports `ECOMPROMISED` (#706)
 - Child process output from Windows PowerShell 5.1 and OEM CP850 locales now decodes accented characters instead of `U+FFFD` replacement characters (#706)
 - `--update` leaves a lean-installed Claude Code or OpenCode that updated itself past the pin as it is, and removes an old npm copy only after the native install succeeded (#707)
+- A fresh native Claude Code or OpenCode install is found by the later steps of the same run (Context Mode plugin), and Windows PowerShell 5.1 steps no longer fail with `Get-FileHash` not found when lean runs from PowerShell 7 (#707)
 
 ## [2.1.1] - 2026-12-05
 

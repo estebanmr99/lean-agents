@@ -47,6 +47,8 @@ npx lean-agents@latest --update      # refresh rules, configs, and pinned tools 
 npx lean-agents@latest --uninstall   # undo everything lean-agents changed
 ```
 
+After each install or update, a short summary page (`summary.html` in `~/.config/lean-agents`) opens in your browser: what was set up and how to use it. It does not open in CI, with `--json`, or in a dry run.
+
 <img src="docs/assets/demo-dry-run.gif" alt="Dry run: lean-agents previews every file and command without changing anything" width="720">
 
 <img src="docs/assets/demo-uninstall.gif" alt="Uninstall: lean-agents undoes everything it changed" width="720">

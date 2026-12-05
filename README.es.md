@@ -47,6 +47,8 @@ npx lean-agents@latest --update      # actualiza reglas, configs y pins en un so
 npx lean-agents@latest --uninstall   # deshace todo lo que lean-agents cambió
 ```
 
+Tras cada instalación o actualización se abre en tu navegador una página de resumen corta (`summary.html` en `~/.config/lean-agents`): qué se configuró y cómo usarlo. No se abre en CI, con `--json` ni en un dry run.
+
 <img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
 
 <img src="docs/assets/demo-uninstall.gif" alt="Desinstalación: lean-agents revierte todo lo que cambió" width="720">

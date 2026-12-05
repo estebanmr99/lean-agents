@@ -22,6 +22,7 @@ import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOp
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
+import { renderSummary, canOpen, openArgv } from './lib/summary-html.mjs';
 import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld, rtkUpdateAdvice, isSameStep } from './lib/pins.mjs';
 import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
@@ -951,8 +952,20 @@ async function install(o) {
     if (o.network.telemetry === 'off' && o.agents.includes('claude')) console.log('Strict privacy: also turn off "Help improve Claude" in your claude.ai privacy settings.');
     if (o.network.telemetry === 'off' && o.agents.includes('cursor')) console.log('Strict privacy: turn on Privacy Mode in Cursor settings. It is stored on your account.');
     if (o.network.telemetry === 'off' && o.agents.includes('antigravity')) console.log('Strict privacy: turn off "Enable Telemetry" in Antigravity settings. It is stored on your account.');
+    summaryPage(o);
     ui?.summary('Summary', [`${files.length} files written, ${ran.length} commands run`, `Backups: ${backupDir}`], true);
   } finally { stopOnce(); }
+}
+
+// The how-to-use page (#181): rewritten after each install or update, opened on a real terminal, removed by --uninstall.
+function summaryPage(o) {
+  const state = readState(o.home);
+  if (!state) return;
+  const file = path.join(stateDir(o.home), 'summary.html');
+  const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+  writePrivate(file, renderSummary({ state, version, home: o.home }));
+  console.log(`Summary page: ${tilde(file, o.home)}`);
+  if (canOpen({ json: o.json, dryRun: o.dryRun, tty: process.stdin.isTTY && process.stdout.isTTY })) quiet(openArgv(process.platform, file), 15000);
 }
 
 async function uninstall(o) {
@@ -999,6 +1012,7 @@ async function uninstall(o) {
   const dir = stateDir(o.home);
   const logs = path.join(dir, 'logs');
   if (fs.existsSync(logs)) fs.rmSync(logs, { recursive: true, force: true });
+  fs.rmSync(path.join(dir, 'summary.html'), { force: true });
   if (failed) {
     writePrivate(path.join(dir, 'state.json'), `${JSON.stringify({ ...S, files: [], commands: kept.reverse(), updatedAt: new Date().toISOString() }, null, 2)}\n`);
     console.log(`Not finished: ${failed} undo command(s) failed. Run --uninstall again once fixed.`);
