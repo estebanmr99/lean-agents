@@ -129,7 +129,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--adhd-always` / `--no-adhd-always` | Cargar i-have-adhd en cada respuesta (por defecto: sí) |
 | `--gh` / `--no-gh` | Instala GitHub CLI (`gh`) si falta (por defecto: sí) |
 | `--bun` / `--no-bun` | Instala Bun para acelerar Context Mode (por defecto: sí) |
-| `--no-app` | Omite la instalación de la app de Antigravity |
+| `--antigravity-ide` | Opcional: instala también la app Antigravity IDE (winget `Google.AntigravityIDE` / cask de brew `antigravity-ide`). Desactivado por defecto; `--no-app` se acepta como no-op |
 | `--cursor-app` | Opcional: instala la app de Cursor si falta |
 | `--shell default\|git-bash` | OpenCode 2 en Windows: usa Git Bash si lo encuentra (por defecto: `git-bash`) |
 | `--project <dir>` | Escribe los archivos compartidos del equipo en un repositorio (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |

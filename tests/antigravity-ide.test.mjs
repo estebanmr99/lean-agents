@@ -31,8 +31,9 @@ function doctorRows(home, opts = {}) {
   return JSON.parse(out).rows;
 }
 // Stubs the two system app paths so a host with the app installed cannot change the result.
-const noHostApp = { ...fs, existsSync: (p) => !/^\/Applications\/Antigravity\.app$/.test(p) && fs.existsSync(p) };
+const noHostApp = { ...fs, existsSync: (p) => !/^\/Applications\/Antigravity( IDE)?\.app$/.test(p) && fs.existsSync(p) };
 const ide = (rows) => rows.find((r) => r.item === 'antigravity ide');
+const appRow = (rows) => rows.find((r) => r.item === 'antigravity app');
 
 test('doctor: no row without config; config alone is never ok (#466)', () => {
   const home = tmp();
@@ -50,10 +51,14 @@ test('doctor: ok when the app is installed (macOS app folder, Windows winget)', 
   const home = tmp();
   seed(home);
   assert.equal(ide(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).status, 'note');
-  fs.mkdirSync(j(home, 'Applications', 'Antigravity.app'), { recursive: true });
+  fs.mkdirSync(j(home, 'Applications', 'Antigravity IDE.app'), { recursive: true });
   const row = ide(doctorRows(home, { platform: 'darwin', fsx: noHostApp }));
   assert.equal(row.status, 'ok');
   assert.match(row.detail, /antigravity-ide.*Google\.google-antigravity/);
+  // The IDE and the agent platform app are separate rows; the platform app is still missing here.
+  assert.equal(appRow(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).status, 'note');
+  fs.mkdirSync(j(home, 'Applications', 'Antigravity.app'), { recursive: true });
+  assert.equal(appRow(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).status, 'ok');
   const home2 = tmp();
   seed(home2);
   assert.equal(ide(doctorRows(home2, { platform: 'win32', exec: true })).status, 'ok');

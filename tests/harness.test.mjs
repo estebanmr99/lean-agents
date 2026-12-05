@@ -133,7 +133,7 @@ test('doctor harness rows compare versions without treating user drift as an err
     claude: { version: '2.1.335', path: 'claude', source: 'native', owner: 'yours' },
     'opencode-v2': { version: '2.2.0', path: 'opencode', source: 'npm', owner: 'lean' },
   });
-  assert.match(rows[0].detail, /native · yours · CI tested 2\.1\.322 \(newer\)/);
+  assert.match(rows[0].detail, /native, yours, CI tested 2\.1\.322 \(newer\)/);
   assert.equal(rows[0].status, 'note');
   assert.match(rows[1].detail, /CI tested 2\.2\.7 \(older\)/);
   assert.equal(harnessDoctorRows({ vscode: { version: null } }, PINS, new Set(['vscode']))[0].status, 'error');

@@ -4,6 +4,28 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-05
+
+### Changed
+- The Antigravity IDE app is opt-in: pass `--antigravity-ide` (winget `Google.AntigravityIDE`, brew cask `antigravity-ide`) (#701)
+
+### Fixed
+- `--uninstall` no longer leaves lean-agents files behind after a rerun or `--update` rewrote them; a file you did not edit is removed, and one you edited is still left alone (#699)
+- Undo commands saved by an install from a package folder that has since moved or been removed (for example an npx cache) now run from the current install, so `--uninstall` no longer fails on them (#699)
+- Removing a skill that is already gone counts as done, instead of reporting a failure (#699)
+- Uninstalling Bun no longer removes its folder from your Windows user PATH if that folder was already there before lean-agents ran (#699)
+- `--update` no longer fails with a false "npx is missing" error when an npx-run tool (such as Caveman or Playwright) gets a newer pin; the update exits 0 (#700)
+- A tool that `--update` leaves as it is (lean-agents did not install it) keeps its old pin in state, so `--doctor` shows it as behind instead of up to date (#700)
+- `--doctor` checks the installed Context Mode package against its pin and warns when it is older, instead of saying the pins match (#700)
+- OpenCode MCP entries that an earlier lean-agents run wrote (such as Playwright) are upgraded to the new pinned version; an entry you changed yourself is kept (#700)
+- `--update` names a tool that version 2.0 removed (such as `code-mode`) and takes back its Claude Code setting, but only while the value is still the one lean-agents wrote (#700)
+- The rtk update advice follows where rtk is installed: winget or Homebrew only when rtk came from them, otherwise the releases page (#700)
+- The default Antigravity install no longer picks the agent platform app (`Google.Antigravity`, cask `antigravity`); the IDE is its own opt-in (#701)
+- `--doctor` shows VS Code Insiders as its own row, next to VS Code (#701)
+- VS Code's version is read from its install's `package.json`, so Windows no longer starts VS Code with `code --version` (#701)
+- `--dry-run --json` runs without `--yes` and never opens menus (#701)
+- Console output is ASCII only (`ok` / `FAILED` step marks, `, ` separators), so PowerShell 5.1 no longer shows mojibake (#701)
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

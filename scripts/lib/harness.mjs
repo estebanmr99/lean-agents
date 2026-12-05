@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { PINS } from './pins.mjs';
-import { quiet, sys32, dropCwd } from './system.mjs';
+import { quiet, sys32, dropCwd, vscodeInstallVersion } from './system.mjs';
 import { CURL_RETRY } from './retry.mjs';
 import { compare } from './node-runtime.mjs';
 import { detectTerminals, installedAppPath, installedAppVersions } from './terminals.mjs';
@@ -11,13 +11,20 @@ import { detectTerminals, installedAppPath, installedAppVersions } from './termi
 export const INSTALLABLE_HARNESSES = ['claude', 'opencode-v2', 'antigravity'];
 const PIN_KEY = { claude: 'claude-code', 'opencode-v2': 'opencode-v2', antigravity: 'antigravity-cli-win' };
 const pinFor = (id, platform) => PINS[id === 'antigravity' && platform === 'darwin' ? 'antigravity-cask' : PIN_KEY[id]];
-const BINS = { claude: ['claude'], 'opencode-v2': ['opencode'], antigravity: ['agy'], vscode: ['code', 'code-insiders'] };
+const BINS = { claude: ['claude'], 'opencode-v2': ['opencode'], antigravity: ['agy'], vscode: ['code'], 'vscode-insiders': ['code-insiders'] };
 const managedSettings = (platform) => platform === 'win32'
   ? 'C:\\Program Files\\ClaudeCode\\managed-settings.json'
   : '/Library/Application Support/ClaudeCode/managed-settings.json';
 
 function firstLine(out) { return String(out ?? '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? ''; }
 function versionFrom(out) { return String(out ?? '').match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?/)?.[0] ?? null; }
+// The probe is kept for Linux only, and only when no package.json is found.
+function vscodeVersion(p, platform, q) {
+  const fromInstall = vscodeInstallVersion(p, platform);
+  if (fromInstall || platform !== 'linux') return fromInstall;
+  const r = q([p, '--version']);
+  return r.ok ? versionFrom(r.out) : null;
+}
 function pathSource(id, file, platform, brewPrefix, realpath) {
   const values = [String(file ?? '')];
   if (file) { try { values.push(realpath(file)); } catch { /* not a filesystem path */ } }
@@ -49,12 +56,14 @@ function candidates(id, home, platform, env, system) {
     if (id === 'claude') return [W.join(home, '.local', 'bin', 'claude.exe'), ...(system ? ['C:\\Program Files\\ClaudeCode\\claude.exe'] : [])];
     if (id === 'opencode-v2') return [W.join(home, '.opencode', 'bin', 'opencode.exe')];
     if (id === 'antigravity') return [system && env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe'), W.join(home, '.gemini', 'bin', 'agy.exe')].filter(Boolean);
-    if (id === 'vscode') return [system && env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'bin', 'code.cmd'), system && env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code Insiders', 'bin', 'code-insiders.cmd')].filter(Boolean);
+    if (id === 'vscode') return [system && env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'bin', 'code.cmd')].filter(Boolean);
+    if (id === 'vscode-insiders') return [system && env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code Insiders', 'bin', 'code-insiders.cmd')].filter(Boolean);
   } else {
     if (id === 'claude') return [path.join(home, '.local', 'bin', 'claude')];
     if (id === 'opencode-v2') return [path.join(home, '.opencode', 'bin', 'opencode')];
     if (id === 'antigravity') return [path.join(home, '.local', 'bin', 'agy')];
-    if (id === 'vscode') return [path.join(home, 'Applications', 'Visual Studio Code.app', 'Contents', 'Resources', 'app', 'bin', 'code'), path.join(home, 'Applications', 'Visual Studio Code - Insiders.app', 'Contents', 'Resources', 'app', 'bin', 'code-insiders'), ...(system ? ['/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code', '/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code-insiders'] : [])];
+    if (id === 'vscode') return [path.join(home, 'Applications', 'Visual Studio Code.app', 'Contents', 'Resources', 'app', 'bin', 'code'), ...(system ? ['/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'] : [])];
+    if (id === 'vscode-insiders') return [path.join(home, 'Applications', 'Visual Studio Code - Insiders.app', 'Contents', 'Resources', 'app', 'bin', 'code-insiders'), ...(system ? ['/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code-insiders'] : [])];
   }
   return [];
 }
@@ -75,8 +84,9 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
       const candidate = located ?? candidates(id, home, platform, env, system).find((file) => exists(file)) ?? null;
       const p = platform === 'win32' && candidate ? (dropCwd([candidate], process.cwd(), '')[0] ?? null) : candidate;
       if (!p) continue;
-      const r = q([p, '--version']);
-      const version = r.ok ? versionFrom(r.out) : null;
+      // VS Code reads its install's package.json: `code --version` can start the editor on Windows (#3, #10).
+      const r = id.startsWith('vscode') ? null : q([p, '--version']);
+      const version = r ? (r.ok ? versionFrom(r.out) : null) : vscodeVersion(p, platform, q);
       hit = { version, path: p, source: id === 'claude' && system && managed && exists(managed) ? 'managed' : pathSource(id, p, platform, brewPrefix, realpath) };
       break;
     }
@@ -153,14 +163,14 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
 export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Set(), platform = process.platform) {
   return Object.entries(harnesses).map(([id, h]) => {
     const pin = pins[id === 'antigravity' && platform === 'darwin' ? 'antigravity-cask' : PIN_KEY[id]];
-    if (!h.version && required.has(id)) return { item: id, status: 'error', detail: `not found · required harness${pin ? ` · CI tested ${pin.version}` : ''}` };
-    if (!pin) return { item: id, status: 'ok', detail: `${h.version ?? 'unknown'} · ${h.source ?? 'unknown'} · ${h.owner ?? 'yours'}` };
+    if (!h.version && required.has(id)) return { item: id, status: 'error', detail: `not found, required harness${pin ? `, CI tested ${pin.version}` : ''}` };
+    if (!pin) return { item: id, status: 'ok', detail: `${h.version ?? 'unknown'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}` };
     const delta = /^\d+\.\d+\.\d+/.test(h.version ?? '') ? compare(h.version, pin.version) : null;
     const relation = delta === null ? 'unknown' : delta > 0 ? 'newer' : delta < 0 ? 'older' : 'same';
     return {
       item: id,
       status: delta ? 'note' : 'ok',
-      detail: `${h.version ?? 'not found'} · ${h.source ?? 'unknown'} · ${h.owner ?? 'yours'} · CI tested ${pin.version} (${relation})`,
+      detail: `${h.version ?? 'not found'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}, CI tested ${pin.version} (${relation})`,
     };
   });
 }

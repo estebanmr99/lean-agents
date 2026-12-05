@@ -147,6 +147,26 @@ export function antigravityFootprint(home, fsx = fs) {
 
 export const agyVersion = (home) => { const a = findAgy(home); return a && version(a); };
 
+// VS Code's version from the install's package.json: `code --version` can start or hang the editor on Windows (#3, #10).
+// Returns null when no package.json is found; the caller decides whether to fall back to the probe (Linux only).
+export function vscodeInstallVersion(bin, platform = process.platform, fsx = fs) {
+  let real = bin;
+  try { real = fsx.realpathSync.native(bin); } catch { /* not on disk: use the path as given */ }
+  const readVersion = (file) => { try { return JSON.parse(fsx.readFileSync(file, 'utf8')).version ?? null; } catch { return null; } };
+  // bin/code: two levels up is the app folder on macOS (Contents/Resources/app) and the install root on Windows and Linux.
+  const up = path.dirname(path.dirname(real));
+  if (platform === 'darwin') return readVersion(path.join(up, 'package.json'));
+  const direct = readVersion(path.join(up, 'resources', 'app', 'package.json'));
+  if (direct) return direct;
+  let folders = [];
+  try { folders = fsx.readdirSync(up, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => d.name); } catch { return null; }
+  for (const name of folders) {
+    const v = readVersion(path.join(up, name, 'resources', 'app', 'package.json'));
+    if (v) return v;
+  }
+  return null;
+}
+
 export function detectAgents() {
   const found = {};
   const claude = version('claude');
@@ -155,7 +175,8 @@ export function detectAgents() {
   if (oc && !oc.startsWith('1.')) found['opencode-v2'] = oc;
   const agy = agyVersion(os.homedir());
   if (agy) found.antigravity = agy;
-  const code = version('code') || version('code-insiders');
+  const codeBin = which('code') || which('code-insiders');
+  const code = codeBin ? (vscodeInstallVersion(codeBin) ?? (process.platform === 'linux' ? version(codeBin) : null)) : null;
   if (code) found['vscode-copilot'] = code;
   const cursor = version('cursor-agent');
   if (cursor) found.cursor = cursor;
@@ -210,7 +231,8 @@ export const BREW_AGY_LIMIT = 'Homebrew cannot pin or verify this cask: you get 
 const WINGET_NONE = [0x8A150014, 0x8A150014 - 2 ** 32];
 export const wingetAnswer = (r) => (r.ok ? 'present' : !r.failed && WINGET_NONE.includes(r.status) ? 'absent' : 'unknown');
 
-export function antigravityPrereqs(pm, platform, home, app = true, q = quiet) {
+// `ide` is the opt-in Antigravity IDE (Google.AntigravityIDE / cask antigravity-ide), not the agent platform app (#1).
+export function antigravityPrereqs(pm, platform, home, ide = false, q = quiet) {
   const out = [];
   const winApp = pm === 'winget' && platform === 'win32';
   if (!findAgy(home, platform)) {
@@ -218,16 +240,16 @@ export function antigravityPrereqs(pm, platform, home, app = true, q = quiet) {
       ? { desc: `install agy (${BREW_AGY_LIMIT})`, run: [['brew', 'install', '--cask', 'antigravity-cli']] }
       : { desc: `agy is missing: install it from https://antigravity.google/docs/getting-started`, run: [], manual: true });
   }
-  if (!app) return out;
-  const listed = winApp ? wingetAnswer(q(['winget', 'list', '--id', 'Google.Antigravity', '-e'])) : null;
-  if (listed === 'unknown') { out.push({ desc: 'could not check for the Antigravity app (winget list gave no answer): install it from https://antigravity.google/download', note: true }); return out; }
-  const appInstalled = platform === 'darwin'
-    ? exists('/Applications/Antigravity.app') || exists(path.join(home, 'Applications', 'Antigravity.app'))
+  if (!ide) return out;
+  const listed = winApp ? wingetAnswer(q(['winget', 'list', '--id', 'Google.AntigravityIDE', '-e'])) : null;
+  if (listed === 'unknown') { out.push({ desc: 'could not check for the Antigravity IDE (winget list gave no answer): install it from https://antigravity.google/download', note: true }); return out; }
+  const ideInstalled = platform === 'darwin'
+    ? exists('/Applications/Antigravity IDE.app') || exists(path.join(home, 'Applications', 'Antigravity IDE.app'))
     : listed === 'present';
-  if (!appInstalled) {
-    if (platform === 'darwin' && pm === 'brew') out.push({ desc: 'install the Antigravity app', run: [['brew', 'install', '--cask', 'antigravity']] });
-    else if (winApp) out.push({ desc: 'install the Antigravity app', run: [['winget', 'install', '--id', 'Google.Antigravity', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', '--id', 'Google.Antigravity', '-e']] });
-    else out.push({ desc: 'The Antigravity app is optional: download it from https://antigravity.google/download', note: true });
+  if (!ideInstalled) {
+    if (platform === 'darwin' && pm === 'brew') out.push({ desc: 'install the Antigravity IDE app', run: [['brew', 'install', '--cask', 'antigravity-ide']], undo: [['brew', 'uninstall', '--cask', 'antigravity-ide']] });
+    else if (winApp) out.push({ desc: 'install the Antigravity IDE app', run: [['winget', 'install', '--id', 'Google.AntigravityIDE', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e']] });
+    else out.push({ desc: 'The Antigravity IDE is optional: download it from https://antigravity.google/download', note: true });
   }
   return out;
 }
@@ -257,6 +279,7 @@ const psRun = (script) => ['powershell', '-NoProfile', '-NonInteractive', '-Comm
 const psAddPath = (bin) => `$p = [string][Environment]::GetEnvironmentVariable('Path', 'User'); if (($p -split ';').TrimEnd('\\') -notcontains '${psQ(bin)}'.TrimEnd('\\')) { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';${psQ(bin)}'), 'User') }`;
 const psRemovePath = (bin) => `$p = [string][Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::SetEnvironmentVariable('Path', (($p -split ';' | Where-Object { $_ -and $_.TrimEnd('\\') -ne '${psQ(bin)}'.TrimEnd('\\') }) -join ';'), 'User')`;
 
+const psOnUserPath = (bin) => psRun(`if (([string][Environment]::GetEnvironmentVariable('Path', 'User') -split ';').TrimEnd('\\') -contains '${psQ(bin)}'.TrimEnd('\\')) { exit 0 } else { exit 1 }`);
 export function bunPathCommand(home) {
   const bin = path.join(home, '.bun', 'bin');
   return {
@@ -265,11 +288,20 @@ export function bunPathCommand(home) {
     run: [psRun(psAddPath(bin))],
     undo: [psRun(psRemovePath(bin))],
     // Already in the saved user PATH (only this shell is stale): skip, so --uninstall never removes an entry the user made.
-    skipIfOutput: { cmd: psRun(`if (([string][Environment]::GetEnvironmentVariable('Path', 'User') -split ';').TrimEnd('\\') -contains '${psQ(bin)}'.TrimEnd('\\')) { exit 0 } else { exit 1 }`) },
+    skipIfOutput: { cmd: psOnUserPath(bin) },
   };
 }
 
-export function bunInstall(home, dir, platform, pm, arch = process.arch) {
+// Did an earlier run record a PATH removal for this bin (state.json sits in `dir`)? Then lean-agents added the entry (#702).
+function leanPathEdit(dir, bin) {
+  try {
+    const st = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+    return (st.commands ?? []).some((c) => c.tool === 'bun' && c.undo?.some((argv) => argv.at(-1) === psRemovePath(bin)));
+  } catch { return false; }
+}
+
+// `userPath`: is the entry already in the user PATH at plan time? Then lean-agents did not add it and its undo leaves it (#15).
+export function bunInstall(home, dir, platform, pm, arch = process.arch, { userPath = (bin) => quiet(psOnUserPath(bin)).ok } = {}) {
   const bunDir = path.join(home, '.bun');
   if (platform === 'darwin') {
     return pm === 'brew' ? { tool: 'bun', desc: 'install bun', run: [['brew', 'install', 'oven-sh/bun/bun']], undo: [['brew', 'uninstall', 'bun']], optional: true } : null;
@@ -283,12 +315,13 @@ export function bunInstall(home, dir, platform, pm, arch = process.arch) {
   const verify = [process.execPath, VERIFY, zip, sha256[name.slice(4)]];
   const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(require("os").homedir(), ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "bun.exe")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
   const bin = path.join(bunDir, 'bin');
+  const onPath = userPath(bin) && !leanPathEdit(dir, bin);
   const tmp = path.join(dir, `${name}-${version}`);
   const ps = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath '${psQ(tmp)}') { Remove-Item -Recurse -Force -LiteralPath '${psQ(tmp)}' }; [System.IO.Compression.ZipFile]::ExtractToDirectory('${psQ(zip)}', '${psQ(tmp)}'); New-Item -ItemType Directory -Force '${psQ(bin)}' | Out-Null; Move-Item -Force '${psQ(path.join(tmp, name, 'bun.exe'))}' '${psQ(path.join(bin, 'bun.exe'))}'; Remove-Item -Recurse -Force '${psQ(tmp)}'; ${psAddPath(bin)}`;
   return {
     tool: 'bun', desc: `install bun ${version}`, optional: true,
     run: [download, verify, psRun(ps)],
-    undo: [rm, psRun(psRemovePath(bin))],
+    undo: onPath ? [rm] : [rm, psRun(psRemovePath(bin))],
   };
 }
 
@@ -296,6 +329,8 @@ export const bunPresent = (home) => Boolean(which('bun')) || fs.existsSync(path.
 
 // Node < 24.20 on Windows can abort on exit after the skills CLI finished (nodejs/node#56645); its "Done!" is the proof.
 export const exitCrashAfterDone = (argv, status, out) => status !== 0 && argv.some((a) => /^skills@/.test(a)) && /Done!/.test(out) && /UV_HANDLE_CLOSING/.test(out);
+// A `skills remove` for a skill that is already gone exits non-zero with this marker: the removal is done (#13).
+const skillsGone = (argv, out) => argv.includes('remove') && argv.some((a) => /^skills@/.test(a)) && out.includes('SKILLS_NO_MATCHING_SKILLS');
 
 // Quiet mode: the child writes straight to the log file (no buffer limit); the last lines of this command are read back for a failure report.
 // Returns null when the log cannot be opened, so the caller falls back to the terminal.
@@ -310,7 +345,7 @@ function runLogged(argv, env, logFile, tail) {
     const buf = Buffer.alloc(Math.min(size - start, 65536));
     fs.readSync(fd, buf, 0, buf.length, size - buf.length);
     const out = buf.toString('utf8');
-    let ok = r.status === 0;
+    let ok = r.status === 0 || skillsGone(argv, out);
     if (exitCrashAfterDone(argv, r.status, out)) { fs.writeSync(fd, '(the skills CLI finished, then Node crashed on exit: nodejs/node#56645, fixed in Node 24.20; counted as done)\n'); ok = true; }
     fs.writeSync(fd, `${r.error ? `${r.error.message}\n` : ''}[exit ${r.status ?? r.signal ?? -1}]\n`);
     tail?.push(...out.split(/\r?\n/).filter(Boolean).slice(-20));
@@ -339,6 +374,10 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail }) {
   codes?.push(r.status ?? -1);
   if (exitCrashAfterDone(argv, r.status, `${r.stdout ?? ''}${r.stderr ?? ''}`)) {
     log('  (the skills CLI finished, then Node crashed on exit: nodejs/node#56645, fixed in Node 24.20; counted as done)');
+    return true;
+  }
+  if (skillsGone(argv, `${r.stdout ?? ''}${r.stderr ?? ''}`)) {
+    log('  (already removed: the skills CLI found no matching skill)');
     return true;
   }
   return r.status === 0;

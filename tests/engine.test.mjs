@@ -1391,7 +1391,7 @@ test('Still needed from you: printed after install and by --doctor, Orca hooks f
 test('Antigravity app and CLI install only through verified ids, else print the vendor link', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-agy-'));
   const runs = (pm, platform) => antigravityPrereqs(pm, platform, home).map((c) => c.run?.[0]?.join(' ') ?? 'manual');
-  if (!fs.existsSync('/Applications/Antigravity.app')) assert.ok(runs('brew', 'darwin').includes('brew install --cask antigravity'));
+  assert.deepEqual(runs('brew', 'darwin').filter((r) => /--cask antigravity$/.test(r)), []); // the agent platform app is not a default install (#1)
   assert.ok(runs('brew', 'darwin').every((r) => !r.startsWith('winget')));
   assert.deepEqual(antigravityPrereqs('brew', 'darwin', home, false).filter((c) => c.desc.includes('app')), []);
   // The Windows CLI id has no documented scope, so it is never run; only the app (scope user) is.
@@ -1539,7 +1539,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     ]);
     for (const c of skills) {
       assert.equal(c.filesOnly, true);
-      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.1\.0$/);
+      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.1\.1$/);
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);

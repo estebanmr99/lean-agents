@@ -36,6 +36,23 @@ const tracked = (p) => !p.ciOnly && !['download', 'tool', 'cask'].includes(p.kin
 // [{ key, source, via, version, min }] for the tools the update plan reports against: rtk, uv, gh, the Antigravity cask and Bun.
 export const toolPins = () => Object.entries(PINS).filter(([, p]) => ['tool', 'cask'].includes(p.kind) || p.tagPrefix)
   .map(([key, p]) => ({ key, source: p.source, via: p.via ?? p.kind, version: p.version, min: p.min ?? null }));
+// The advice for an old rtk, by where the resolved binary lives (not by package manager): winget or brew only when it came from them.
+export function rtkUpdateAdvice(bin, { localAppData, brewPrefixes = ['/opt/homebrew', '/usr/local/Cellar'] } = {}) {
+  const norm = (p) => String(p).replace(/\//g, '\\').toLowerCase().replace(/\\+$/, '');
+  const under = (p, dir) => Boolean(p && dir) && norm(p).startsWith(`${norm(dir)}\\`);
+  if (under(bin, localAppData && `${localAppData}\\Microsoft\\WinGet`)) return 'winget upgrade --id rtk-ai.rtk -e';
+  if (brewPrefixes.some((d) => under(bin, d))) return 'brew upgrade rtk';
+  const from = `from https://github.com/rtk-ai/rtk/releases`;
+  return bin ? `replace ${bin} with rtk ${rtkPin().version} ${from}` : `install rtk ${rtkPin().version} ${from}`;
+}
+
+// A step recorded under another Node version is the same step: `install context-mode on Node 22.20.0` matches a Node 24 run.
+// A step recorded under another Node counts as ours only while this Node does not already have the tool (#702).
+export const isSameStep = (recorded, desc, installedHere = false) => {
+  const m = /^(.*on Node )/.exec(desc);
+  return recorded === desc || (!installedHere && Boolean(m) && recorded.startsWith(m[1]));
+};
+
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));
 
 // Pin keys that differ from the tool name lean-agents saves in state.json options.tools.

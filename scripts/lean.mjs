@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -22,7 +22,7 @@ import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOp
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
-import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld } from './lib/pins.mjs';
+import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld, rtkUpdateAdvice, isSameStep } from './lib/pins.mjs';
 import { findNvm, installedNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
@@ -75,7 +75,7 @@ function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
     lang: null, home: os.homedir(), exec: true, shell: null, adhdAlways: null, ponytailMode: null,
-    networkPreset: null, networkFlags: {}, gh: null, bun: null, terminals: null, app: true, cursorApp: false, core: true,
+    networkPreset: null, networkFlags: {}, gh: null, bun: null, terminals: null, app: false, cursorApp: false, core: true,
   };
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
@@ -94,7 +94,8 @@ function parseArgs(argv) {
       case '--install-harness': o.installHarnesses = list(next()); break;
       case '--bun': o.bun = true; break;
       case '--no-bun': o.bun = false; break;
-      case '--no-app': o.app = false; break;
+      case '--no-app': o.app = false; break; // the default; kept as an alias
+      case '--antigravity-ide': o.app = true; break;
       case '--cursor-app': o.cursorApp = true; break;
       case '--privacy': o.privacy = next(); fromPrivacy(o.privacy); break;
       case '--gh': o.gh = true; break;
@@ -152,7 +153,8 @@ const HELP = `Usage: lean-agents [options]
   --install-harness claude,opencode-v2,antigravity  Experimental, not CI-proven: install missing harnesses at their pins; only lean-owned harnesses update or uninstall
   --gh / --no-gh         Install GitHub CLI (gh) if missing (default: on)
   --bun / --no-bun       Install Bun for Context Mode (default: on)
-  --no-app               Skip Antigravity IDE app install
+  --antigravity-ide      also install the Antigravity IDE app (winget Google.AntigravityIDE / brew cask antigravity-ide)
+  --no-app               (default) no Antigravity IDE app; accepted alias
   --cursor-app           With Cursor: also install the Cursor app when missing (opt-in)
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
@@ -256,8 +258,11 @@ async function chooseNetwork(o, saved, p) {
   o.privacy = privacyOf(o.network);
 }
 
+// Settings keys an older release wrote for a tool that is gone; --update takes each back only while its value is still ours.
+const RETIRED_KEYS = { 'code-mode': [['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE']] };
+
 async function choose(o, saved) {
-  const p = await prompter(o.yes || (o.dryRun && !process.stdin.isTTY));
+  const p = await prompter(o.yes || (o.dryRun && (o.json || !process.stdin.isTTY)));
   if (!o.agents) {
     o.agents = saved?.agents ?? [];
     if (!saved) {
@@ -273,7 +278,10 @@ async function choose(o, saved) {
   for (const a of o.agents) if (!ADAPTERS[a]) throw new Error(`agent "${a}" is not supported (available: ${Object.keys(ADAPTERS).join(', ')})`);
 
   const known = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
+  const removed = (saved?.tools ?? []).filter((t) => !known.includes(t));
+  o.retiredKeys = removed.flatMap((t) => RETIRED_KEYS[t] ?? []);
   if (!o.tools) {
+    for (const t of removed) console.log(`${t} was removed in 2.0: removing its settings`);
     o.tools = saved?.tools ? saved.tools.filter((t) => known.includes(t)) : (o.core ? [...MINIMAL_TOOLS] : []);
     if (!saved) {
       const offered = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -454,6 +462,10 @@ function buildPlan(o) {
   return { planned: plan(actions, writeRoots(o), readState(o.home)?.files), commands, warnings };
 }
 
+// A prereq already on PATH is skipped, unless the tool is its own binary (rtk) and its pin moved. npx and uvx tools share a
+// runner, so a moved pin needs no step of its own.
+const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool));
+
 function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   const out = [];
@@ -470,7 +482,7 @@ function prereqCommands(o, behind = new Set()) {
       continue;
     }
     const p = prereqFor(t, pm);
-    if (!p || (which(p.bin) && !behind.has(t))) continue;
+    if (!p || prereqSkip({ tool: t, bin: p.bin }, behind)) continue;
     if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin, ...(ocTool(t) && { opencode: true }) });
     else out.push({ tool: t, desc: `${p.bin} is missing: install it from ${p.manual}`, run: [], undo: [], manual: true, optional: t === 'gh', bin: p.bin });
   }
@@ -566,10 +578,7 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = []) {
   console.log('');
 }
 
-const rtkUpdateHow = () => {
-  const pm = packageManager();
-  return pm === 'brew' ? 'brew upgrade rtk' : pm === 'winget' ? 'winget upgrade --id rtk-ai.rtk -e' : prereqFor('rtk', pm).manual;
-};
+const rtkUpdateHow = () => rtkUpdateAdvice(which('rtk'), { localAppData: process.env.LOCALAPPDATA, brewPrefixes: [process.env.HOMEBREW_PREFIX, '/opt/homebrew', '/usr/local/Cellar'].filter(Boolean) });
 
 function stopStartedOpenCode(o, before) {
   if (!o.exec || o.dryRun) return;
@@ -582,7 +591,7 @@ function stopStartedOpenCode(o, before) {
 }
 
 async function install(o) {
-  if (o.json && !o.yes) throw new Error('--json needs --yes: the menus would write questions to stdout');
+  if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
   const saved = o.command === 'update' ? readState(o.home) : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
@@ -705,24 +714,27 @@ async function install(o) {
   }
   const tail = [];
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${c.desc}. full output: ${tilde(logFile, o.home)}`);
-  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !(c.bin && !behind.has(c.tool) && which(c.bin)) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
+  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
-  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? '✓' : '✗'}`, { home: o.home }));
+  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
   const previous = readState(o.home);
   if (previous?.files) {
     const retiring = retiringNames(o);
     const dirs = new Set(previous.files.filter((e) => retiring.includes(path.basename(e.path))).map((e) => path.dirname(e.path)));
-    const r = retireOwned(previous.files, retiring);
+    const r = retireOwned(previous.files, retiring, o.retiredKeys);
     previous.files = r.files;
     for (const f of r.removed) {
       const reason = path.basename(f) === 'lean-copilot-usage-statusline.mjs' ? 'copilot-usage is OpenCode-only' : 'no longer planned';
       console.log(`  removed ${tilde(f, o.home)} (${reason})`);
     }
-    planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && dirs.has(path.dirname(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
+    // A planned write holds the text read at plan time: re-plan the JSON files this pass changed on disk.
+    planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && (dirs.has(path.dirname(x.path)) || r.touched.includes(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
   }
   const files = [];
   const ran = [];
   let failed = 0;
+  // Tools left as they are (lean-agents did not install them): their pin stays the old one.
+  const kept = new Set();
   let finished = false;
   const tracked = () => [...(previous?.files ?? []), ...files];
   const snap = () => new Map(tracked().map((f) => [f.path, fs.existsSync(f.path) && fs.statSync(f.path).isFile() ? sha(fs.readFileSync(f.path, 'utf8')) : null]));
@@ -753,7 +765,7 @@ async function install(o) {
       installedAt: previous?.installedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       // A deferred or failed optional step keeps the old pin, so --doctor lists it as behind and --update retries it.
-      pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
+      pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || kept.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
       options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null },
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       files: [...(previous?.files ?? []), ...files],
@@ -771,7 +783,8 @@ async function install(o) {
         }
         return tracked;
       })(),
-      commands: [...(previous?.commands ?? []).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || r.desc === c.desc)), ...ran],
+      // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || r.desc === c.desc)), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -789,13 +802,13 @@ async function install(o) {
     const errors = [];
     if (o.exec) {
       for (const [i, c] of commands.entries()) {
-        if (c.bin && !behind.has(c.tool) && which(c.bin)) continue;
+        if (prereqSkip(c, behind)) continue;
         if (c.manual) { console.log(`! ${c.desc}`); if (!c.optional) { failed++; errors.push(c.desc); } continue; }
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
         if (there) {
           if (!behind.has(c.tool)) continue;
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
-          if (!previous?.commands?.some((r) => r.ok && r.desc === c.desc)) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); continue; }
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
           if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
@@ -892,9 +905,10 @@ async function uninstall(o) {
     console.log(`- undo: ${c.desc ?? c.agent ?? 'command'}`);
     const bad = [];
     for (const argv of c.undo) {
-      const key = JSON.stringify([argv, c.env ?? null]);
+      const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
+      const key = JSON.stringify([cmd, c.env ?? null]);
       if (undone.has(key)) continue;
-      if (run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
+      if (run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
       else bad.push(argv);
     }
     if (bad.length) {
@@ -994,9 +1008,10 @@ async function removeTools(o) {
   for (const c of [...cmds].reverse()) {
     console.log(`- undo: ${c.desc}`);
     const ok = c.undo.every((argv) => {
-      const key = JSON.stringify([argv, c.env ?? null]);
+      const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
+      const key = JSON.stringify([cmd, c.env ?? null]);
       if (undone.has(key)) return true;
-      const done = run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
+      const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
     });
