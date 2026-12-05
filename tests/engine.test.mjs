@@ -15,6 +15,10 @@ import { detectTerminals, terminalCommands, gitBashActions, stillNeeded, shellNo
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { shellEdit } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { npmSpec, PINS } from '../scripts/lib/pins.mjs';
+import { resolveWindowsContextMode } from '../scripts/lib/node-runtime.mjs';
+import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
+import { leanTeamCommands } from '../scripts/lib/lean-team.mjs';
+import { egmCommands } from '../scripts/lib/egm.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'vertex-gemini'];
@@ -128,6 +132,20 @@ test('--uninstall --dry-run lists what it undoes without running commands', () =
   assert.match(out, /Nothing changed\./);
 });
 
+test('uninstall runs harness undos after plugin and MCP undos', () => {
+  const home = userHome();
+  lean(home, ALL);
+  const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  state.commands = [
+    { desc: 'remove Claude MCP', undo: [['claude', 'mcp', 'remove', 'example']] },
+    { desc: 'install Claude harness', harness: 'claude', undo: [['npm', 'rm', '-g', 'claude']] },
+  ];
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+  const out = lean(home, ['--uninstall', '--yes', '--no-exec', '--dry-run']);
+  assert.ok(out.indexOf('remove Claude MCP') < out.indexOf('install Claude harness'));
+});
+
 test('existing unmanaged agent files are not overwritten', () => {
   const home = userHome();
   fs.mkdirSync(path.join(home, '.claude', 'agents'));
@@ -174,10 +192,11 @@ test('core rules keep the full safety, subagent and explain wording', () => {
     'did, verified (command/result), pending',
     'at most one next step',
     'brief, skimmable',
+    'Checks: Prefer lint/tests/hooks over prose; make repeated corrections deterministic checks',
   ]) assert.ok(rules.includes(text), text);
   const core = fs.readFileSync(path.join(ROOT, 'core', 'AGENTS.md'), 'utf8');
   for (const placeholder of ['{{LANG_RULE}}', '{{SERENA_HINT}}', '{{TOOL_RULES}}']) assert.ok(core.includes(placeholder), placeholder);
-  assert.ok(Buffer.byteLength(core) <= 1600, 'core/AGENTS.md stays within the 1,600-byte limit');
+  assert.ok(Buffer.byteLength(core) <= 1800, 'core/AGENTS.md stays within the 1,800-byte limit');
 });
 
 test('AGENTS.es.md mirrors the English rules line for line, placeholders included', () => {
@@ -187,7 +206,9 @@ test('AGENTS.es.md mirrors the English rules line for line, placeholders include
   const slots = (rows) => rows.flatMap((line, i) => (line.match(/\{\{\w+\}\}/g) ?? []).map((p) => `${i}:${p}`));
   assert.equal(es.length, en.length, 'one Spanish line per English rule');
   assert.deepEqual(slots(es), slots(en), 'placeholders sit on the same lines');
-  assert.ok(fs.statSync(path.join(ROOT, 'core', 'AGENTS.es.md')).size <= 2000, 'core/AGENTS.es.md stays within the 2,000-byte limit');
+  assert.match(en.find((line) => line.startsWith('Checks:')) ?? '', /^Checks:/);
+  assert.match(es.find((line) => line.startsWith('Comprobaciones:')) ?? '', /^Comprobaciones:/);
+  assert.ok(fs.statSync(path.join(ROOT, 'core', 'AGENTS.es.md')).size <= 2200, 'core/AGENTS.es.md stays within the 2,200-byte limit');
 });
 
 test('rules say when to use each installed tool', () => {
@@ -444,13 +465,14 @@ test('Antigravity: files, kept user values, full uninstall', () => {
   assert.deepEqual(after, before);
 });
 
-test('--all-tools leaves out opt-in tools; --tools adds them', () => {
+test('--all-tools leaves out opt-in and experimental tools; --tools adds them', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const all = lean(home, [...NEW, '--dry-run']);
-  assert.ok(!/tools: .*playwright-extension/.test(all));
+  assert.ok(!/tools: .*(playwright-extension|ponytail|i-have-adhd)/.test(all));
   assert.match(all, /tools: .*serena/);
-  const some = lean(home, [...NEW, '--dry-run', '--tools', 'playwright-extension']);
+  const some = lean(home, [...NEW, '--dry-run', '--tools', 'playwright-extension,ponytail']);
   assert.match(some, /tools: .*playwright-extension/);
+  assert.match(some, /tools: .*ponytail/);
 });
 
 test('--no-core installs only the listed tools, and --update keeps it', () => {
@@ -511,11 +533,12 @@ function fakeNvm(versions, home) {
   }
   return dir;
 }
-const oldNode = (nvm, extra = {}) => ({ ...process.env, LEAN_AGENTS_NODE: '22.20.0', NVM_DIR: nvm, ...extra });
+// An empty NVM_HOME hides a real nvm-windows, which the engine scans wherever it lives.
+const oldNode = (nvm, extra = {}) => ({ ...process.env, LEAN_AGENTS_NODE: '22.20.0', NVM_DIR: nvm, NVM_HOME: '', ...extra });
 
 test('the engine drops Context Mode on an old Node without nvm, with the one-line reason', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const plan = (node) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: node, NVM_DIR: path.join(home, 'no-nvm') });
+  const plan = (node) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: node, NVM_DIR: path.join(home, 'no-nvm'), NVM_HOME: '' });
   const old = plan('22.23.4');
   assert.match(old, /context-mode needs Node >=24\.15\.0, found 22\.23\.4: skipped\. Install nvm or Node 24\.15\+, then run --update\./);
   assert.ok(!/tools: .*context-mode/.test(old));
@@ -897,7 +920,8 @@ test('VS Code Copilot: user MCP and strict settings, shared ~/.copilot files wri
   const mcp = parse(fs.readFileSync(path.join(user, 'mcp.json'), 'utf8')).servers;
   assert.equal(mcp.playwright.url, 'https://mine');
   assert.equal(mcp.serena.type, 'stdio');
-  assert.equal(mcp['context-mode'].command, 'npx');
+  // On Windows an already installed context-mode is run through node.exe directly, as the engine resolves it.
+  assert.equal(mcp['context-mode'].command, resolveWindowsContextMode()?.node ?? 'npx');
   const settings = parse(fs.readFileSync(path.join(user, 'settings.json'), 'utf8'));
   assert.equal(settings['editor.fontSize'], 14);
   assert.equal(settings['telemetry.telemetryLevel'], 'off');
@@ -1378,7 +1402,8 @@ test('Antigravity app and CLI install only through verified ids, else print the 
 test('core/pins.json: every pin has version, date and a CI job that exists; no plan fetches @latest or an unpinned skill', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   for (const [key, p] of Object.entries(PINS)) {
-    if (p.version !== 'script') assert.match(p.version, /^v?\d+\.\d+\.\d+$/, key);
+    // Installer scripts are pinned by SHA256, not by a version number; Warp releases are date-stamped.
+    if (p.version !== 'script' && key !== 'warp-app') assert.match(p.version, /^v?\d+\.\d+\.\d+$/, key);
     assert.match(p.verified, /^\d{4}-\d{2}-\d{2}$/, key);
     assert.ok(new RegExp(`^  ${p.ci}:`, 'm').test(ci), `${key}: no CI job ${p.ci}`);
   }
@@ -1387,7 +1412,8 @@ test('core/pins.json: every pin has version, date and a CI job that exists; no p
   const out = ['claude,cursor', 'opencode-v2,antigravity,vscode-copilot']
     .map((agents) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', agents, '--tools', tools, '--terminal', 'orca'])).join('\n');
   assert.ok(!/@latest/.test(out), 'plan contains @latest');
-  for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add \S+#[0-9a-f]{40}\b/, line);
+  // lean-update ships in this repo and pins its own release tag (core/pins.json note).
+  for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*)\b/, line);
 });
 
 test('--doctor reports no pin drift after install and a changed row when a recorded pin differs', () => {
@@ -1451,4 +1477,133 @@ test('--version prints the package.json version and writes nothing', () => {
   const out = lean(home, ['--version']);
   assert.equal(out.trim(), JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
   assert.deepEqual(fs.readdirSync(home), []);
+});
+
+
+const teamHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-team-'));
+const runTeam = (home, args) => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(ASKPASS|CONFIG_)/.test(key) && key !== 'LEAN_AGENTS_SKILL_SOURCE'));
+  return spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
+    encoding: 'utf8', env: { ...env, HOME: home, USERPROFILE: home, LEAN_AGENTS_NODE: process.execPath },
+  });
+};
+
+const install = (home, extra = []) => runTeam(home, [
+  '--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--agents', 'claude,opencode-v2,antigravity',
+  '--tools', 'egm,lean-team', ...extra,
+]);
+const roster = (home) => path.join(home, '.config', 'lean-agents', 'team.json');
+const teamCommand = (home) => path.join(home, '.config', 'opencode', 'commands', 'lean-team.md');
+
+function cleanTeamHome(home) { fs.rmSync(home, { recursive: true, force: true }); }
+
+test('dry run plans EGM commands and lean-team skill installs for each selected agent', () => {
+  const home = teamHome();
+  try {
+    const r = install(home, ['--dry-run', '--json']);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const plan = JSON.parse(r.stdout);
+    const egm = plan.commands.filter((c) => c.tool === 'egm');
+    assert.equal(egm.length, 2);
+    const claude = egm.find((c) => c.agent === 'claude');
+    assert.deepEqual(claude.run, [
+      ['claude', 'plugin', 'marketplace', 'add', 'google/elephant-goldfish-model#v0.1.1'],
+      ['claude', 'plugin', 'install', 'egm@egm'],
+    ]);
+    const claudePlan = claudeAdapter({
+      home, core: { agents: [], mcp: {} }, profile: null, rulesPath: '', adhdCommand: null,
+      opts: { tools: ['egm'], prior: [], terminals: [], network: { telemetry: 'on', outbound: 'on', autoUpdate: 'off' } },
+    });
+    const claudeUndo = claudePlan.commands.find((c) => c.tool === 'egm').undo;
+    assert.deepEqual(claudeUndo, [
+      ['claude', 'plugin', 'uninstall', 'egm@egm'],
+      ['claude', 'plugin', 'marketplace', 'remove', 'egm'],
+    ]);
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ extraKnownMarketplaces: { egm: { source: { source: 'github', repo: 'someone/egm' } } } }));
+    const keptMarketplace = claudeAdapter({
+      home, core: { agents: [], mcp: {} }, profile: null, rulesPath: '', adhdCommand: null,
+      opts: { tools: ['egm'], prior: [], terminals: [], network: { telemetry: 'on', outbound: 'on', autoUpdate: 'off' } },
+    });
+    const keptUndo = keptMarketplace.commands.find((c) => c.tool === 'egm').undo;
+    assert.deepEqual(keptUndo, [['claude', 'plugin', 'uninstall', 'egm@egm']]);
+    const agy = egm.find((c) => c.agent === 'antigravity');
+    assert.deepEqual(agy.run, []);
+    assert.match(agy.desc, /install by hand with `agy plugin install https:\/\/github.com\/google\/elephant-goldfish-model`/);
+    assert.deepEqual(egmCommands(['antigravity'])[0].run, []);
+    assert.deepEqual(egmCommands(['antigravity'])[0].undo, []);
+
+    const skills = plan.commands.filter((c) => c.tool === 'lean-team');
+    assert.deepEqual(skills.map((c) => c.desc), [
+      'lean-team skill for claude-code', 'lean-team skill for opencode', 'lean-team skill for antigravity-cli',
+    ]);
+    for (const c of skills) {
+      assert.equal(c.filesOnly, true);
+      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.1\.0$/);
+
+    }
+    assert.equal(leanTeamCommands(['claude'])[0].optional, true);
+    assert.deepEqual(leanTeamCommands(['claude'])[0].undo[0].slice(3), ['remove', 'lean-team', '-g', '-y']);
+    assert.ok(plan.files.some((f) => f.path.replace(/\\/g, '/').endsWith('/.config/lean-agents/team.json')));
+  } finally { cleanTeamHome(home); }
+});
+
+test('--all-tools excludes experimental EGM and its help hint is explicit', () => {
+  const home = teamHome();
+  try {
+    const r = runTeam(home, ['--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--all-tools']);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.ok(!JSON.parse(r.stdout).commands.some((command) => command.tool === 'egm'));
+    const help = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--help'], { encoding: 'utf8' });
+    assert.match(help.stdout, /--all-tools leaves out .*egm/);
+  } finally { cleanTeamHome(home); }
+});
+
+test('removing note-only EGM from Antigravity-only setup clears the saved tool', () => {
+  const home = teamHome();
+  try {
+    const installed = runTeam(home, ['--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--agents', 'antigravity', '--tools', 'egm']);
+    assert.equal(installed.status, 0, installed.stderr || installed.stdout);
+    const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
+    assert.ok(JSON.parse(fs.readFileSync(stateFile, 'utf8')).options.tools.includes('egm'));
+    const removed = runTeam(home, ['--remove-tools', 'egm', '--yes', '--no-exec']);
+    assert.equal(removed.status, 0, removed.stderr || removed.stdout);
+    assert.ok(!JSON.parse(fs.readFileSync(stateFile, 'utf8')).options.tools.includes('egm'));
+  } finally { cleanTeamHome(home); }
+});
+
+test('install writes the team roster and command; uninstall removes only unchanged defaults', () => {
+  const home = teamHome();
+  try {
+    fs.mkdirSync(path.dirname(roster(home)), { recursive: true });
+    fs.writeFileSync(roster(home), JSON.stringify({ orchestrator: { agent: 'my-agent', model: 'my-model' } }, null, 2) + '\n');
+    const r = install(home);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    let team = JSON.parse(fs.readFileSync(roster(home), 'utf8'));
+    assert.deepEqual(team.orchestrator, { agent: 'my-agent', model: 'my-model' });
+    assert.deepEqual(team.worker, { agent: 'opencode2', model: 'github-copilot/gpt-6-luna' });
+    assert.deepEqual(team.auditor, { agent: 'antigravity', model: 'gemini-4-neon-high' });
+    assert.deepEqual(team.security, team.auditor);
+    assert.deepEqual(team.po, { agent: 'claude', model: 'opus' });
+    assert.deepEqual(team.orchestratorAlternatives.map((x) => x.model), ['opus', 'gemini-4-neon-high', 'github-copilot/gpt-6.2-sol']);
+    assert.deepEqual(team.orchestratorAlternatives.map((x) => x.agent), ['claude', 'antigravity', 'opencode2']);
+    assert.match(fs.readFileSync(teamCommand(home), 'utf8'), /managed by lean-agents/);
+    const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
+    let output = '';
+    const write = process.stdout.write;
+    process.stdout.write = (text) => { output += text; return true; };
+    try { doctor({ home, state, exec: false, nodeVersion: '24.22.2', json: true, env: { HOME: home, USERPROFILE: home } }); }
+    finally { process.stdout.write = write; }
+    assert.match(JSON.parse(output).rows.find((x) => x.item === 'lean-team command (opencode-v2)').detail, /skill missing/);
+    team.auditor = { agent: 'user-auditor', model: 'user-model' };
+    fs.writeFileSync(roster(home), JSON.stringify(team, null, 2) + '\n');
+    const u = runTeam(home, ['--uninstall', '--yes', '--no-exec']);
+    assert.equal(u.status, 0, u.stderr || u.stdout);
+    assert.equal(fs.existsSync(teamCommand(home)), false);
+    team = JSON.parse(fs.readFileSync(roster(home), 'utf8'));
+    assert.deepEqual(team, {
+      orchestrator: { agent: 'my-agent', model: 'my-model' },
+      auditor: { agent: 'user-auditor', model: 'user-model' },
+    });
+  } finally { cleanTeamHome(home); }
 });

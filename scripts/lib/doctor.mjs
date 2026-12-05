@@ -1,19 +1,22 @@
 // Doctor: compares what lean-agents installed with what is on disk and what the agents load.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { sha, homeRel, userHash, hasMark } from './fsops.mjs';
-import { PINS, behindPins, nodeRange, rtkPin, rtkTooOld } from './pins.mjs';
-import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome } from './system.mjs';
+import { PINS, behindPins, nodeRange, npmSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, installedNodes, nodeFloorFix } from './node-runtime.mjs';
 import { mcpLaunches, classify, duplicateSkills, skillDirs } from './inventory.mjs';
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
 import { leftovers } from './parallel.mjs';
-import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotMeterShape } from './adapters/opencode-v2.mjs';
+import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotMeterShape, dcpTuiActions, serverDcpSpecs } from './adapters/opencode-v2.mjs';
+import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
+import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -163,6 +166,14 @@ export function doctor(opts) {
 function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null }) {
   const rows = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
+  const harnesses = { ...(state?.harnesses ?? {}) };
+  const harnessesRequired = new Set();
+  if (!state && exec) Object.assign(harnesses, detectHarnesses({ home, platform, env, state: state?.harnesses, exists: fsx.existsSync, system: home === os.homedir() }));
+  if (state?.options?.agents) {
+    for (const [agent, id] of [['claude', 'claude'], ['opencode-v2', 'opencode-v2'], ['antigravity', 'antigravity'], ['vscode-copilot', 'vscode']]) {
+      if (state.options.agents.includes(agent)) harnessesRequired.add(id);
+    }
+  }
 
   const active = (exec && /\d+\.\d+\.\d+/.exec(version('node') ?? '')?.[0]) || nodeVersion;
   const floor = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node;
@@ -181,6 +192,12 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const network = o.network ?? fromPrivacy(o.privacy) ?? {};
     const q = (argv, timeout) => run(argv, timeout, childEnv(network));
     const withMcp = network.outbound !== 'off';
+    const detectedHarnesses = exec ? detectHarnesses({ home, platform, env, state: state.harnesses, exists: fsx.existsSync, system: home === os.homedir(), q: (argv) => q(argv) }) : {};
+    if (exec) {
+      for (const [id, h] of Object.entries(state.harnesses ?? {})) if (!detectedHarnesses[id]) harnesses[id] = { ...h, version: null, path: null };
+      Object.assign(harnesses, detectedHarnesses);
+    }
+    for (const id of harnessesRequired) harnesses[id] ??= { version: null, path: null, source: 'unknown', owner: state.harnesses?.[id]?.owner ?? 'yours' };
     const nodeNote = o.tools.includes('context-mode') && !state.toolNode && !satisfies(nodeVersion, nodeRange('context-mode')) ? nodeSkipLine('context-mode', nodeRange('context-mode'), nodeVersion) : '';
     if (nodeNote) o.tools = o.tools.filter((t) => t !== 'context-mode');
 
@@ -195,6 +212,25 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const pn = projectNode({ cwd, home, nodeVersion: active, fsx });
     if (pn) add(pn.item, pn.status, pn.detail);
     if (nodeNote) add('context-mode', 'note', nodeNote);
+    // #572: skills are slash commands in every agent but OpenCode, which gets a command file.
+    const hasSkill = ownSkills(state).has('lean-update');
+    for (const a of o.agents) {
+      const cmd = path.join(configHome(home), 'opencode', 'commands', 'lean-update.md');
+      const fileOk = fsx.existsSync(cmd) && hasMark(fsx.readFileSync(cmd, 'utf8'));
+      const ok = hasSkill && (a !== 'opencode-v2' || fileOk);
+      const missing = !hasSkill ? 'skill missing; run lean-agents --update' : 'command file missing; run lean-agents --update';
+      add(`lean-update command (${a})`, ok ? 'ok' : 'note', ok ? `/lean-update (${a === 'opencode-v2' ? 'command file' : 'skill'})` : missing);
+    }
+    if (o.tools.includes('lean-team')) {
+      const hasTeamSkill = ownSkills(state).has('lean-team');
+      for (const a of o.agents) {
+        const cmd = path.join(configHome(home), 'opencode', 'commands', 'lean-team.md');
+        const fileOk = fsx.existsSync(cmd) && hasMark(fsx.readFileSync(cmd, 'utf8'));
+        const ok = hasTeamSkill && (a !== 'opencode-v2' || fileOk);
+        const missing = !hasTeamSkill ? 'skill missing; run lean-agents --update' : 'command file missing; run lean-agents --update';
+        add(`lean-team command (${a})`, ok ? 'ok' : 'note', ok ? `/lean-team (${a === 'opencode-v2' ? 'command file' : 'skill'})` : missing);
+      }
+    }
     const shell = shellNotice();
     if (shell) add('shell', shell.ok ? 'ok' : 'note', shell.text);
     if (o.terminals?.length) add('terminals', 'ok', `integrations for ${o.terminals.join(', ')}`);
@@ -214,10 +250,14 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     for (const [k, v] of drift) add(`pin ${k}`, 'changed', `installed ${v}, core/pins.json has ${PINS[k].version} (run --update)`);
     if (state.pins && !drift.length) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);
     for (const c of state.commands) add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
+    if (o.tools.includes('i-have-adhd')) {
+      const reset = adhdSkillFiles(home).filter((f) => fs.readFileSync(f, 'utf8').includes('disable-model-invocation: true'));
+      if (reset.length) add('i-have-adhd skill', 'changed', 'a plugin update reset it; run --update');
+    }
     if (o.agents.includes('vscode-copilot')) add('Copilot extension', 'skipped', 'managed by VS Code, not lean-agents: install and update it from the Extensions view');
     if (exec) {
-      for (const [bin, tool] of [['claude', 'claude'], ['opencode', 'opencode-v2'], ['agy', 'antigravity'], ['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
-        const needed = o.agents.includes(tool) || o.tools.includes(tool);
+      for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
+        const needed = o.tools.includes(tool);
         if (!needed) continue;
         if (bin === 'context-mode' && state.toolNode?.version) {
           const nvm = findNvm({ env, home, platform, realHome: env.HOME || env.USERPROFILE || home });
@@ -236,7 +276,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         if (bin === 'rtk' && rtkTooOld(v)) { add('rtk on PATH', 'error', `${v}, older than ${rtkPin().min} (lean-agents min): update it and make it first on PATH`); continue; }
         add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, v ? 'ok' : 'error', v ?? 'not found');
       }
-      for (const [bins, agent] of [[['code', 'code-insiders'], 'vscode-copilot'], [['cursor-agent'], 'cursor']]) {
+      for (const [bins, agent] of [[['cursor-agent'], 'cursor']]) {
         if (!o.agents.includes(agent)) continue;
         let hit = null;
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
@@ -252,8 +292,17 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       }
       if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
+      // npx may have to download, which takes longer than a local check.
+      if (o.tools.includes('codeburn')) {
+        if (!withMcp) add('codeburn runs', 'skipped', 'network off (outbound off): npx not run');
+        else {
+          const r = q(['npx', '-y', npmSpec('codeburn'), '--version'], 120000);
+          add('codeburn runs', r.ok ? 'ok' : 'error', r.ok ? '' : npxFailDetail(r.out, { home, env }));
+        }
+      }
     }
   }
+  for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform)) add(row.item, row.status, row.detail);
   checkAntigravityIde({ home, exec, run, platform, fsx }, add);
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
   checkContextModeAgent(nodes, add, { home, platform });
@@ -265,7 +314,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   for (const line of netRows) add('network env', 'ok', line);
   const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing');
   const behind = state ? behindPins(state) : [];
-  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, rows }, null, 2)}\n`);
+  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows }, null, 2)}\n`);
   else if (collect) collect.push(...rows);
   else print(rows);
   return ok;
@@ -334,6 +383,48 @@ function checkOpenCode(o, add, q, home, fsx) {
   add('opencode rules loaded', instr ? 'ok' : 'error', instr ? '' : 'instructions entry missing');
 }
 
+// Dependencies of a cached package that do not resolve from it the way Node walks node_modules, up to `root`. Optional and peer ones are skipped.
+function missingDeps(pkgDir, root, fsx, seen = new Set(), depth = 0) {
+  let pkg;
+  try { pkg = JSON.parse(fsx.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')); } catch { return []; }
+  if (depth > 4) return [];
+  const miss = [];
+  for (const dep of Object.keys(pkg.dependencies ?? {})) {
+    let found = null;
+    for (let d = pkgDir; ; d = path.dirname(d)) {
+      const cand = path.join(d, 'node_modules', dep);
+      if (fsx.existsSync(path.join(cand, 'package.json'))) { found = cand; break; }
+      if (d === root || d === path.dirname(d)) break;
+    }
+    if (!found) miss.push(dep);
+    else if (!seen.has(found)) { seen.add(found); miss.push(...missingDeps(found, root, fsx, seen, depth + 1)); }
+  }
+  return [...new Set(miss)];
+}
+
+// DCP on OpenCode 2 (#212): registered spec vs pin, the cached version that spec loads, missing dependencies. OpenCode 2.2.7 caches it in
+// `$XDG_CACHE_HOME/opencode/npm/<scope>/<base>@<spec>/<id>/node_modules/<pkg>`, newest `<id>` (docs/compatibility.md, Plugin health). null: DCP not in config.
+export function dcpHealthRow({ home, fsx = fs }) {
+  const { source: name, version: pin } = PINS['opencode-dcp'];
+  const [spec] = serverDcpSpecs(path.join(configHome(home), 'opencode'), fsx);
+  if (!spec) return null;
+  const want = spec.slice(name.length + 1) || 'latest';
+  const [scope, base] = name.split('/');
+  const wrap = path.join(envDir(home, 'XDG_CACHE_HOME', path.join(home, '.cache')), 'opencode', 'npm', scope, `${base}@${want}`);
+  const ls = (d) => { try { return fsx.readdirSync(d); } catch { return []; } };
+  const num = (x) => (/^\d+$/.test(x) ? Number(x) : -1);
+  const id = ls(wrap).filter((x) => ls(path.join(wrap, x)).includes('node_modules')).sort((a, b) => num(b) - num(a) || b.localeCompare(a))[0];
+  const pkgDir = id && path.join(wrap, id, 'node_modules', scope, base);
+  let resolved = null;
+  try { resolved = JSON.parse(fsx.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version ?? '?'; } catch { /* not cached yet */ }
+  const miss = resolved ? missingDeps(pkgDir, path.join(wrap, id), fsx) : [];
+  const floating = want === 'latest';
+  const detail = `registered: ${spec} (pin ${pin}) ; resolved: ${resolved ?? 'not in cache'}`;
+  if (miss.length) return { status: 'error', detail: `${detail} ; missing: ${miss.join(', ')}. Fix: close OpenCode, move ${homeRel(path.join(wrap, id), home)} aside, start OpenCode so it installs again` };
+  if (floating) return { status: 'changed', detail: `${detail}. Fix: run lean-agents --update to pin it` };
+  return { status: 'ok', detail };
+}
+
 function openCodeTuiRows({ home, state, platform = process.platform, fsx = fs }, add) {
   const dir = path.join(configHome(home), 'opencode');
   const cli = path.join(dir, 'cli.json');
@@ -347,6 +438,12 @@ function openCodeTuiRows({ home, state, platform = process.platform, fsx = fs },
       if (fsx.existsSync(f)) add(`OpenCode ${name}`, 'changed', `stale: OpenCode 2 reads cli.json, not this file. Fix: delete ${rel(f)} by hand once you need nothing from it; lean-agents never deletes it`);
     }
   }
+  const dup = dcpTuiActions(dir, { fsx }).map((a) => path.basename(a.path));
+  if (dup.length) {
+    add('DCP extra TUI entry', 'changed', `DCP is listed in opencode.jsonc and ${dup.join(' and ')}; opencode.jsonc already loads it. Fix: run lean-agents --update (it removes the extra entries, backed up). OpenCode 2.2.7 may still list /dcp twice: DCP registers a server and a TUI command (upstream)`);
+  }
+  const dcp = dcpHealthRow({ home, fsx });
+  if (dcp) add('DCP', dcp.status, dcp.detail);
   const seen = new Set();
   for (const p of localPluginFiles(dir, { fsx, home })) {
     if (seen.has(p.file) || !legacyTuiShape(p.text)) continue;

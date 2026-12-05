@@ -127,10 +127,30 @@ function removeArrayValue(text, keyPath, value) {
   const index = kids.findIndex((n) => JSON.stringify(parse(text.slice(n.offset, n.offset + n.length))) === JSON.stringify(value));
   if (index < 0) return null;
   const node = kids[index];
-  if (kids.length === 1) return { text: text.slice(0, node.offset) + text.slice(node.offset + node.length), index };
-  if (index < kids.length - 1) return { text: text.slice(0, node.offset) + text.slice(kids[index + 1].offset), index };
-  const prev = kids[index - 1];
-  return { text: text.slice(0, prev.offset + prev.length) + text.slice(node.offset + node.length), index };
+  const end = node.offset + node.length;
+  // The value and its own comma go; comments and the neighbours' layout stay. No comma after: the last element, so the
+  // comma before it goes instead. A value alone on its line takes the line with it.
+  const cut = (s, from, to) => {
+    const lead = /[ \t]*$/.exec(s.slice(0, from))[0].length;
+    const trail = /^[ \t]*\r?\n/.exec(s.slice(to));
+    if (trail && s[from - lead - 1] === '\n') return s.slice(0, from - lead) + s.slice(to + trail[0].length);
+    return s.slice(0, from) + s.slice(to);
+  };
+  // Whitespace and comments up to a comma: a comment may sit between a value and its comma.
+  const COMMA = /^((?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*),/;
+  const comma = COMMA.exec(text.slice(end));
+  if (comma) {
+    const to = end + comma[0].length;
+    return { text: cut(text, node.offset, to + (/^[ \t]+(?=\S)/.exec(text.slice(to))?.[0].length ?? 0)), index };
+  }
+  if (index === 0) return { text: cut(text, node.offset, end), index };
+  const prevEnd = kids[index - 1].offset + kids[index - 1].length;
+  const gap = text.slice(prevEnd, node.offset);
+  if (/^\s*,\s*$/.test(gap)) return { text: text.slice(0, prevEnd) + text.slice(end), index };
+  // A comment between the previous element and this one stays: drop only the comma before it, then the value.
+  const at = prevEnd + COMMA.exec(gap)[1].length;
+  const s = text.slice(0, at) + text.slice(at + 1);
+  return { text: cut(s, node.offset - 1, end - 1), index };
 }
 
 // Returns { text, applied: [edit], kept: [{path, value}] }.
@@ -432,19 +452,21 @@ export function describe(planned, home, brief = false, platform = process.platfo
     .join('\n');
 }
 
+function saveBackup(file, text, backupDir, home) {
+  const rel = home && (file === home || file.startsWith(home + path.sep)) ? path.relative(home, file) : file.replace(/^[A-Za-z]:/, '').replace(/^[\\/]+/, '');
+  const backup = path.join(backupDir, rel);
+  privateDir(path.dirname(backup), path.dirname(backupDir));
+  writePrivate(backup, text);
+  return backup;
+}
+
 // Write planned changes. Returns state entries for uninstall; a caller that passes `entries` keeps what was written if a later write throws.
 export function apply(planned, backupDir, home, roots = [home], entries = []) {
   for (const p of planned) {
     if (p.status === 'skip' || p.status === 'unchanged') continue;
     const blocked = unsafe(p.path, roots);
     if (blocked) throw new Error(`refusing to write ${p.path}: ${blocked}`);
-    let backup = null;
-    if (p.before !== null && !p.noBackup) {
-      const rel = home && (p.path === home || p.path.startsWith(home + path.sep)) ? path.relative(home, p.path) : p.path.replace(/^[A-Za-z]:/, '').replace(/^[\\/]+/, '');
-      backup = path.join(backupDir, rel);
-      privateDir(path.dirname(backup), path.dirname(backupDir));
-      writePrivate(backup, p.before);
-    }
+    const backup = p.before !== null && !p.noBackup ? saveBackup(p.path, p.before, backupDir, home) : null;
     // The folders this write creates, deepest first: undo removes them again once they are empty (#223).
     const dirs = [];
     for (let d = path.dirname(p.path); !fs.existsSync(d); d = path.dirname(d)) dirs.push(d);
@@ -484,6 +506,44 @@ export function retireOwned(entries, names) {
     return { ...e, applied: rest, ...(untouched && { hash: sha(text) }) };
   });
   return { files, removed };
+}
+
+// --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
+// entry's backup is the file as the entry before it left it, so the edits come out of those backups too and every hash moves with
+// its stage: doctor stays quiet and --uninstall still restores the user's original byte for byte. Returns the updated entries.
+export function revertToolEdits(entries, file, tools, { roots = [], backupDir = null, home = null } = {}) {
+  const isOurs = (a) => tools.includes(a.tool);
+  const chain = entries.filter((e) => e.path === file);
+  const now = read(file);
+  if (now === null || !chain.length) return entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) } : e));
+  const blocked = unsafe(file, roots);
+  if (blocked) throw new Error(`refusing to write ${file}: ${blocked}`);
+  // The file as chain[i] left it: the next readable backup, minus the edits written after i. A backup-less entry (a file we created) is
+  // rebuilt from the file itself the same way.
+  const stageAfter = (i) => {
+    let k = i + 1;
+    while (k < chain.length && !(chain[k].backup && fs.existsSync(chain[k].backup))) k++;
+    let text = k < chain.length ? read(chain[k].backup) : now;
+    for (let j = k - 1; j > i; j--) text = revertJsonEdits(text, chain[j].applied ?? []);
+    return text;
+  };
+  // Entry i's stage holds only the edits of entries 0..i: reverting later ones on it would touch keys the user may have since changed.
+  const stages = chain.map((_, i) => stageAfter(i));
+  const texts = chain.map((_, i) => revertJsonEdits(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter(isOurs))));
+  const updated = new Map();
+  chain.forEach((e, i) => {
+    const next = { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) };
+    if (sha(stages[i]) === e.hash) next.hash = sha(texts[i]);
+    const u = e.userHash && Array.isArray(e.ignore) && e.ignore.every((x) => Array.isArray(x?.path)) && userHash(stages[i], e.ignore) === e.userHash && userHash(texts[i], e.ignore);
+    if (u) next.userHash = u;
+    updated.set(e, next);
+    const later = chain[i + 1];
+    if (later?.backup && fs.existsSync(later.backup) && texts[i] !== stages[i]) writePrivate(later.backup, texts[i]);
+  });
+  if (backupDir) saveBackup(file, now, backupDir, home);
+  const final = texts.at(-1);
+  if (final !== now) fs.writeFileSync(file, final);
+  return entries.map((e) => updated.get(e) ?? e);
 }
 
 // Undo state entries. If the user edited a file after install, remove only our parts.

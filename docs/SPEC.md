@@ -25,15 +25,15 @@ Repeat the same prompt for each session. Each session must leave the repository 
 - Supported today (since v2.0.0): **macOS and Windows only** (Linux is not supported since 2.0.0) and **OpenCode 2.x only** (OpenCode 1.x, 1.x→2.x migration, and GitHub Copilot CLI were removed in 2.0.0). Tier 1: Claude Code, OpenCode 2.x; Tier 2: Antigravity (CLI & IDE), VS Code Copilot, Cursor.
 - Antigravity (`agy`) facts verified on 1.4.12: see `docs/compatibility.md`. Does not prove model choice or Antigravity rule and skill loading without a login.
 - Negative checks in test scripts must not start with `! `: `set -e` ignores that. Use `refute` or `if`.
-- OpenCode 1.x and DCP were removed in 2.0.0 (#663); lean-agents configures OpenCode 2.x only (see `CHANGELOG.md`).
+- OpenCode 1.x was removed in 2.0.0 (#663); lean-agents configures OpenCode 2.x only (see `CHANGELOG.md`). DCP, Ponytail, i-have-adhd, Codeburn and the Orca/Warp app installers, also pruned in #663, are restored as opt-in tools (DCP on OpenCode 2 only).
 - OpenCode 2 facts verified on 2.2.5 and 2.2.7: native keys are `agents` (not `agent`), top-level `policies`, `plugins`, `mcp.servers`, `compaction.buffer`, `update`, `share`. `opencode debug config` prints a JSON array of config sources (`{type, path, info}`); `opencode debug agents` lists agents.
 - Token-savings benchmark: published in 2.0.0 on OpenCode v2.2.7 (`docs/benchmark.md`, `docs/benchmarks/2026-11-28-v2/`). `release.yml`, the banner, and the demo GIF exist. Release tags are the owner's step.
-- Session 8 research is done (2026-11-03, Orca `v1.4.247`): `docs/compatibility.md` "Terminals". Orca's default permission mode adds no bypass flag; only Yolo adds one. Since 2.0.0, Warp and Orca are config-only integrations (terminal desktop app installers were removed in 2.0.0).
+- Session 8 research is done (2026-11-03, Orca `v1.4.247`): `docs/compatibility.md` "Terminals". Orca's default permission mode adds no bypass flag; only Yolo adds one. Warp and Orca integrations are config-only by default; the desktop apps install only with `--install-terminal orca|warp|both` (removed in 2.0.0, restored).
 - Testing policy: the owner does not test on their working machines. Every claim is proven in CI with throwaway HOME directories and real binaries (`tests/real-opencode.sh`, `tests/real-windows.ps1`).
 - Commits are authored by the owner (`git config user.name/user.email` set to their GitHub no-reply address) with a `Co-Authored-By` trailer for the agent.
 - Since session 6: Node.js 22.20+ (20.12+ before 0.6.0) and one more dependency, `@clack/prompts` (menus only on a real terminal). Network choices live in `scripts/lib/network.mjs` (`options.network` in `state.json`, `privacy` derived from it, so adapters can still read `opts.privacy`); undocumented settings in `scripts/lib/unverified.mjs` are never configured, only saved as user notes under `~/.config/lean-agents/notes/`.
 - Session 7 (2026-11-03): adapters `vscode-copilot` and `cursor`, `--project <dir>` team mode. Cursor user rules have no file (settings UI only). The VS Code user `mcp.json` path was proven by `code --add-mcp` in historical pre-2.0.0 `real-vscode` (macOS, Linux); Copilot Chat ships built into VS Code; Cursor skills land in `~/.agents/skills`.
-- Latest release: **2.0.4** (2026-11-29, Windows version-probe quoting fix, see `CHANGELOG.md`). Earlier: 2.0.3 (2026-11-29, re-ship of the unpublished 2.0.2), 2.0.1 (2026-11-29), 2.0.0 (2026-11-28, scope prune to macOS + Windows and OpenCode 2.x only + measured token-savings benchmark), 1.4.0 (2026-11-28), 1.3.0 (2026-11-27), 1.2.5 (2026-11-27), 1.2.4 (2026-11-27), 1.2.3 (2026-11-26), 1.2.2 (2026-11-26), 1.2.1 (2026-11-25), 1.2.0 (2026-11-24), 1.1.0 (2026-11-23), 1.0.0 (2026-11-20), 0.8.0 (2026-11-12), 0.7.0 and 0.6.0 (2026-11-06, minimum Node 22.20, breaking), 0.5.0 (2026-11-04). On hold: Session 9. `docs/ROADMAP.md` maps each issue to its release.
+- Latest release: **2.0.5** (2026-11-29, `--doctor` Cursor duplicates, Windows long-path display, `--update` inside OpenCode, see `CHANGELOG.md`). Session 527 (`session-527-kit`) is **2.1.0**: restored tools (DCP, Ponytail, i-have-adhd, Codeburn, `/lean-update`, `--install-terminal`), harness tracking (`scripts/lib/harness.mjs`, experimental `--install-harness`), methodology (Checks line, planner = elephant, review = goldfish, optional EGM) and the `lean-team` skill. Development pauses after 2.1.0: only regression fixes, pin bumps and VERIFY resolutions. Earlier: 2.0.4 (2026-11-29, Windows version-probe quoting fix), 2.0.3 (2026-11-29, re-ship of the unpublished 2.0.2), 2.0.1 (2026-11-29), 2.0.0 (2026-11-28, scope prune to macOS + Windows and OpenCode 2.x only + measured token-savings benchmark), 1.4.0 (2026-11-28), 1.3.0 (2026-11-27), 1.2.5 (2026-11-27), 1.2.4 (2026-11-27), 1.2.3 (2026-11-26), 1.2.2 (2026-11-26), 1.2.1 (2026-11-25), 1.2.0 (2026-11-24), 1.1.0 (2026-11-23), 1.0.0 (2026-11-20), 0.8.0 (2026-11-12), 0.7.0 and 0.6.0 (2026-11-06, minimum Node 22.20, breaking), 0.5.0 (2026-11-04). On hold: Session 9. `docs/ROADMAP.md` maps each issue to its release.
 - Private terms are blocked by `scripts/check-private.sh` using the `PRIVATE_DENYLIST` repository secret in CI and a gitignored `.private-denylist` locally.
 
 ## 1. Product
@@ -58,7 +58,7 @@ Repeat the same prompt for each session. Each session must leave the repository 
 
 - **Privacy scrub.** This is a public repository. Never commit: personal usernames or home paths (use `~`, `$HOME`, `%USERPROFILE%`), employer names or employer-specific policies, internal/company MCP servers (issue trackers, wikis, test management tools of any company), cloud project IDs, regions tied to a person, emails, API keys, tokens, auth files. Write security rules generically ("your company's policy").
 - Run `scripts/check-private.sh` (section 12) before every commit. CI runs it too.
-- Do not install, recommend or configure these tools; mention them only in `docs/faq.md` under "Why not X": Oh My OpenAgent (OMO), Graphify (expensive graph generation; Serena replaces it). Warp and Orca are config-only integrations (terminal desktop app installers were removed in 2.0.0).
+- Do not install, recommend or configure these tools; mention them only in `docs/faq.md` under "Why not X": Oh My OpenAgent (OMO), Graphify (expensive graph generation; Serena replaces it). Warp and Orca desktop apps install only on request (`--install-terminal`); otherwise their integrations are config-only.
 - Every third-party tool gets: upstream link, license note, what it does in one line, and how to remove it.
 - Verify every install command, config key and CLI flag against the tool's current upstream docs at build time. Where this spec says **VERIFY**, you must check upstream and record the date checked in `docs/compatibility.md`. Do not invent flags.
 - Keep comments and docs in English. Spanish lives only in `README.es.md` and in the optional `--lang es` rule translation.
@@ -181,7 +181,10 @@ When piped, the script clones (or downloads a release tarball of) the repo to `~
 | Tier | Contents | Default |
 | --- | --- | --- |
 | Minimal | Global rules (`core/AGENTS.md`), tiered subagents, compaction settings, output limits (`BASH_MAX_OUTPUT_LENGTH=15000`), RTK, Context Mode | Always |
-| Optional tools | Serena MCP, Playwright MCP, Ponytail, Caveman skills, i-have-adhd, Codeburn, Skills CLI + AutoSkills, GSD | Asked one by one; `--all-tools` selects all |
+| Optional tools | Serena MCP, Playwright MCP, Copilot usage (OpenCode 2), DCP (OpenCode 2), Caveman, Codeburn; experimental: Ponytail, i-have-adhd | Asked one by one; `--all-tools` selects all but the experimental ones and `playwright-extension` |
+| Experimental: EGM | Pinned Claude EGM plugin (`scripts/lib/egm.mjs`); Antigravity EGM stays manual | Off; opt in with `--tools egm` |
+| Harness tracking + experimental `--install-harness` | Tracking always records detected harness versions, paths, sources and ownership; `--install-harness` installs only missing harnesses | Tracking on; installs off, opt in with `--install-harness` |
+| lean-team | Shared `lean-team` skill and reversible role roster | Not experimental: part of `--all-tools`; or `--tools lean-team` |
 | Strict privacy | Section 11 | Off; one question or `--privacy strict` |
 
 ### 4.5 Doctor
@@ -466,7 +469,7 @@ Mark each `[x]` when merged.
 - [x] **Session 6 — Enterprise and team basics** (PR #11). Proxy passed to every command and shown redacted, network presets (`--network`, per-category flags, saved in `state.json`), `gh` prerequisite, interactive menus with `@clack/prompts`, notes or default for undocumented settings, `docs/SECURITY-REVIEW.md`, real proxy and pty CI jobs. Open: Antigravity telemetry and auto-update, Serena config path, winget persistent proxy, download hosts, DCP/GSD/AutoSkills telemetry and Windows arrow-key menus stay VERIFY.
 - [x] **Session 7 — VS Code Copilot, Cursor, team repos, Claude through Copilot** (PR #10). Adapters `vscode-copilot` (user rules, agents, MCP, skills, strict settings) and `cursor` (agents, MCP, RTK hook, skills), `--project <dir>` team mode with state outside the repo, `docs/claude-with-copilot.md` (removed in 2.0.0; partner agent only, token proxies not supported), `--home` kept inside the temp dir on Windows, real Cursor CLI and VS Code CLI CI jobs. Open: VS Code user `mcp.json` path on Windows, `.agent.md` `model` format, VS Code reading Copilot CLI hooks, Cursor CLI reading `~/.cursor/agents`, Context Mode hooks for Cursor and VS Code, Claude agent plans, policy labels and minimum VS Code version stay VERIFY.
 - [x] **Session 8 — Terminals: Warp, Orca, or neither.** Integrations for users who already have the terminal (`--terminal`, detected and preselected), apps never installed, CI `real-terminals`. Open: Orca hooks on/off from lean-agents, Orca OpenCode plugin, Warp minimum version and no-op outside Warp, app paths on Windows stay **VERIFY**.
-- [ ] **Session 9 — Showcase.** Logo, GIF per use case, who it is for.
+- [ ] **Session 9 — Showcase.** Logo, GIF per use case, who it is for. — deferred (paused after 2.1.0)
 - [x] **Session 10 — Parallel agent sessions.** Coordinator plus one worker per task in its own git worktree, prompt files, status, one-at-a-time merges; Orca when installed, plain git worktree otherwise. Starts after sessions 6 and 8 merge.
 - [x] **Session 11 — Antigravity full setup.** CLI on Windows (real `agy` in CI), CLI and app installed through verified brew and winget ids, vendor link otherwise. One adapter serves app and CLI; no `config.json` keys written (none documented). Bun (item 8) skipped: session 13 shipped it. Open: app loading, app MCP path, settings keys, CLI winget scope stay VERIFY.
 - [x] **Session 12 — Release readiness.** OpenCode + GitHub Copilot demo path, signed-in browser through the Playwright Extension, issue #6, Bun benchmark, Gemini CLI research, 0.5.0 release notes. No tag.
@@ -481,7 +484,7 @@ Mark each `[x]` when merged.
 - [x] **Session 20 — Install with an agent, opt-in feedback, gh by default** (0.6.0). Issues #35, #36, #37.
 - [x] **Session 22 — Repo audit, issue forms, labeled backlog** (0.7.0). `docs/audit-2026-11.md` (removed in 2.0.0), forms in `.github/ISSUE_TEMPLATE` (bug, feature, update-finding, agent-support, config), `scripts/labels.sh` (removed in 2.0.0), the backlog as labeled issues, "Before each release" checklist. Audit findings are filed as issues, not fixed here.
 - [x] **Session 45 — Agent-first updates** (0.7.0). Issue #45. `lean-update` skill, read-only detection table in `docs/manual-install.md`, one temp backup removed after `--doctor`, `--update` prints old -> new, `--doctor --json` lists `behind`, daily green `ci-latest` opens a pin-bump PR.
-- [x] **Session 58 — 1-minute README** (0.7.0). Issue #58, PR #81. Short README EN and ES with a support matrix, "what you get" and "who it is for"; `scripts/check-readme.mjs` (removed in 2.0.0) enforces the 1-minute rule in CI.
+- [x] **Session 58 — 1-minute README** (0.7.0). Issue #58, PR #81. Short README EN and ES with a support matrix, "what you get" and "who it is for"; a README check script (removed in 2.0.0) enforced the 1-minute rule in CI.
 - [x] **Session 59 — Architecture checkpoint** (0.7.0). Issue #59. `docs/checkpoints/0.7.0.md` (removed in 2.0.0): one keep / change / spike per question, and the 0.7.0 sessions below.
 
 0.7.0 sessions from the checkpoint, accepted by the owner on 2026-11-06 (order and parallel groups in `docs/checkpoints/0.7.0.md` section 5, removed in 2.0.0):
@@ -521,9 +524,11 @@ Mark each `[x]` when merged.
 - [x] **Release 1.4.0**. One command controls everything: `--remove-tools` (#573), in-session OpenCode deferral (#575), `/lean-update` command in OpenCode (#572 partial), security and doctor fixes (#523, #525, #526, #564, #630, #636), gates (#586, #587, #590); release PR #642. Proof `e2e-update` run 46123891719. Tagged 2026-11-28 on 661982e, npm 1.4.0 with provenance (run 46124631710).
 - [x] **Release 1.3.0** (planned as 1.2.6). Agent-driven update end to end (#546, #547, #548, #555, #556, #558, #561, #562), bench and release-train tooling (#431, #527, #518); 21 PRs plus release PR #584. Proof `e2e-update` run 46068437977. Tagged 2026-11-27 on 7948454, npm 1.3.0 with provenance (run 46070325017).
 - [x] **Release 1.2.2**. RTK on OpenCode 2 (PR #481), upgrade keeps servers and plugins (PR #482), DCP pin in tui.json (PR #483), release PR #484. Tagged 2026-11-26, npm 1.2.2 with provenance (run 45821165819).
-- [ ] **Code Mode proxy, PRs 2 to 5** (1.3.0; `tools/code-mode-proxy/` removed in 2.0.0). Issue #407. PR 1 (core) merged in #423 for 1.2.0. Core proxy in lean-agents first, separate project second.
-- [ ] **Benchmark v2** (1.3.0). Issues #404, #430, #431.
-- [ ] **Multi-CLI orchestration** (1.3.0). Issues #428, #436.
+- [ ] **Code Mode proxy, PRs 2 to 5** (1.3.0; `tools/code-mode-proxy/` removed in 2.0.0). Issue #407. PR 1 (core) merged in #423 for 1.2.0. Core proxy in lean-agents first, separate project second. — deferred (paused after 2.1.0)
+- [ ] **Benchmark v2** (1.3.0). Issues #404, #430, #431. — deferred (paused after 2.1.0)
+- [ ] **Multi-CLI orchestration** (1.3.0). Issues #428, #436. — deferred (paused after 2.1.0)
+- [x] **Restore pruned tools** (branch `restore-tools`). DCP (OpenCode 2), Ponytail, i-have-adhd, Codeburn and `--install-terminal`, back from #663 as opt-in tools. Ponytail, i-have-adhd and `--install-terminal` are experimental (out of `--all-tools`). Real-binary steps restored: `tests/real-restored.sh`, `tests/real-terminals.sh`, `tests/real-dcp-v2.sh` (`real-macos`) and `tests/real-terminals.ps1` (`real-windows`), green in PR #697 CI. Folded into Session 527 (2.1.0).
+- [ ] **Session 527 — 2.1.0 kit: restored tools, harness tracking, methodology, lean-team** (`session-527-kit`). Stays unchecked until the coordinator sees 2.1.0 on npm.
 - [x] **Codex CLI spike** (1.2.0). Issue #432, PR #445. Verdict go; adapter later.
 - [x] **Gemini CLI spike**: dropped. Issue #433, PR #448 closed: upstream made Gemini CLI enterprise-only (2026-06-18); Antigravity CLI covers individual accounts.
 
@@ -548,7 +553,7 @@ Done when: every image and GIF is rendered and the owner has checked the frames.
 
 ### Before each release
 
-- README EN and ES in sync with the code and the CHANGELOG (flags, tables, Node version, pins). `node scripts/check-readme.mjs` is enforced by CI (the `lint` job and the release workflow); a person still re-reads the first screen.
+- README EN and ES in sync with the code and the CHANGELOG (flags, tables, Node version, pins). A person still re-reads the first screen.
 - README still fits the 1-minute rule: hero within the line budget before Details, support matrix matches the CI jobs in `ci.yml` (cells without a real-binary job say VERIFY), alt text on every image.
 - Audit rerun before tagging: write `docs/audit-<version>.md` (format of `audit-0.8.0.md`).
 - Labels triaged: no open issue without a `type:` and a `priority:` label.

@@ -62,7 +62,7 @@ function marketplaceMove(dir, name, repo) {
   return { edit: { path: ['extraKnownMarketplaces', name, 'source', 'ref'], value: ref, mode: 'set', marketplace: name, keepIfChanged: true } };
 }
 
-export function claudeAdapter({ home, core, profile, opts, rulesPath }) {
+export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdCommand }) {
   const dir = path.join(home, '.claude');
   const actions = [];
   const commands = [];
@@ -108,6 +108,7 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath }) {
     if (installed && move.edit) run.push(['claude', 'plugin', 'marketplace', 'update', name], ['claude', 'plugin', 'update', id]);
     else run.push(['claude', 'plugin', 'install', id]);
     commands.push({ tool, desc, run, undo: [['claude', 'plugin', 'uninstall', id]] });
+    return move;
   };
 
   if (tools.includes('rtk')) {
@@ -136,6 +137,25 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath }) {
     const repo = marketplaceSource('context-mode-plugin');
     addPlugin('context-mode', 'Context Mode plugin', repo, 'context-mode@context-mode');
     pluginWrites.push(...pluginKeys('context-mode@context-mode', repo));
+  }
+  if (tools.includes('egm')) {
+    const repo = marketplaceSource('egm');
+    const move = addPlugin('egm', 'Elephant-Goldfish Model plugin for Claude Code', repo, 'egm@egm');
+    if (!move.warning) commands.at(-1).undo.push(['claude', 'plugin', 'marketplace', 'remove', 'egm']);
+    pluginWrites.push(...pluginKeys('egm@egm', repo));
+  }
+  if (tools.includes('ponytail')) {
+    const repo = marketplaceSource('ponytail-plugin');
+    addPlugin('ponytail', 'Ponytail plugin', repo, 'ponytail@ponytail');
+    pluginWrites.push(...pluginKeys('ponytail@ponytail', repo));
+  }
+  if (tools.includes('i-have-adhd')) {
+    const repo = marketplaceSource('i-have-adhd');
+    addPlugin('i-have-adhd', 'i-have-adhd plugin', repo, 'i-have-adhd@i-have-adhd');
+    commands.push(adhdCommand);
+    pluginWrites.push(...pluginKeys('i-have-adhd@i-have-adhd', repo));
+    // i-have-adhd's hooks only test that the flag exists; the mark lets the engine take it back when always-on is turned off.
+    if (opts.adhdAlways) actions.push({ kind: 'file', tool: 'i-have-adhd', path: path.join(dir, '.i-have-adhd-always'), content: `# ${OWNED_MARK}\n` });
   }
   for (const name of ['serena', 'playwright']) {
     if (!tools.includes(name)) continue;

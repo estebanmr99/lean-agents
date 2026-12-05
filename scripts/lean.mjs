@@ -7,7 +7,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
-import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned } from './lib/fsops.mjs';
+import { parse } from 'jsonc-parser';
+import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -19,12 +20,18 @@ import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor
 import { doctor } from './lib/doctor.mjs';
 import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, opencodeRunningText, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
 import { copilotUsage } from './lib/copilot-usage.mjs';
+import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
-import { pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld } from './lib/pins.mjs';
+import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld } from './lib/pins.mjs';
 import { findNvm, installedNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
-import { detectTerminals, TERMINALS, parseTerminal, terminalCommands, terminalPrivacyNotes, orcaEnvSet, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
+import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
+import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
+import { leanUpdateCommands } from './lib/lean-update.mjs';
+import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
+import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
+import { egmCommands } from './lib/egm.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
@@ -39,22 +46,35 @@ const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'curso
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
 
 const MINIMAL_TOOLS = ['rtk', 'context-mode'];
-const OPTIONAL_TOOLS = ['serena', 'playwright', 'caveman', 'copilot-usage'];
-const OPT_IN_TOOLS = ['playwright-extension'];
+const OPTIONAL_TOOLS = ['serena', 'playwright', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
+// Experimental: no real-binary CI proof for every agent yet, so --all-tools leaves them out; --tools and the menu still offer them.
+const EXPERIMENTAL_TOOLS = ['ponytail', 'i-have-adhd', 'egm'];
+const OPT_IN_TOOLS = ['playwright-extension', ...EXPERIMENTAL_TOOLS];
 const TOOL_INFO = {
   serena: 'Serena MCP: symbol-level code navigation, so agents read less code',
   playwright: 'Playwright MCP: lets agents drive a browser to check web UIs',
   'playwright-extension': 'Playwright MCP extension mode: attaches to your signed-in Chrome (not for Claude Code, which has Claude in Chrome)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
   'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; off with --outbound off)',
+  ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
+  'i-have-adhd': 'i-have-adhd: skimmable, action-first formatting for every answer',
+  dcp: 'DCP: prunes stale tool output so OpenCode 2 sessions stay short (AGPL-3.0)',
+  codeburn: 'Codeburn: usage and cost report across agents, run with npx',
+  egm: 'EGM: elephant drafts a spec; fresh-context goldfish reviews it',
+  'lean-team': 'lean-team: orchestrate workers with proof and fresh-context reviews',
 };
+// Tools that only apply to one agent: dropped (with a note) when that agent is not configured.
+const AGENT_ONLY = { dcp: 'opencode-v2' };
+const AGENT_SUPPORT = { egm: ['claude', 'antigravity'] };
+// Tools that write no files, edits or commands (run on demand): --remove-tools only drops them from the saved setup.
+const STATELESS_TOOLS = ['codeburn', 'egm'];
 
 const REAL_HOME = os.homedir();
 
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
-    lang: null, home: os.homedir(), exec: true, shell: null,
+    lang: null, home: os.homedir(), exec: true, shell: null, adhdAlways: null, ponytailMode: null,
     networkPreset: null, networkFlags: {}, gh: null, bun: null, terminals: null, app: true, cursorApp: false, core: true,
   };
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
@@ -70,6 +90,8 @@ function parseArgs(argv) {
       case '--no-tools': o.tools = []; break;
       case '--no-core': o.core = false; break;
       case '--terminal': o.terminals = parseTerminal(next()); break;
+      case '--install-terminal': o.installTerminals = parseTerminal(next()); break;
+      case '--install-harness': o.installHarnesses = list(next()); break;
       case '--bun': o.bun = true; break;
       case '--no-bun': o.bun = false; break;
       case '--no-app': o.app = false; break;
@@ -89,6 +111,9 @@ function parseArgs(argv) {
       case '--project': o.project = fs.realpathSync(path.resolve(next())); break;
       case '--no-exec': o.exec = false; break;
       case '--shell': o.shell = next(); if (!['default', 'git-bash'].includes(o.shell)) throw new Error('--shell takes default or git-bash'); break;
+      case '--adhd-always': o.adhdAlways = true; break;
+      case '--no-adhd-always': o.adhdAlways = false; break;
+      case '--ponytail-mode': o.ponytailMode = next(); if (!['lite', 'full', 'ultra', 'off'].includes(o.ponytailMode)) throw new Error('--ponytail-mode takes lite, full, ultra or off'); break;
       case '--update': o.command = 'update'; break;
       case '--add-tools': o.command = 'update'; o.addTools = list(next()); break;
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
@@ -99,6 +124,10 @@ function parseArgs(argv) {
       case '--version': o.command = 'version'; break;
       default: throw new Error(`unknown option ${a} (see --help)`);
     }
+  }
+  if (o.installHarnesses) {
+    const unknown = o.installHarnesses.filter((h) => !INSTALLABLE_HARNESSES.includes(h));
+    if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
   }
   if (!o.core && o.tools) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
   return o;
@@ -118,11 +147,16 @@ const HELP = `Usage: lean-agents [options]
   --profile <name>       Model profile for OpenCode 2 (see profiles/)
   --lang en|es           Language for rules and replies
   --terminal warp|orca|both|none
+  --install-terminal warp|orca|both  Experimental, not CI-proven: also install the app (macOS/Windows) and keep it updated
+                         (Orca and Warp on Windows: pinned, sha256-checked; Warp on macOS: Homebrew cask)
+  --install-harness claude,opencode-v2,antigravity  Experimental, not CI-proven: install missing harnesses at their pins; only lean-owned harnesses update or uninstall
   --gh / --no-gh         Install GitHub CLI (gh) if missing (default: on)
   --bun / --no-bun       Install Bun for Context Mode (default: on)
   --no-app               Skip Antigravity IDE app install
   --cursor-app           With Cursor: also install the Cursor app when missing (opt-in)
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
+  --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
+  --ponytail-mode lite|full|ultra|off  With ponytail: its default mode (default: lite)
   --project <dir>        Write shared team files into one repository (AGENTS.md, .github/, .vscode/, .cursor/)
   --no-exec              Run no external commands
   --verbose              Print every command's output (default: one line per step, log under state dir)
@@ -243,7 +277,7 @@ async function choose(o, saved) {
     o.tools = saved?.tools ? saved.tools.filter((t) => known.includes(t)) : (o.core ? [...MINIMAL_TOOLS] : []);
     if (!saved) {
       const offered = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-      const items = offered.map((t) => ({ value: t, label: t, hint: TOOL_INFO[t].replace(/^[^:]+: /, ''), ask: `Add ${TOOL_INFO[t]}?` }));
+      const items = offered.map((t) => ({ value: t, label: t, hint: `${EXPERIMENTAL_TOOLS.includes(t) ? 'experimental: ' : ''}${TOOL_INFO[t].replace(/^[^:]+: /, '')}`, ask: `Add ${TOOL_INFO[t]}?` }));
       const message = o.core ? `Optional tools (${MINIMAL_TOOLS.join(' and ')} are always included)` : 'Tools (--no-core: nothing else is added)';
       o.tools.push(...await p.multi({ message, items, defaults: [] }));
     }
@@ -259,7 +293,21 @@ async function choose(o, saved) {
   if (!o.core) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
   const unknown = o.tools.filter((t) => !known.includes(t));
   if (unknown.length) throw new Error(`unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);
+  for (const [t, agent] of Object.entries(AGENT_ONLY)) {
+    if (o.tools.includes(t) && !o.agents.includes(agent)) {
+      console.log(`${t} skipped: it only works with ${agent}, which is not configured.`);
+      o.tools = o.tools.filter((x) => x !== t);
+    }
+  }
+  for (const [t, agents] of Object.entries(AGENT_SUPPORT)) {
+    if (o.tools.includes(t) && !o.agents.some((a) => agents.includes(a))) {
+      console.log(`${t} skipped: it only works with ${agents.join(' or ')}, neither of which is configured.`);
+      o.tools = o.tools.filter((x) => x !== t);
+    }
+  }
   o.chosenTools = o.tools;
+  if (o.tools.includes('i-have-adhd')) o.adhdAlways ??= saved?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
+  if (o.tools.includes('ponytail')) o.ponytailMode ??= saved?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
 
   const needs = Object.fromEntries(NODE_TOOLS.filter(([tool]) => o.tools.includes(tool)).map(([tool, pin]) => [tool, { node: nodeRange(pin) }]));
   const nvm = findNvm({ env: process.env, home: o.home, platform: process.platform, realHome: REAL_HOME });
@@ -270,15 +318,86 @@ async function choose(o, saved) {
   o.toolNode = resolved.toolNode && { ...resolved.toolNode, nvmDir: nvm.dir };
   if (o.toolNode && o.agents.includes('claude') && o.tools.includes('context-mode')) console.log('Context Mode on Claude Code runs as an MCP server on its own Node: its hooks and skills (the plugin) are not installed.');
 
+  // The flag itself, before the saved choice fills o.installTerminals in below.
+  const requestedTerminals = o.installTerminals ? [...o.installTerminals] : [];
+  o.adoptedTerminals = [...new Set([...(saved?.adoptedTerminals ?? []), ...(o.adoptedTerminals ?? [])])];
+  o.declinedTerminals = [...new Set([...(saved?.declinedTerminals ?? []), ...(o.declinedTerminals ?? [])])];
+  const canInstallApps = o.home === REAL_HOME && (process.platform === 'darwin' || process.platform === 'win32');
   if (o.project) {
     o.terminals = [];
+    o.installTerminals = [];
   } else if (!o.terminals) {
     const found = detectTerminals(o.home, { system: o.home === REAL_HOME });
     o.terminals = saved ? saved.terminals ?? [] : found;
-    if (!saved && found.length) {
-      const items = found.map((t) => ({ value: t, label: `${t} integration`, ask: `Add the ${t} agent integration?` }));
-      o.terminals = await p.multi({ message: 'Terminals (Orca, Warp)', items, defaults: found });
+    o.installTerminals = o.installTerminals ?? saved?.installTerminals ?? [];
+    const missing = canInstallApps && !saved ? TERMINALS.filter((t) => !found.includes(t) && !o.installTerminals.includes(t)) : [];
+    if (!saved && (found.length || missing.length)) {
+      const items = [
+        ...found.map((t) => ({ value: t, label: `${t} integration (app already installed)`, ask: `Add the ${t} agent integration?` })),
+        ...missing.map((t) => ({ value: t, label: `Install ${t} + integration`, ask: `Install the ${t} app and its agent integration?` })),
+      ];
+      const picked = await p.multi({ message: 'Terminals (Orca, Warp)', items, defaults: found });
+      o.installTerminals = [...new Set([...o.installTerminals, ...picked.filter((t) => missing.includes(t))])];
+      o.terminals = picked;
     }
+    o.terminals = [...new Set([...o.terminals, ...o.installTerminals])];
+  } else {
+    o.installTerminals = o.installTerminals ?? saved?.installTerminals ?? [];
+    o.terminals = [...new Set([...o.terminals, ...o.installTerminals])];
+  }
+  let appVersions;
+  const installedApps = () => (appVersions ??= installedAppVersions({ home: o.home, platform: process.platform, system: o.home === REAL_HOME, run: o.exec ? quiet : () => ({ ok: false, out: '' }) }));
+  const appPresent = (t) => Boolean(installedApps()[t] || installedAppPath({ home: o.home, app: t, platform: process.platform, system: o.home === REAL_HOME }) || detectTerminals(o.home, { system: o.home === REAL_HOME }).includes(t));
+  // --install-terminal for an app the user installed themselves adopts it: updates follow the pin, --uninstall leaves it on disk.
+  if (!o.project) {
+    for (const t of requestedTerminals) {
+      if (!(saved?.installTerminals ?? []).includes(t) && appPresent(t)) o.adoptedTerminals = [...new Set([...o.adoptedTerminals, t])];
+    }
+  }
+  if (o.command === 'update' && !o.project) {
+    // Keep the apps this install manages and add the ones --install-terminal asks for now.
+    o.installTerminals = [...new Set([...(saved?.installTerminals ?? []), ...requestedTerminals])];
+    o.terminals = [...new Set([...o.terminals, ...o.installTerminals])];
+    // An explicit --install-terminal overrides an earlier "no".
+    o.declinedTerminals = o.declinedTerminals.filter((a) => !requestedTerminals.includes(a));
+    const apps = installedApps();
+    const rows = appUpdateRows({ pins: PINS, installed: apps, managed: saved?.installTerminals ?? [], platform: process.platform });
+    // --dry-run never asks: it plans adoptions, and non-interactively the hint names the flag.
+    const canAsk = !o.yes && !o.dryRun;
+    for (const row of rows) {
+      if (row.action === 'update') continue;
+      const action = appAdoptAction({ row, requested: requestedTerminals, declined: o.declinedTerminals, canAsk });
+      const answer = action === 'ask' ? await p.ask(appAdoptQuestion(row), 'n') : null;
+      // A user-installed app: adopt it only on a yes, or when --install-terminal names it. Undo then leaves it alone.
+      if (action === 'adopt' || (action === 'ask' && yesNo(answer))) {
+        o.installTerminals = [...new Set([...o.installTerminals, row.app])];
+        o.adoptedTerminals = [...new Set([...o.adoptedTerminals, row.app])];
+        row.action = 'update';
+        row.reason = null;
+      } else {
+        if (action === 'ask') o.declinedTerminals = [...new Set([...o.declinedTerminals, row.app])];
+        // Same channel as the other update notes, so --json stdout stays one JSON object.
+        (o.json ? console.error : console.log)(appAdoptHint(row));
+      }
+    }
+    for (const row of rows) {
+      if (row.action !== 'update' || row.app !== 'orca') continue;
+      const target = appUpdateTarget({
+        home: o.home, app: 'orca', platform: process.platform, system: o.home === REAL_HOME,
+        running: o.exec && o.home === REAL_HOME && appRunning({ app: 'orca' }),
+      });
+      if (target.blocked) {
+        row.action = 'held';
+        row.reason = target.blocked;
+      } else if (target.path) {
+        o.appPaths = { ...o.appPaths, orca: target.path };
+      }
+    }
+    o.appRows = rows;
+    o.appUpdates = rows.filter((r) => r.action === 'update').map((r) => r.app);
+  }
+  if (o.installTerminals?.length && !canInstallApps) {
+    for (const t of o.installTerminals) console.log(`! ${t} app: not installed (${o.home === REAL_HOME ? `unsupported platform ${process.platform}` : 'temp home'})`);
   }
 
   await chooseNetwork(o, saved, p);
@@ -316,12 +435,18 @@ function buildPlan(o) {
   const warnings = [];
   for (const agent of o.agents) {
     const profile = loadProfile(ROOT, FIXED_PROFILE[agent] ?? o.profile);
-    const r = ADAPTERS[agent]({ home: o.home, core, profile, opts: o, rules, rulesPath: rulesPath.split(path.sep).join('/') });
+    const r = ADAPTERS[agent]({ home: o.home, core, profile, opts: o, rules, adhdCommand: adhdCommand(o.home), rulesPath: rulesPath.split(path.sep).join('/') });
     actions.push(...r.actions);
     commands.push(...r.commands.map((c) => ({ ...c, agent })));
     warnings.push(...(r.warnings ?? []));
   }
-  commands.push(...terminalCommands({ terminals: o.terminals, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform }));
+  commands.push(...leanUpdateCommands(o.agents));
+  if (o.tools.includes('lean-team')) {
+    actions.push(leanTeamRosterAction(o.home));
+    commands.push(...leanTeamCommands(o.agents));
+  }
+  if (o.tools.includes('egm')) commands.push(...egmCommands(o.agents));
+  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform }));
   actions.push(...gitBashActions({ home: o.home, terminals: o.terminals, agents: o.agents }));
   if (o.bun && o.network.telemetry === 'off') {
     actions.push({ kind: 'block', toml: true, path: path.join(o.home, '.bunfig.toml'), body: 'telemetry = false' });
@@ -373,15 +498,28 @@ function prereqCommands(o, behind = new Set()) {
   return out;
 }
 
-function printJson(o, planned, commands, behind) {
+function retiringNames(o) {
+  return ['lean-copilot-usage-statusline.mjs', ...(o.adhdAlways === false ? ['.i-have-adhd-always'] : [])];
+}
+
+function retiringPaths(state, o) {
+  const names = retiringNames(o);
+  return (state?.files ?? [])
+    .filter((f) => f.kind === 'file' && names.includes(path.basename(f.path)) && fs.existsSync(f.path))
+    .map((f) => f.path);
+}
+
+function printJson(o, planned, commands, behind, retiring = []) {
   const rel = (t) => (t.startsWith(o.home + path.sep) || t === o.home ? `~${t.slice(o.home.length)}` : t);
   const inText = (t) => t.split(o.home).join('~');
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
     gh: !!o.gh, bun: !!o.bun, network: o.network,
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null })),
+    ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
     commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
     ...(behind && { behind }),
+    ...(o.appRows?.length && { apps: o.appRows }),
   };
   process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
 }
@@ -399,7 +537,7 @@ function printApplied(o, files, commands, errors, pending) {
   }, null, 2)}\n`);
 }
 
-function printPlan(o, planned, commands, behind = new Set()) {
+function printPlan(o, planned, commands, behind = new Set(), retiring = []) {
   console.log(`\nlean-agents plan for ${o.agents.join(', ') || 'no agents'}`);
   if (o.project) console.log(`  project: ${o.project}`);
   console.log(`  tools: ${o.tools.join(', ') || 'none'} | privacy: ${o.privacy} | lang: ${o.lang} | profile: ${o.profile ?? 'none'}`);
@@ -412,6 +550,10 @@ function printPlan(o, planned, commands, behind = new Set()) {
   if (o.tools.includes('playwright-extension')) console.log(`  signed-in browser: ${EXTENSION_NOTE}`);
   console.log('\nFiles:');
   console.log(describe(planned, o.home, !o.verbose));
+  if (retiring.length) {
+    console.log('\nFiles to retire (only if still marked as managed):');
+    for (const f of retiring) console.log(`  - ${tilde(f, o.home)}`);
+  }
   if (commands.length) {
     console.log('\nCommands:');
     for (const c of commands) {
@@ -459,15 +601,27 @@ async function install(o) {
 
   const { planned, commands: agentCommands, warnings = [] } = buildPlan(o);
   for (const w of warnings) (o.json ? console.error : console.log)(tilde(w, o.home));
+  const harnesses = o.exec ? detectHarnesses({ home: o.home, state: saved?.harnesses, system: o.home === REAL_HOME }) : (saved?.harnesses ?? {});
+  const mayInstallHarness = o.home === REAL_HOME;
+  const harnessPlan = mayInstallHarness
+    ? planHarnesses({ requested: o.installHarnesses ?? [], installed: harnesses, saved: saved?.harnesses, update: o.command === 'update', platform: process.platform, home: o.home })
+    : { commands: [], notes: [] };
+  if (!mayInstallHarness && ((o.installHarnesses?.length ?? 0) || (o.command === 'update' && Object.values(saved?.harnesses ?? {}).some((h) => h.owner === 'lean')))) {
+    harnessPlan.notes.push('Harness installs need the real home; skipped.');
+  }
+  for (const note of harnessPlan.notes) (o.json ? console.error : console.log)(note);
   const behind = new Set((saved ? behindPins(saved) : []).map((b) => pinTool(b.tool)));
-  const commands = [...(o.exec ? prereqCommands(o, behind) : []), ...agentCommands];
+  const prereqs = o.exec ? prereqCommands(o, behind) : [];
+  const installsAntigravity = harnessPlan.commands.some((c) => c.harness === 'antigravity' && !c.manual);
+  const commands = [...prereqs.filter((c) => !(installsAntigravity && /^(?:install agy|agy is missing:)/.test(c.desc))), ...harnessPlan.commands, ...agentCommands];
 
   if (o.exec) {
     const missing = new Map();
     for (const c of commands) {
       if (c.agent && AGENT_CLIS[c.agent]) {
         const cli = AGENT_CLIS[c.agent];
-        if ((c.run ?? []).some((argv) => argv[0] === cli) && !which(cli)) {
+        const plannedHarness = harnessPlan.commands.some((h) => h.harness === c.agent && !h.manual);
+        if ((c.run ?? []).some((argv) => argv[0] === cli) && !which(cli) && !plannedHarness) {
           if (!missing.has(cli)) missing.set(cli, { agent: c.agent, steps: [] });
           missing.get(cli).steps.push(c.desc);
         }
@@ -499,6 +653,7 @@ async function install(o) {
 
   let running = o.command === 'update' && o.exec ? runningBlocker(commands) : null;
   const deferred = [];
+  const optionalFailed = new Set();
   const sawOpenCode = () => { try { return opencodeRunning(listProcesses()); } catch { return false; } };
   if (o.command === 'update' && o.exec && !o.dryRun && insideOpenCode() && (running ? running === opencodeRunningText() : sawOpenCode())) {
     for (const c of commands.filter(touchesOpenCode)) { commands.splice(commands.indexOf(c), 1); deferred.push(deferredStep({ tool: c.tool, desc: c.desc }, o.home)); }
@@ -516,11 +671,16 @@ async function install(o) {
 
   const noGit = gitHint(packageManager());
   if (noGit) console.log(noGit);
-  if (o.json && o.dryRun) { p.close(); return printJson(o, planned, commands, saved ? behindPins(saved) : undefined); }
-  printPlan(o, planned, commands, behind);
+  const retiring = retiringPaths(saved, o);
+  if (o.json && o.dryRun) { p.close(); return printJson(o, planned, commands, saved ? behindPins(saved) : undefined, retiring); }
+  printPlan(o, planned, commands, behind, o.dryRun ? retiring : []);
   if (saved && behindPins(saved).length) {
     console.log('Pins that will change (old -> new):');
     for (const b of behindPins(saved)) console.log(`  ${b.tool}: ${b.installed} -> ${b.pinned}`);
+  }
+  if (o.appRows?.length) {
+    console.log('Terminal apps:');
+    for (const r of o.appRows) console.log(`  ${appRowLine(r)}`);
   }
   if (o.dryRun) {
     p.close();
@@ -550,11 +710,14 @@ async function install(o) {
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? '✓' : '✗'}`, { home: o.home }));
   const previous = readState(o.home);
   if (previous?.files) {
-    const retiring = ['lean-copilot-usage-statusline.mjs'];
+    const retiring = retiringNames(o);
     const dirs = new Set(previous.files.filter((e) => retiring.includes(path.basename(e.path))).map((e) => path.dirname(e.path)));
     const r = retireOwned(previous.files, retiring);
     previous.files = r.files;
-    for (const f of r.removed) console.log(`  removed ${tilde(f, o.home)} (copilot-usage is OpenCode-only)`);
+    for (const f of r.removed) {
+      const reason = path.basename(f) === 'lean-copilot-usage-statusline.mjs' ? 'copilot-usage is OpenCode-only' : 'no longer planned';
+      console.log(`  removed ${tilde(f, o.home)} (${reason})`);
+    }
     planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && dirs.has(path.dirname(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
   }
   const files = [];
@@ -589,12 +752,26 @@ async function install(o) {
       version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
       installedAt: previous?.installedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
-      options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell },
+      // A deferred or failed optional step keeps the old pin, so --doctor lists it as behind and --update retries it.
+      pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
+      options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null },
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       files: [...(previous?.files ?? []), ...files],
       ...(pendingRec() && { pending: pendingRec() }),
-      commands: [...(previous?.commands ?? []).filter((c) => !ran.some((r) => r.desc === c.desc)), ...ran],
+      harnesses: (() => {
+        const current = o.exec ? detectHarnesses({ home: o.home, state: previous?.harnesses, system: o.home === REAL_HOME }) : (previous?.harnesses ?? {});
+        const tracked = { ...current };
+        for (const [id, h] of Object.entries(previous?.harnesses ?? {})) {
+          if (h.owner === 'lean' && !tracked[id]) tracked[id] = { ...h, version: null };
+        }
+        for (const c of ran.filter((x) => x.harness && x.ok)) {
+          const h = tracked[c.harness] ?? previous?.harnesses?.[c.harness] ?? {};
+          const pin = PINS[c.harness === 'claude' ? 'claude-code' : c.harness === 'opencode-v2' ? 'opencode-v2' : c.harnessSource === 'brew' ? 'antigravity-cask' : 'antigravity-cli-win'];
+          tracked[c.harness] = { version: h.version ?? (c.harnessSource === 'brew' ? 'unknown' : pin?.version ?? null), path: h.path ?? null, source: h.source ?? c.harnessSource ?? 'unknown', owner: 'lean' };
+        }
+        return tracked;
+      })(),
+      commands: [...(previous?.commands ?? []).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || r.desc === c.desc)), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -617,6 +794,8 @@ async function install(o) {
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
         if (there) {
           if (!behind.has(c.tool)) continue;
+          // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
+          if (!previous?.commands?.some((r) => r.ok && r.desc === c.desc)) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); continue; }
           tail.length = 0;
           if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
@@ -629,7 +808,7 @@ async function install(o) {
         step++;
         if (ui) ui.step(i + 1, commands.length, c.desc);
         else if (!logFile) console.log(`- ${c.desc}`);
-        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }) };
+        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }) };
         ran.push(rec);
         save();
         const codes = [];
@@ -637,6 +816,10 @@ async function install(o) {
         tail.length = 0;
         const out = (l) => console.log(tilde(l, o.home));
         const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail }); });
+        if (ok && c.harness === 'antigravity' && c.harnessSource === 'zip' && process.env.LOCALAPPDATA) {
+          const agyBin = path.win32.join(process.env.LOCALAPPDATA, 'agy', 'bin');
+          if (!String(process.env.PATH ?? '').split(path.delimiter).some((entry) => entry.toLowerCase() === agyBin.toLowerCase())) process.env.PATH = `${agyBin}${path.delimiter}${process.env.PATH ?? ''}`;
+        }
         for (const argv of c.always ?? []) run(argv, { dryRun: false, log: out, env: c.env, json: o.json, logFile, tail });
         if (logFile && !ui) stepLine(c, ok);
         if (logFile && !ok && !ui) showFailure(c);
@@ -646,7 +829,13 @@ async function install(o) {
         if (!ok && !c.optional) errors.push(c.desc);
         if (ui) ui.result(ok || c.optional, c.desc);
         else if (!ok && !c.optional && !logFile) console.log(`  ! failed: ${c.desc}. Run the command above by hand, then --doctor.`);
-        if (!ok && c.optional) { console.log(c.tool === 'gh' ? '! gh install failed; install it yourself (--no-gh skips it).' : '! Bun install failed; Context Mode will run on Node.'); ran.pop(); save(); continue; }
+        if (!ok && c.optional) {
+          console.log(c.tool === 'gh' ? '! gh install failed; install it yourself (--no-gh skips it).'
+            : c.tool === 'lean-update' ? '! lean-update skill failed to install; it is retried on the next --update.'
+              : c.tool === 'bun' || c.tool === 'bun-path' ? '! Bun install failed; Context Mode will run on Node.'
+                : `! ${c.desc} failed; the rest of the install stands and --update retries it.`);
+          optionalFailed.add(c.tool); ran.pop(); save(); continue;
+        }
         if (!ok) failed++;
         rec.ok = ok;
         save();
@@ -682,7 +871,8 @@ async function install(o) {
 async function uninstall(o) {
   const S = readState(o.home);
   if (!S) return console.log('Nothing to uninstall (no state.json found).');
-  const cmds = [...(S.commands ?? [])].filter((c) => c.undo?.length).reverse();
+  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length);
+  const cmds = [...priorCommands.filter((c) => !c.harness).reverse(), ...priorCommands.filter((c) => c.harness).reverse()];
   if (o.dryRun) {
     console.log(`This restores ${S.files.length} files and undoes ${cmds.length} commands.`);
     for (const c of cmds) console.log(`  - undo: ${c.desc}${c.agent ? ` (${c.agent})` : ''}`);
@@ -697,11 +887,15 @@ async function uninstall(o) {
   Object.assign(process.env, childEnv(S.options?.network ?? fromPrivacy(S.options?.privacy) ?? {}));
   let failed = 0;
   const kept = [];
+  const undone = new Set(); // several agents share one global undo (`skills remove <name> -g`); run it once
   for (const c of cmds) {
     console.log(`- undo: ${c.desc ?? c.agent ?? 'command'}`);
     const bad = [];
     for (const argv of c.undo) {
-      if (!run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) bad.push(argv);
+      const key = JSON.stringify([argv, c.env ?? null]);
+      if (undone.has(key)) continue;
+      if (run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
+      else bad.push(argv);
     }
     if (bad.length) {
       if (c.ok === false) {
@@ -757,18 +951,31 @@ async function removeTools(o) {
   const matchCmd = (c, t) => c.tool === t || (!c.tool && new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(c.desc ?? ''));
   const filesFor = (t) => (S.files ?? []).filter((f) => f.tool === t);
   const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && c.undo?.length);
+  // Edits a tool made inside a JSON file it shares with others (opencode.jsonc plugins): reverted one by one.
+  const editsFor = (t) => (S.files ?? []).filter((f) => f.kind === 'json' && f.tool !== t && f.applied?.some((e) => e.tool === t));
 
   const removable = [];
   for (const t of present) {
-    if (!filesFor(t).length && !cmdsFor(t).length) {
+    if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !STATELESS_TOOLS.includes(t)) {
       console.log(`! ${t}: files from an earlier install stay until --uninstall (no per-tool record)`);
     } else removable.push(t);
   }
   if (!removable.length) return;
 
   const files = (S.files ?? []).filter((f) => removable.includes(f.tool));
+  const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(e.tool)));
+  const sharedPaths = new Set(shared.map((f) => f.path));
+  for (const fp of sharedPaths) {
+    const blocked = unsafe(fp, writeRoots(o));
+    if (blocked) {
+      console.error(`lean-agents: ${tilde(fp, o.home)}: ${blocked}; remove these tools by hand`);
+      process.exitCode = 1;
+      return;
+    }
+  }
   const cmds = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length);
-  console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${cmds.length} commands)`);
+  console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${cmds.length} commands)`);
+  for (const f of shared) console.log(`  - edit: ${tilde(f.path, o.home)} (${f.applied.filter((e) => removable.includes(e.tool)).map((e) => e.value).join(', ')})`);
   for (const c of cmds) {
     console.log(`  - undo: ${c.desc}`);
     for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
@@ -783,9 +990,16 @@ async function removeTools(o) {
   const keepCmds = [];
   const failedTools = new Set();
   let failed = 0;
+  const undone = new Set(); // several agents share one global undo (`skills remove <name> -g`); run it once
   for (const c of [...cmds].reverse()) {
     console.log(`- undo: ${c.desc}`);
-    const ok = c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env }));
+    const ok = c.undo.every((argv) => {
+      const key = JSON.stringify([argv, c.env ?? null]);
+      if (undone.has(key)) return true;
+      const done = run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
+      if (done) undone.add(key);
+      return done;
+    });
     if (!ok) {
       console.log('  ! failed');
       failed++;
@@ -794,17 +1008,36 @@ async function removeTools(o) {
     }
   }
   const keptFiles = [];
-  for (const f of [...files].reverse()) {
+  // A tool whose command could not be undone keeps its files too, so it stays whole for the next try.
+  const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
+  for (const f of [...fileUndo].reverse()) {
     const [res] = undo([f], writeRoots(o));
     console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
     if (res[0].startsWith('left')) keptFiles.push(f);
+  }
+  let kept = (S.files ?? []).filter((f) => !fileUndo.includes(f));
+  const backupDir = path.join(stateDir(o.home), 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
+  const reverting = removable.filter((t) => !failedTools.has(t));
+  for (const fp of sharedPaths) {
+    if (!fs.existsSync(fp)) continue;
+    kept = revertToolEdits(kept, fp, reverting, { roots: writeRoots(o), backupDir, home: o.home });
+    const chain = kept.filter((f) => f.path === fp);
+    const dropped = chain.filter((f) => f.kind === 'json' && reverting.includes(f.tool) && !(f.applied ?? []).length);
+    kept = kept.filter((f) => !dropped.includes(f));
+    if (!fs.existsSync(fp)) continue;
+    const parsed = parse(fs.readFileSync(fp, 'utf8'), [], { allowTrailingComma: true });
+    if (dropped.some((f) => f.created) && !chain.some((f) => !dropped.includes(f)) && parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !Object.keys(parsed).length) {
+      fs.rmSync(fp);
+      continue;
+    }
+    console.log(`  ${'edited'.padEnd(20)} ${tilde(fp, o.home)}`);
   }
   const removed = new Set(removable.filter((t) => !failedTools.has(t)));
   const nextState = {
     ...S,
     updatedAt: new Date().toISOString(),
     options: { ...S.options, tools: saved.filter((t) => !removed.has(t)) },
-    files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
+    files: [...kept, ...keptFiles],
     commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c)), ...keepCmds],
   };
   writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);

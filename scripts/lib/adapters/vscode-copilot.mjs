@@ -53,7 +53,7 @@ export function vscodeServers(core, tools) {
   });
 }
 
-export function vscodeCopilotAdapter({ home, core, profile, opts, rules }) {
+export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCommand }) {
   const tools = opts.tools;
   const actions = [];
   const commands = [];
@@ -64,6 +64,9 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules }) {
   }
   if (tools.includes('caveman')) {
     commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
+  }
+  if (tools.includes('i-have-adhd')) {
+    commands.push(skills('i-have-adhd', 'i-have-adhd skill for VS Code Copilot', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
   }
   for (const user of vscodeUserDirs(home)) {
     const edits = vscodeServers(core, tools);

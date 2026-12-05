@@ -71,7 +71,10 @@ jobs:
   real-macos:
     name: real-macos
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    env:
+      # The lean-update skill comes from this checkout: the pinned tag does not exist until the release.
+      LEAN_AGENTS_SKILL_SOURCE: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,13 +101,23 @@ jobs:
         run: python3 tests/real-usage-v2.py
       - name: Real Skills CLI install and undo
         run: bash tests/real-skills-undo.sh claude,opencode-v2
+      - name: Real lean-update skill, DCP and Ponytail on OpenCode 2
+        run: bash tests/real-restored.sh
+      - name: Real Warp and Orca integrations on Claude Code and OpenCode 2
+        run: |
+          bash tests/real-terminals.sh claude
+          bash tests/real-terminals.sh opencode-v2
+      - name: Real DCP pruning on OpenCode 2 (mock LLM)
+        run: bash tests/real-dcp-v2.sh
       - name: Real parallel worktrees
         run: bash tests/real-parallel.sh
 
   real-windows:
     name: real-windows
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    env:
+      LEAN_AGENTS_SKILL_SOURCE: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,3 +151,6 @@ jobs:
       - name: Real OpenCode 2 RTK hook rewrite on Windows
         shell: pwsh
         run: ./tests/real-opencode-rtk.ps1
+      - name: Real Orca user env, app adopt and update on Windows
+        shell: pwsh
+        run: ./tests/real-terminals.ps1

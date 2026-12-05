@@ -181,10 +181,12 @@ export function prereqFor(tool, pm) {
     case 'playwright':
     case 'playwright-extension':
     case 'caveman':
+    case 'codeburn':
       return { bin: 'npx', install: null, manual: 'https://nodejs.org/' };
     case 'gh':
       return { bin: 'gh', install: brew('gh') ?? winget('GitHub.cli'), manual: 'https://cli.github.com/' };
     case 'git':
+    case 'i-have-adhd':
       return { bin: 'git', install: brew('git') ?? winget('Git.Git'), manual: 'https://git-scm.com/downloads' };
     default:
       return null;
@@ -199,7 +201,7 @@ export function gitHint(pm, present = which('git')) {
 }
 
 // Antigravity CLI and app, only when the user picked Antigravity. Only ids checked upstream (2026-11-03) run;
-// the rest print the vendor link. Windows CLI: --install-agent antigravity (pinned release zip, agent-lifecycle.mjs); `Google.AntigravityCLI` has no documented scope.
+// the rest print the vendor link. Windows CLI installs use the pinned release zip managed by scripts/lib/harness.mjs; `Google.AntigravityCLI` has no documented scope.
 // #147: Homebrew installs whatever version the cask has today; it cannot install an older one or a cask from a URL.
 export const BREW_AGY_LIMIT = 'Homebrew cannot pin or verify this cask: you get its current version, unpinned by lean-agents. VERIFY';
 
