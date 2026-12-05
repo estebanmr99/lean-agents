@@ -18,7 +18,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Add the shared `lean-team` skill, reversible role roster, OpenCode command and doctor checks
 
 ### Changed
-- Ponytail and i-have-adhd are experimental: `--all-tools` leaves them out and the menu labels them; Orca/Warp app installs are optional, so a failed download keeps the rest of the install and `--update` retries it
+- Ponytail, i-have-adhd and EGM are experimental: `--all-tools` leaves them out and the menu labels them; Orca/Warp app installs are optional, so a failed download keeps the rest of the install and `--update` retries it
 - `--doctor` reports harness drift against CI-tested pins; `--update` changes only lean-owned harnesses
 
 ### Docs

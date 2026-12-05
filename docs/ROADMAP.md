@@ -119,7 +119,7 @@ Details in `CHANGELOG.md` and `audit-1.2.0.md`.
 ## 2.1.0 "the kit" (2026-12-05)
 
 - Opt-in tools restored: DCP (OpenCode 2 only), Ponytail, i-have-adhd, Codeburn, `/lean-update` and `--install-terminal`.
-- Experimental harness tracking (`--install-harness` installs only lean-owned binaries), check-first methodology, optional EGM.
+- Harness tracking; experimental `--install-harness` installs only missing harnesses and records them as lean-owned (`--update` touches only those). Check-first methodology; experimental EGM.
 - The shared `lean-team` skill with a reversible role roster that uses Orca agent ids.
 - Release record: branch `session-527-kit`; npm publish awaits owner approval.
 

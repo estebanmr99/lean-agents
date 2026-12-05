@@ -1586,6 +1586,7 @@ test('install writes the team roster and command; uninstall removes only unchang
     assert.deepEqual(team.security, team.auditor);
     assert.deepEqual(team.po, { agent: 'claude', model: 'opus' });
     assert.deepEqual(team.orchestratorAlternatives.map((x) => x.model), ['opus', 'gemini-4-neon-high', 'github-copilot/gpt-6.2-sol']);
+    assert.deepEqual(team.orchestratorAlternatives.map((x) => x.agent), ['claude', 'antigravity', 'opencode2']);
     assert.match(fs.readFileSync(teamCommand(home), 'utf8'), /managed by lean-agents/);
     const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
     let output = '';
