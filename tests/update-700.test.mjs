@@ -103,13 +103,13 @@ test('#8 an OpenCode value lean wrote is upgraded; a value the user changed is k
 
 test('#5 rtk advice follows the resolved path, not the package manager', () => {
   const pin = pins.PINS.rtk.version;
-  const winget = pins.rtkUpdateAdvice('C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\rtk.exe', { localAppData: 'C:\\Users\\me\\AppData\\Local' });
+  const winget = pins.rtkUpdateAdvice('D:\\AppData\\Local\\Microsoft\\WinGet\\Links\\rtk.exe', { localAppData: 'D:\\AppData\\Local' });
   assert.equal(winget, 'winget upgrade --id rtk-ai.rtk -e');
   assert.equal(pins.rtkUpdateAdvice('/opt/homebrew/bin/rtk'), 'brew upgrade rtk');
   assert.equal(pins.rtkUpdateAdvice('/usr/local/Cellar/rtk/1.2.1/bin/rtk'), 'brew upgrade rtk');
-  const other = pins.rtkUpdateAdvice('C:\\tools\\rtk.exe', { localAppData: 'C:\\Users\\me\\AppData\\Local' });
+  const other = pins.rtkUpdateAdvice('C:\\tools\\rtk.exe', { localAppData: 'D:\\AppData\\Local' });
   assert.equal(other, `replace C:\\tools\\rtk.exe with rtk ${pin} from https://github.com/rtk-ai/rtk/releases`);
-  assert.equal(pins.rtkUpdateAdvice('/Users/me/bin/rtk'), `replace /Users/me/bin/rtk with rtk ${pin} from https://github.com/rtk-ai/rtk/releases`);
+  assert.equal(pins.rtkUpdateAdvice('/opt/tools/rtk'), `replace /opt/tools/rtk with rtk ${pin} from https://github.com/rtk-ai/rtk/releases`);
 });
 
 test('#7 a step recorded under another Node version counts as ours', () => {

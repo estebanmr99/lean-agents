@@ -1539,7 +1539,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     ]);
     for (const c of skills) {
       assert.equal(c.filesOnly, true);
-      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.1\.0$/);
+      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.1\.1$/);
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);
