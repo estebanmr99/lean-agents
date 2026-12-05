@@ -129,7 +129,8 @@ export function npxFailDetail(out, opts) {
   const raw = (out ?? '').split('\n').find((l) => /error/i.test(l))?.trim();
   if (!raw) return '';
   let line = redactText(raw, opts).slice(0, 200);
-  if (/ECOMPROMISED|EINTEGRITY/.test(out)) line += '. Fix: run npm cache verify, then --doctor again';
+  if (/ECOMPROMISED/.test(out)) line += '. Fix: delete %LOCALAPPDATA%\\npm-cache\\_npx (macOS: ~/.npm/_npx), then --doctor again';
+  else if (/EINTEGRITY/.test(out)) line += '. Fix: run npm cache verify, then --doctor again';
   const npx = /enoent/i.test(out) && out.match(/[^\s'"]*_npx[\\/][0-9a-f]+/i)?.[0];
   if (npx) return `${line} (broken npx cache entry: delete ${redactText(npx, opts)}, then run again)`;
   return line;
