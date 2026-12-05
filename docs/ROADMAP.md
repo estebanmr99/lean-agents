@@ -87,16 +87,6 @@ Details in `CHANGELOG.md` and `audit-1.2.0.md`.
 - Repo cleanup and archive: finished audits, checkpoints and sessions stay in `docs/archive/`.
 - Community basics: [Code of Conduct](../CODE_OF_CONDUCT.md) ([#429](https://github.com/estebanmr99/lean-agents/issues/429)); the social preview image is an owner step ([#442](https://github.com/estebanmr99/lean-agents/issues/442)).
 
-## How the backlog empties
-
-Every open issue has a milestone; an issue without one is untriaged. Releases ship small and often:
-
-1. **Patch milestones hold at most 5 open issues.** A patch ships when all but `owner-step` issues are closed, `docs/audit-<version>.md` is written and CI is green on the tagged SHA. The owner approves each tag.
-2. **New bugs go to the next patch milestone.** Only a p1 joins the current one.
-3. **Spikes end in one PR with a verdict.** The spike issue closes and its follow-ups open as `agent-ready` issues in a milestone.
-4. **At most 3 feature or fix PRs open at a time.** Dependabot adds at most one grouped PR per ecosystem per week.
-5. **`owner-step` issues never block a patch.** They are listed in the release notes as pending owner steps.
-
 ## 1.2.3 (done)
 
 [Milestone](https://github.com/estebanmr99/lean-agents/milestone/3), all closed: [#495](https://github.com/estebanmr99/lean-agents/issues/495), [#488](https://github.com/estebanmr99/lean-agents/issues/488), [#475](https://github.com/estebanmr99/lean-agents/issues/475), [#493](https://github.com/estebanmr99/lean-agents/issues/493), [#476](https://github.com/estebanmr99/lean-agents/issues/476), [#477](https://github.com/estebanmr99/lean-agents/issues/477). Audit: `docs/audit-1.2.3.md`. Also ships what is already on main: `--preflight`, quiet output with a per-run log, and `--update` asking nothing mid-run.
@@ -117,22 +107,31 @@ Every open issue has a milestone; an issue without one is untriaged. Releases sh
 
 [Milestone](https://github.com/estebanmr99/lean-agents/milestone/8), closed: [#575](https://github.com/estebanmr99/lean-agents/issues/575), [#573](https://github.com/estebanmr99/lean-agents/issues/573), [#523](https://github.com/estebanmr99/lean-agents/issues/523), [#525](https://github.com/estebanmr99/lean-agents/issues/525), [#526](https://github.com/estebanmr99/lean-agents/issues/526), [#576](https://github.com/estebanmr99/lean-agents/issues/576), [#580](https://github.com/estebanmr99/lean-agents/issues/580), [#586](https://github.com/estebanmr99/lean-agents/issues/586), [#587](https://github.com/estebanmr99/lean-agents/issues/587), [#590](https://github.com/estebanmr99/lean-agents/issues/590), [#591](https://github.com/estebanmr99/lean-agents/issues/591), [#592](https://github.com/estebanmr99/lean-agents/issues/592), [#593](https://github.com/estebanmr99/lean-agents/issues/593). Theme: one command controls everything (`--remove-tools`, `/lean-update`, no manual step inside OpenCode, security fixes). Moved to 1.5.0: [#572](https://github.com/estebanmr99/lean-agents/issues/572) (remainder), [#597](https://github.com/estebanmr99/lean-agents/issues/597), [#579](https://github.com/estebanmr99/lean-agents/issues/579), [#557](https://github.com/estebanmr99/lean-agents/issues/557); [#589](https://github.com/estebanmr99/lean-agents/issues/589) to Backlog. Audit: `docs/audit-1.4.0.md`.
 
-## 1.5.0 (next)
+## 2.0.0–2.0.5 (done)
 
-[Milestone](https://github.com/estebanmr99/lean-agents/milestone/9): [#572](https://github.com/estebanmr99/lean-agents/issues/572) (`/lean-update` listing in every agent), [#597](https://github.com/estebanmr99/lean-agents/issues/597) (track the worker launcher in the repo), [#641](https://github.com/estebanmr99/lean-agents/issues/641) (e2e-update npx same-version trap), [#579](https://github.com/estebanmr99/lean-agents/issues/579) (e2e-update LOWs), [#557](https://github.com/estebanmr99/lean-agents/issues/557) (Windows fresh-machine nightly).
+- **2.0.0** (2026-11-28): scope pruned to macOS, Windows and OpenCode 2.x; measured token-savings benchmark on OpenCode 2.2.7.
+- **2.0.1** (2026-11-29): Windows no longer resolves tools from the current folder or an untrusted `ComSpec`/`SystemRoot` (#640).
+- **2.0.2**: never published; re-shipped as 2.0.3.
+- **2.0.3** (2026-11-29): `--preset rules-ab` compares compressed and plain-English rules; `npm test` leaves no temp directories.
+- **2.0.4** (2026-11-29): Windows version probes quote `.cmd` shim arguments.
+- **2.0.5** (2026-11-29): `--doctor` flags Cursor duplicates; Windows long paths show the home as `~`.
+
+## 2.1.0 "the kit" (2026-12-05)
+
+- Opt-in tools restored: DCP (OpenCode 2 only), Ponytail, i-have-adhd, Codeburn, `/lean-update` and `--install-terminal`.
+- Experimental harness tracking (`--install-harness` installs only lean-owned binaries), check-first methodology, optional EGM.
+- The shared `lean-team` skill with a reversible role roster that uses Orca agent ids.
+- Release record: branch `session-527-kit`; npm publish awaits owner approval.
 
 ## Research (no release date)
 
 [Milestone](https://github.com/estebanmr99/lean-agents/milestone/5): [#494](https://github.com/estebanmr99/lean-agents/issues/494), [#422](https://github.com/estebanmr99/lean-agents/issues/422), [#420](https://github.com/estebanmr99/lean-agents/issues/420), [#190](https://github.com/estebanmr99/lean-agents/issues/190).
 
-## Later (Backlog)
+## After 2.1.0: development paused
 
-- Benchmark v2 and publish: [prove the savings](https://github.com/estebanmr99/lean-agents/issues/404), [publish the result](https://github.com/estebanmr99/lean-agents/issues/430), [multi-agent vs solo](https://github.com/estebanmr99/lean-agents/issues/431), [harness benchmark](https://github.com/estebanmr99/lean-agents/issues/103).
-- Multi-CLI orchestration: [one main session with visible worker status](https://github.com/estebanmr99/lean-agents/issues/428), [less slop in the coordinator](https://github.com/estebanmr99/lean-agents/issues/436).
-- Code Mode proxy PRs 2 to 5 ([#407](https://github.com/estebanmr99/lean-agents/issues/407)): measurement, `--tools code-mode-proxy` in the installer, real-CLI checks, comparison with the native Code Modes.
-- Codex CLI adapter, after the spike's VERIFY rows are proven ([#432](https://github.com/estebanmr99/lean-agents/issues/432)). Gemini CLI: no-go ([#433](https://github.com/estebanmr99/lean-agents/issues/433)); upstream made it enterprise-only on 2026-06-18 and Antigravity CLI covers individual accounts.
-- [Launch](https://github.com/estebanmr99/lean-agents/issues/434) and [demo GIFs](https://github.com/estebanmr99/lean-agents/issues/435).
-- Copilot CLI and Antigravity CLI as headless workers ([#469](https://github.com/estebanmr99/lean-agents/issues/469)).
+- **Allowed:** regression fixes found in CI or real use, pin bumps, VERIFY resolutions.
+- **Not allowed:** new agents or tools, architecture changes, Oh My OpenAgent, Graphify.
+- New ideas become backlog issues, not sessions.
 
 ## After 1.0.0
 
