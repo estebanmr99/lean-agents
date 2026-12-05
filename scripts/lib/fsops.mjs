@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-parser';
 
 // Rename that waits out a file another process holds for a moment (Windows antivirus or indexer: EBUSY, EPERM, EACCES on a file
@@ -413,7 +414,9 @@ export function plan(actions, roots = [], prior = []) {
     // A file lean-agents created and nobody edited since holds nothing of the user's: a rerun needs no backup of it.
     const mine = prior.filter((f) => f.path === a.path);
     const noBackup = before !== null && mine.some((f) => f.created) && sha(before) === mine.at(-1).hash;
-    return { ...a, before, after, applied, status, note, keptKeys, noBackup, ...(a.ignore?.length && { userHash: userHash(hashText ?? after, a.ignore), baseline: hashText ?? after }) };
+    // The new entry keeps what the nearest earlier entry says (created or backup), so --uninstall still knows the file (#12).
+    const inherit = noBackup ? mine.findLast((f) => f.created || f.backup) : undefined;
+    return { ...a, before, after, applied, status, note, keptKeys, noBackup, inherit, ...(a.ignore?.length && { userHash: userHash(hashText ?? after, a.ignore), baseline: hashText ?? after }) };
   });
 }
 
@@ -471,7 +474,10 @@ export function apply(planned, backupDir, home, roots = [home], entries = []) {
     const dirs = [];
     for (let d = path.dirname(p.path); !fs.existsSync(d); d = path.dirname(d)) dirs.push(d);
     fs.mkdirSync(path.dirname(p.path), { recursive: true });
-    entries.push({ path: p.path, kind: p.kind, created: p.before === null, backup, hash: sha(p.after), applied: p.applied, noRestore: p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(dirs.length && { dirs }) });
+    // A rerun that inherits (plan) keeps the earlier entry's created flag, backup and folders (#12).
+    const kept = p.inherit;
+    const made = kept ? { created: !!kept.created, backup: kept.backup ?? null, dirs: kept.dirs ?? dirs } : { created: p.before === null, backup, dirs };
+    entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
     fs.writeFileSync(p.path, p.after);
   }
   return entries;
@@ -547,13 +553,30 @@ export function revertToolEdits(entries, file, tools, { roots = [], backupDir = 
 }
 
 // Undo state entries. If the user edited a file after install, remove only our parts.
+// The nearest earlier entry for the same path that says what lean did (created or backup), or -1.
+const sourceIndex = (entries, i) => {
+  for (let j = i - 1; j >= 0; j--) if (entries[j].path === entries[i].path && (entries[j].created || entries[j].backup)) return j;
+  return -1;
+};
+
 export function undo(entries, roots = []) {
   const report = [];
-  for (const e of [...entries].reverse()) {
+  const newest = new Map(entries.map((e, i) => [e.path, i]));
+  const consumed = new Set();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (consumed.has(i)) continue;
+    let e = entries[i];
     const blocked = unsafe(e.path, roots);
     if (blocked) { report.push(['left (symlink)', e.path]); continue; }
     const now = read(e.path);
     if (now === null) { removeEmptyDirs(e.dirs); continue; }
+    // #12: a rerun wrote an unedited lean file as a bare entry (no created, no backup), as 2.1.0 did. Judge the file by the
+    // nearest earlier entry that says what lean did, and consume the entries in between, so it is one action and one line.
+    const src = newest.get(e.path) === i && e.kind === 'file' && !e.created && !e.backup && sha(now) === e.hash && hasMark(now) ? sourceIndex(entries, i) : -1;
+    if (src >= 0) {
+      for (let j = src; j < i; j++) if (entries[j].path === e.path) consumed.add(j);
+      e = { ...e, created: entries[src].created, backup: entries[src].backup, ...(entries[src].dirs && { dirs: entries[src].dirs }) };
+    }
     const untouched = sha(now) === e.hash;
     if (untouched && e.created) {
       fs.rmSync(e.path);
@@ -583,4 +606,36 @@ export function undo(entries, roots = []) {
     }
   }
   return report;
+}
+
+// #14: an undo saved by an install from a package folder that is gone (npx cache) names that folder. Each path or file: URL to a
+// missing `scripts/X.mjs` (or `scripts/lib/X.mjs`) becomes this package's file of that name, if it exists here; a missing node
+// binary becomes the running one. Everything else is left as it is.
+const SCRIPTS_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const isAbs = (p) => /^([A-Za-z]:[\\/]|[\\/])/.test(p);
+const SCRIPT_RE = /[\\/]scripts[\\/](?:(lib)[\\/])?([^\\/]+\.mjs)$/;
+const FILE_URL_RE = /file:\/\/[^\s"'`,)]+/g;
+export function remapUndo(argv, { scriptsDir = SCRIPTS_DIR, execPath = process.execPath, exists = fs.existsSync } = {}) {
+  const here = (p) => {
+    const m = SCRIPT_RE.exec(p);
+    if (!m || exists(p)) return null;
+    const target = path.join(scriptsDir, m[1] ? 'lib' : '', m[2]);
+    return exists(target) ? target : null;
+  };
+  return argv.map((a, i) => {
+    if (i === 0 && isAbs(a) && !exists(a) && /^node(\.exe)?$/i.test(a.split(/[\\/]/).pop())) return execPath;
+    if (isAbs(a)) return here(a) ?? a;
+    return a.includes('file://') ? a.replace(FILE_URL_RE, (url) => {
+      let file;
+      try { file = fileURLToPath(url); } catch { return url; }
+      const target = here(file);
+      return target ? pathToFileURL(target).href : url;
+    }) : a;
+  });
+}
+
+// A command the install skipped (already there) keeps its old record; take the undo this package planned for it (#14).
+export function refreshUndo(previous, planned) {
+  const now = new Map(planned.filter((c) => c.undo?.length).map((c) => [c.desc, c.undo]));
+  return previous.map((c) => (now.has(c.desc) ? { ...c, undo: now.get(c.desc) } : c));
 }

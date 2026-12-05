@@ -257,6 +257,7 @@ const psRun = (script) => ['powershell', '-NoProfile', '-NonInteractive', '-Comm
 const psAddPath = (bin) => `$p = [string][Environment]::GetEnvironmentVariable('Path', 'User'); if (($p -split ';').TrimEnd('\\') -notcontains '${psQ(bin)}'.TrimEnd('\\')) { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';${psQ(bin)}'), 'User') }`;
 const psRemovePath = (bin) => `$p = [string][Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::SetEnvironmentVariable('Path', (($p -split ';' | Where-Object { $_ -and $_.TrimEnd('\\') -ne '${psQ(bin)}'.TrimEnd('\\') }) -join ';'), 'User')`;
 
+const psOnUserPath = (bin) => psRun(`if (([string][Environment]::GetEnvironmentVariable('Path', 'User') -split ';').TrimEnd('\\') -contains '${psQ(bin)}'.TrimEnd('\\')) { exit 0 } else { exit 1 }`);
 export function bunPathCommand(home) {
   const bin = path.join(home, '.bun', 'bin');
   return {
@@ -265,11 +266,12 @@ export function bunPathCommand(home) {
     run: [psRun(psAddPath(bin))],
     undo: [psRun(psRemovePath(bin))],
     // Already in the saved user PATH (only this shell is stale): skip, so --uninstall never removes an entry the user made.
-    skipIfOutput: { cmd: psRun(`if (([string][Environment]::GetEnvironmentVariable('Path', 'User') -split ';').TrimEnd('\\') -contains '${psQ(bin)}'.TrimEnd('\\')) { exit 0 } else { exit 1 }`) },
+    skipIfOutput: { cmd: psOnUserPath(bin) },
   };
 }
 
-export function bunInstall(home, dir, platform, pm, arch = process.arch) {
+// `userPath`: is the entry already in the user PATH at plan time? Then lean-agents did not add it and its undo leaves it (#15).
+export function bunInstall(home, dir, platform, pm, arch = process.arch, { userPath = (bin) => quiet(psOnUserPath(bin)).ok } = {}) {
   const bunDir = path.join(home, '.bun');
   if (platform === 'darwin') {
     return pm === 'brew' ? { tool: 'bun', desc: 'install bun', run: [['brew', 'install', 'oven-sh/bun/bun']], undo: [['brew', 'uninstall', 'bun']], optional: true } : null;
@@ -283,12 +285,13 @@ export function bunInstall(home, dir, platform, pm, arch = process.arch) {
   const verify = [process.execPath, VERIFY, zip, sha256[name.slice(4)]];
   const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(require("os").homedir(), ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "bun.exe")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
   const bin = path.join(bunDir, 'bin');
+  const onPath = userPath(bin);
   const tmp = path.join(dir, `${name}-${version}`);
   const ps = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath '${psQ(tmp)}') { Remove-Item -Recurse -Force -LiteralPath '${psQ(tmp)}' }; [System.IO.Compression.ZipFile]::ExtractToDirectory('${psQ(zip)}', '${psQ(tmp)}'); New-Item -ItemType Directory -Force '${psQ(bin)}' | Out-Null; Move-Item -Force '${psQ(path.join(tmp, name, 'bun.exe'))}' '${psQ(path.join(bin, 'bun.exe'))}'; Remove-Item -Recurse -Force '${psQ(tmp)}'; ${psAddPath(bin)}`;
   return {
     tool: 'bun', desc: `install bun ${version}`, optional: true,
     run: [download, verify, psRun(ps)],
-    undo: [rm, psRun(psRemovePath(bin))],
+    undo: onPath ? [rm] : [rm, psRun(psRemovePath(bin))],
   };
 }
 
@@ -296,6 +299,8 @@ export const bunPresent = (home) => Boolean(which('bun')) || fs.existsSync(path.
 
 // Node < 24.20 on Windows can abort on exit after the skills CLI finished (nodejs/node#56645); its "Done!" is the proof.
 export const exitCrashAfterDone = (argv, status, out) => status !== 0 && argv.some((a) => /^skills@/.test(a)) && /Done!/.test(out) && /UV_HANDLE_CLOSING/.test(out);
+// A `skills remove` for a skill that is already gone exits non-zero with this marker: the removal is done (#13).
+const skillsGone = (argv, out) => argv.includes('remove') && argv.some((a) => /^skills@/.test(a)) && out.includes('SKILLS_NO_MATCHING_SKILLS');
 
 // Quiet mode: the child writes straight to the log file (no buffer limit); the last lines of this command are read back for a failure report.
 // Returns null when the log cannot be opened, so the caller falls back to the terminal.
@@ -310,7 +315,7 @@ function runLogged(argv, env, logFile, tail) {
     const buf = Buffer.alloc(Math.min(size - start, 65536));
     fs.readSync(fd, buf, 0, buf.length, size - buf.length);
     const out = buf.toString('utf8');
-    let ok = r.status === 0;
+    let ok = r.status === 0 || skillsGone(argv, out);
     if (exitCrashAfterDone(argv, r.status, out)) { fs.writeSync(fd, '(the skills CLI finished, then Node crashed on exit: nodejs/node#56645, fixed in Node 24.20; counted as done)\n'); ok = true; }
     fs.writeSync(fd, `${r.error ? `${r.error.message}\n` : ''}[exit ${r.status ?? r.signal ?? -1}]\n`);
     tail?.push(...out.split(/\r?\n/).filter(Boolean).slice(-20));
@@ -339,6 +344,10 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail }) {
   codes?.push(r.status ?? -1);
   if (exitCrashAfterDone(argv, r.status, `${r.stdout ?? ''}${r.stderr ?? ''}`)) {
     log('  (the skills CLI finished, then Node crashed on exit: nodejs/node#56645, fixed in Node 24.20; counted as done)');
+    return true;
+  }
+  if (skillsGone(argv, `${r.stdout ?? ''}${r.stderr ?? ''}`)) {
+    log('  (already removed: the skills CLI found no matching skill)');
     return true;
   }
   return r.status === 0;

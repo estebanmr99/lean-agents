@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -771,7 +771,8 @@ async function install(o) {
         }
         return tracked;
       })(),
-      commands: [...(previous?.commands ?? []).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || r.desc === c.desc)), ...ran],
+      // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.harness && c.harness === r.harness) || r.desc === c.desc)), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -892,9 +893,10 @@ async function uninstall(o) {
     console.log(`- undo: ${c.desc ?? c.agent ?? 'command'}`);
     const bad = [];
     for (const argv of c.undo) {
-      const key = JSON.stringify([argv, c.env ?? null]);
+      const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
+      const key = JSON.stringify([cmd, c.env ?? null]);
       if (undone.has(key)) continue;
-      if (run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
+      if (run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
       else bad.push(argv);
     }
     if (bad.length) {
@@ -994,9 +996,10 @@ async function removeTools(o) {
   for (const c of [...cmds].reverse()) {
     console.log(`- undo: ${c.desc}`);
     const ok = c.undo.every((argv) => {
-      const key = JSON.stringify([argv, c.env ?? null]);
+      const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
+      const key = JSON.stringify([cmd, c.env ?? null]);
       if (undone.has(key)) return true;
-      const done = run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
+      const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
     });
