@@ -24,14 +24,14 @@ export const leanTeamCommands = (agents) => [...new Set(agents.map((a) => SKILLS
 
 const roles = {
   orchestrator: { agent: 'any', model: 'auto' },
-  worker: { agent: 'opencode', model: 'github-copilot/gpt-6-luna' },
-  auditor: { agent: 'antigravity-cli', model: 'gemini-4-neon-high' },
-  security: { agent: 'antigravity-cli', model: 'gemini-4-neon-high' },
-  po: { agent: 'claude-code', model: 'opus' },
+  worker: { agent: 'opencode2', model: 'github-copilot/gpt-6-luna' },
+  auditor: { agent: 'antigravity', model: 'gemini-4-neon-high' },
+  security: { agent: 'antigravity', model: 'gemini-4-neon-high' },
+  po: { agent: 'claude', model: 'opus' },
   orchestratorAlternatives: [
-    { agent: 'claude-code', model: 'opus' },
-    { agent: 'antigravity-cli', model: 'gemini-4-neon-high' },
-    { agent: 'opencode', model: 'github-copilot/gpt-6.2-sol' },
+    { agent: 'claude', model: 'opus' },
+    { agent: 'antigravity', model: 'gemini-4-neon-high' },
+    { agent: 'opencode2', model: 'github-copilot/gpt-6.2-sol' },
   ],
 };
 
