@@ -151,9 +151,11 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
     for (const [id, entry] of Object.entries(saved)) {
       if (entry?.owner !== 'lean' || !INSTALLABLE_HARNESSES.includes(id) || (installed[id] && installed[id].owner !== 'lean')) continue;
       const pin = pinFor(id, platform);
-      const macCask = id === 'antigravity' && platform === 'darwin';
       const currentVersion = /^\d+\.\d+\.\d+/.test(installed[id]?.version ?? '');
-      if (macCask && currentVersion && compare(installed[id].version, pin.version) >= 0) continue;
+      if (id === 'antigravity' && currentVersion && compare(installed[id].version, pin.version) > 0) {
+        notes.push(`agy updated itself to ${installed[id].version} (newer than pin ${pin.version}): left as it is`);
+        continue;
+      }
       if (!installed[id] || installed[id].version !== pin.version) add(id, Boolean(installed[id]));
     }
   }
@@ -166,6 +168,9 @@ export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Se
     if (!h.version && required.has(id)) return { item: id, status: 'error', detail: `not found, required harness${pin ? `, CI tested ${pin.version}` : ''}` };
     if (!pin) return { item: id, status: 'ok', detail: `${h.version ?? 'unknown'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}` };
     const delta = /^\d+\.\d+\.\d+/.test(h.version ?? '') ? compare(h.version, pin.version) : null;
+    if (id === 'antigravity' && h.owner === 'lean' && delta !== null && delta > 0) {
+      return { item: id, status: 'ok', detail: `agy updated itself to ${h.version} (newer than pin ${pin.version}): left as it is` };
+    }
     const relation = delta === null ? 'unknown' : delta > 0 ? 'newer' : delta < 0 ? 'older' : 'same';
     return {
       item: id,
