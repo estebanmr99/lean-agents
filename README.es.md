@@ -133,6 +133,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--cursor-app` | Opcional: instala la app de Cursor si falta |
 | `--shell default\|git-bash` | OpenCode 2 en Windows: usa Git Bash si lo encuentra (por defecto: `git-bash`) |
 | `--project <dir>` | Escribe los archivos compartidos del equipo en un repositorio (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
+| `--node <versión>` | Usa esta versión de Node instalada para las herramientas de Node (mueve las existentes) |
 | `--no-exec` | Solo escribe configuración; no ejecuta comandos externos |
 | `--verbose` | Muestra la salida completa de cada comando |
 | `--json` | Con `--dry-run`, `--doctor` o `--yes`: imprime un objeto JSON en stdout |

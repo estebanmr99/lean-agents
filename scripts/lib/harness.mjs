@@ -129,7 +129,7 @@ function claudeNativeCommands({ platform, update = false }) {
   const pin = PINS['claude-code'];
   const desc = `${update ? 'update' : 'install'} claude ${pin.version} (native)`;
   if (platform === 'darwin') {
-    const install = `curl -fsSL ${CURL_RETRY.join(' ')} https://claude.ai/install.sh | bash -s ${pin.version}`;
+    const install = `set -o pipefail; curl -fsSL ${CURL_RETRY.join(' ')} https://claude.ai/install.sh | bash -s ${pin.version}`;
     const undo = 'rm -f "$HOME/.local/bin/claude" && rm -rf "$HOME/.local/share/claude"';
     return { desc, run: [['bash', '-c', install]], undo: [['bash', '-c', undo]], harness: 'claude', harnessSource: 'native' };
   }
@@ -233,8 +233,8 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
       }
       const pin = pinFor(id, platform);
       const currentVersion = /^\d+\.\d+\.\d+/.test(installed[id]?.version ?? '');
-      if (id === 'antigravity' && currentVersion && compare(installed[id].version, pin.version) > 0) {
-        notes.push(`agy updated itself to ${installed[id].version} (newer than pin ${pin.version}): left as it is`);
+      if (currentVersion && compare(installed[id].version, pin.version) > 0) {
+        notes.push(`${id === 'antigravity' ? 'agy' : id} updated itself to ${installed[id].version} (newer than pin ${pin.version}): left as it is`);
         continue;
       }
       if (!installed[id] || installed[id].version !== pin.version) add(id, Boolean(installed[id]));
@@ -249,8 +249,8 @@ export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Se
     if (!h.version && required.has(id)) return { item: id, status: 'error', detail: `not found, required harness${pin ? `, CI tested ${pin.version}` : ''}` };
     if (!pin) return { item: id, status: 'ok', detail: `${h.version ?? 'unknown'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}` };
     const delta = /^\d+\.\d+\.\d+/.test(h.version ?? '') ? compare(h.version, pin.version) : null;
-    if (id === 'antigravity' && h.owner === 'lean' && delta !== null && delta > 0) {
-      return { item: id, status: 'ok', detail: `agy updated itself to ${h.version} (newer than pin ${pin.version}): left as it is` };
+    if (INSTALLABLE_HARNESSES.includes(id) && h.owner === 'lean' && delta !== null && delta > 0) {
+      return { item: id, status: 'ok', detail: `${id === 'antigravity' ? 'agy' : id} updated itself to ${h.version} (newer than pin ${pin.version}): left as it is` };
     }
     const relation = delta === null ? 'unknown' : delta > 0 ? 'newer' : delta < 0 ? 'older' : 'same';
     return {

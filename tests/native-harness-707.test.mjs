@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectHarnesses, planHarnesses } from '../scripts/lib/harness.mjs';
+import { detectHarnesses, harnessDoctorRows, planHarnesses } from '../scripts/lib/harness.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 
@@ -27,6 +27,7 @@ test('item 1: claude installCommand uses native installer on macOS and Windows, 
   assert.equal(mc.harness, 'claude');
   assert.equal(mc.harnessSource, 'native');
   assert.equal(mc.run[0][0], 'bash');
+  assert.match(mc.run[0][2], /^set -o pipefail; /);
   assert.match(mc.run[0][2], new RegExp(`https://claude\\.ai/install\\.sh.*bash -s ${PINS['claude-code'].version}`));
   assert.ok(mc.undo.length >= 1);
   const macUndoStr = mc.undo.flat().join(' ');
@@ -172,5 +173,116 @@ test('item 5: doctor warns on lean-recorded npm claude/opencode-v2 copy', () => 
     const rows = [];
     doctor({ home, state, exec: false, nodeVersion: process.versions.node, collect: rows });
     assert.ok(rows.some((r) => r.status === 'changed' && /--update/.test(r.detail) && /claude/i.test(r.detail)), 'doctor warns to migrate npm claude copy');
+  });
+});
+
+test('fix 1: self-updated lean-owned claude and opencode-v2 newer than pin never downgrade and doctor is ok', () => {
+  const claudePin = PINS['claude-code'].version;
+  const ocPin = PINS['opencode-v2'].version;
+  const plan = planHarnesses({
+    update: true,
+    platform: 'darwin',
+    arch: 'arm64',
+    saved: {
+      claude: { owner: 'lean', source: 'native', version: claudePin },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: ocPin },
+    },
+    installed: {
+      claude: { owner: 'lean', source: 'native', version: '2.1.400' },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.3.0' },
+    },
+  });
+  assert.equal(plan.commands.length, 0);
+  assert.deepEqual(plan.notes, [
+    `claude updated itself to 2.1.400 (newer than pin ${claudePin}): left as it is`,
+    `opencode-v2 updated itself to 2.3.0 (newer than pin ${ocPin}): left as it is`,
+  ]);
+
+  const rows = harnessDoctorRows(
+    {
+      claude: { owner: 'lean', source: 'native', version: '2.1.400' },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.3.0' },
+    },
+    PINS,
+    new Set(['claude', 'opencode-v2']),
+    'darwin',
+  );
+  assert.equal(rows[0].status, 'ok');
+  assert.equal(rows[0].detail, `claude updated itself to 2.1.400 (newer than pin ${claudePin}): left as it is`);
+  assert.equal(rows[1].status, 'ok');
+  assert.equal(rows[1].detail, `opencode-v2 updated itself to 2.3.0 (newer than pin ${ocPin}): left as it is`);
+});
+
+function setupNpmClaudeMigration(home, { installExit }) {
+  const stubBin = path.join(home, 'stub-bin');
+  const oldNodeDir = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'bin');
+  const npmCli = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  fs.mkdirSync(stubBin, { recursive: true });
+  fs.mkdirSync(oldNodeDir, { recursive: true });
+  fs.mkdirSync(path.dirname(npmCli), { recursive: true });
+
+  const bashStub = path.join(stubBin, 'bash');
+  fs.writeFileSync(bashStub, `#!/bin/sh\nexit ${installExit}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(stubBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const oldNode = path.join(oldNodeDir, 'node');
+  const logFile = path.join(home, 'npm-rm.log');
+  fs.writeFileSync(oldNode, `#!/bin/sh\necho "$@" >> "${logFile}"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(npmCli, '');
+  const oldClaude = path.join(oldNodeDir, 'claude');
+  fs.writeFileSync(oldClaude, '#!/bin/sh\necho "2.1.322"\n', { mode: 0o755 });
+
+  const stateDir = path.join(home, '.config', 'lean-agents');
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, 'state.json'), JSON.stringify({
+    version: '2.2.0',
+    installedAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:00.000Z',
+    pins: {},
+    options: { agents: ['claude'], tools: [], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
+    files: [],
+    harnesses: {
+      claude: { version: '2.1.322', path: oldClaude, source: 'npm', owner: 'lean', node: oldNode },
+    },
+    commands: [{
+      desc: 'install claude 2.1.322 (npm)',
+      ok: true,
+      harness: 'claude',
+      harnessSource: 'npm',
+      undo: [[oldNode, npmCli, 'rm', '-g', '@anthropic-ai/claude-code']],
+    }],
+  }));
+  return { stubBin, logFile, stateFile: path.join(stateDir, 'state.json') };
+}
+
+test('fix 2: migration skips npm removal and keeps npm record when native install fails', { skip: process.platform !== 'darwin' ? 'macOS bash stub' : false }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  withTempHome((home) => {
+    const { stubBin, logFile, stateFile } = setupNpmClaudeMigration(home, { installExit: 1 });
+    const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: `${stubBin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin` },
+    });
+    assert.match(res.stdout, /  - kept the old npm claude: the native install failed/);
+    assert.equal(fs.existsSync(logFile), false, 'npm rm -g was not executed');
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(state.harnesses.claude.source, 'npm');
+    assert.ok(state.commands.some((c) => c.harness === 'claude' && c.harnessSource === 'npm' && JSON.stringify(c.undo).includes('rm')), 'old npm record kept in state.commands');
+  });
+});
+
+test('fix 3: after successful migration, state.commands has no npm rm -g undo record for that harness', { skip: process.platform !== 'darwin' ? 'macOS bash stub' : false }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  withTempHome((home) => {
+    const { stubBin, logFile, stateFile } = setupNpmClaudeMigration(home, { installExit: 0 });
+    const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: `${stubBin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin` },
+    });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.equal(fs.existsSync(logFile), true, 'npm rm -g executed');
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(state.commands.some((c) => c.harness === 'claude' && /rm.*-g/.test(JSON.stringify(c.undo))), false, 'no npm rm -g undo record remains for claude');
   });
 });

@@ -141,6 +141,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--cursor-app` | Opt-in: install the Cursor app when missing |
 | `--shell default\|git-bash` | OpenCode 2 on Windows: set `shell` to Git Bash when found (default: `git-bash`) |
 | `--project <dir>` | Write shared team files into a repository (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
+| `--node <version>` | Use this installed Node version for Node-based tools (moves existing tools) |
 | `--no-exec` | Write config files only; run no external install commands |
 | `--verbose` | Print full command output instead of one line per step |
 | `--json` | With `--dry-run`, `--doctor`, or `--yes`: print one JSON object on stdout |
