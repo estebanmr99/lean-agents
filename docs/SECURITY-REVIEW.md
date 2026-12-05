@@ -10,11 +10,11 @@ installer for real and do not change any file outside a temporary directory.
 
 1. Read docs/SECURITY-REVIEW.md (this file), docs/privacy.md and docs/compatibility.md.
 2. Check that the lists in docs/SECURITY-REVIEW.md match the code: scripts/lean.mjs,
-   scripts/lib/system.mjs, scripts/lib/network.mjs, scripts/lib/adapters/*.mjs, scripts/lib/gsd.mjs,
+   scripts/lib/system.mjs, scripts/lib/network.mjs, scripts/lib/adapters/*.mjs,
    core/mcp.json, install.sh and install.ps1. Report anything the code does that the lists miss.
 3. Run a preview in a throwaway HOME and compare it with the lists:
      node scripts/lean.mjs --home "$(mktemp -d)" --no-exec --yes --dry-run \
-       --agents claude,opencode-v2,copilot-cli,antigravity --all-tools --network off
+       --agents claude,opencode-v2,antigravity --all-tools --network off
    (PowerShell: --home "$env:TEMP\lean-review").
 4. Find my company's rules for developer tools, proxies, telemetry and third-party software:
    - If you have a wiki or documentation MCP server,
@@ -34,19 +34,20 @@ installer for real and do not change any file outside a temporary directory.
 
 ## Files written
 
-Every path is under your home folder. Existing files are backed up to `~/.config/lean-agents/backups/` first; JSON files are edited key by key and keep your comments and values; `--uninstall` undoes all of it.
+Most paths are under your home folder; opt-in harness installs can also use package managers and a per-user Windows application directory and PATH value. Existing files are backed up to `~/.config/lean-agents/backups/` first; JSON files are edited key by key and keep your comments and values; `--uninstall` undoes all of it.
 
 | Path | When |
 | --- | --- |
 | `~/.config/lean-agents/AGENTS.md`, `state.json`, `backups/` | always |
+| `$XDG_CONFIG_HOME/lean-agents/team.json` or `~/.config/lean-agents/team.json` | only when `lean-team` is selected; user values are kept and unchanged managed keys are removed by `--uninstall` |
+| `%LOCALAPPDATA%\agy\bin\agy.exe`, `%LOCALAPPDATA%\agy\.lean-owner`, `%LOCALAPPDATA%\agy\.lean-path` | only for opt-in Windows Antigravity CLI `--install-harness`; hash-checked binary and ownership markers, removed safely on `--uninstall` |
+| User `Path` registry value (`HKCU\Environment`) | only for opt-in Windows Antigravity CLI `--install-harness`; edited as `REG_EXPAND_SZ`; its managed entry is removed on uninstall only when the binary is still hash-matched, otherwise the modified binary and PATH entry are kept |
 | `~/.claude/CLAUDE.md` (marked block), `settings.json`, `agents/*.md`, `.i-have-adhd-always` | Claude Code |
-| `~/.config/opencode/opencode.jsonc`, `agents/*.md`, `plugins/i-have-adhd.ts`, `vendor/i-have-adhd/`, `.i-have-adhd-always`, `dcp.jsonc` (1.x only) | OpenCode (`$XDG_CONFIG_HOME` if set) |
-| `~/.copilot/copilot-instructions.md` (marked block), `agents/*.agent.md`, `mcp-config.json`, `settings.json` | Copilot CLI |
+| `~/.config/opencode/opencode.jsonc`, `agents/*.md`, `commands/lean-team.md` (when selected), `plugins/i-have-adhd.ts`, `vendor/i-have-adhd/`, `.i-have-adhd-always`, `dcp.jsonc` (with DCP) | OpenCode 2 (`$XDG_CONFIG_HOME` if set) |
 | `~/.gemini/config/rules/lean-agents.md`, `agents/*.md`, `mcp_config.json` | Antigravity CLI |
 | `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows) | Ponytail |
-| `~/.gsd/defaults.json` | GSD (opt-in) |
 | `~/.config/lean-agents/notes/<item>.md` | only if you paste docs or IT notes for an undocumented setting; never applied automatically |
-| `~/.claude/skills/`, `~/.agents/skills/` | Caveman, i-have-adhd skills (written by the Skills CLI) |
+| `~/.claude/skills/`, `~/.agents/skills/` | Caveman, i-have-adhd, lean-update and lean-team skills (written by the Skills CLI) |
 
 Third-party tools also write their own files when lean-agents runs them (for example `rtk init` adds a hook or plugin, `claude plugin install` fills `~/.claude/plugins/`).
 
@@ -57,13 +58,15 @@ Only after you approve the plan, and never with admin rights. `--dry-run` prints
 | Command | Why |
 | --- | --- |
 | `brew install jq`, `rtk`, `uv`, `git`, `gh` or `winget install --id jqlang.jq`, `rtk-ai.rtk`, `astral-sh.uv`, `Git.Git`, `GitHub.cli` (`--scope user`) | missing prerequisites; `gh` and `jq` only when asked |
-| `npm install -g context-mode@2.1.4` | Context Mode |
+| `npm install -g context-mode@2.1.7` | Context Mode |
+| `npm i -g @anthropic-ai/claude-code@2.1.322`, `npm i -g @opencode/cli@2.2.7` | missing harnesses only with experimental `--install-harness` in the real home; `npm rm -g` undo commands are **VERIFY** |
+| `brew install --cask antigravity-cli` / `brew upgrade --cask antigravity-cli` | macOS Antigravity harness with experimental `--install-harness`; cask update/uninstall behavior **VERIFY** |
+| `curl.exe` retry download, SHA-256 verification, PowerShell ZIP extraction | Windows Antigravity harness with experimental `--install-harness`; writes `%LOCALAPPDATA%\agy\bin\agy.exe` and the User `Path` registry value; uninstall preserves modified binaries |
 | `rtk init -g …` (per agent) | RTK hook or plugin |
 | `claude plugin marketplace add …`, `claude plugin install …`, `claude mcp add --scope user …` | Claude Code plugins and MCP servers |
-| `copilot mcp add context-mode …` (via `scripts/copilot-context-mode.mjs`) | Context Mode MCP server for Copilot CLI |
-| `npx -y skills@<pin> add owner/repo#<tag> …` / `skills@<pin> remove …` | Caveman, i-have-adhd and orca-cli skills |
+| `claude plugin marketplace add google/elephant-goldfish-model#v0.1.1`, `claude plugin install egm@egm` | EGM is experimental and opt-in; Antigravity shows a manual note because its source cannot be pinned. Claude plugin uninstall and marketplace removal are **VERIFY**. |
+| `npx -y skills@<pin> add owner/repo#<tag> …` / `skills@<pin> remove …` | Caveman, i-have-adhd, orca-cli, lean-update and lean-team skills |
 | `git clone --depth 1 --branch <tag> https://github.com/ayghri/i-have-adhd …` | i-have-adhd for OpenCode |
-| `npx -y @opengsd/gsd-core@<pin> …` | GSD (opt-in) |
 | `node scripts/adhd-skill.mjs …` | local edit of the installed i-have-adhd skill |
 
 Bootstrap only: `install.sh` / `install.ps1` may run `git clone` or `git fetch` of this repository and `npm ci --omit=dev` (packages `jsonc-parser` and `@clack/prompts`).
@@ -76,13 +79,14 @@ Separate from the install-time commands above: code the agents download every ti
 | --- | --- | --- |
 | `npx -y @playwright/mcp@<pin>` (also `--extension`) | `playwright-mcp` | |
 | `npx -y context-mode@<pin>`, the Context Mode Claude plugin (tag and commit) | `context-mode`, `context-mode-plugin` | |
-| `npx -y codeburn@<pin>`, `autoskills@<pin>`, `@opengsd/gsd-core@<pin>`, `@tarquinen/opencode-dcp@<pin>` | `codeburn`, `autoskills`, `gsd-core`, `opencode-dcp` | |
-| `npx -y skills@<pin>` and the skill sources `owner/repo#<commit>` (the tag while a commit is not recorded) | `skills-cli`, `caveman`, `i-have-adhd`, `lean-update`, `orca-cli` | |
+| `npx -y codeburn@<pin>`, `@tarquinen/opencode-dcp@<pin>` (OpenCode 2 `plugins` entry in `opencode.jsonc`) | `codeburn`, `opencode-dcp` | |
+| `npx -y skills@<pin>` and the skill sources `owner/repo#<commit>` (the tag while a commit is not recorded) | `skills-cli`, `caveman`, `i-have-adhd`, `lean-update`, `lean-team`, `orca-cli` | |
 | `curl` for the terminal app installers | `orca-app`, `warp-app` | |
 | `@dietrichgebert/ponytail@<pin>` (npm) and the Ponytail plugin (tag), `warp-opencode` | `ponytail`, `ponytail-plugin`, `warp-opencode` | |
+| Google EGM plugin marketplace | `egm` (`v0.1.1`, pinned source commit) | prompt-only skills; manifests show no hooks or MCP servers. Network behavior and Claude uninstall/marketplace removal are **VERIFY**. Antigravity is manual-only because lean-agents cannot pin it. |
 | Serena (`uvx --from git+https://github.com/oraios/serena@<commit>`) | `serena` | |
 | Bun zip, the Antigravity CLI Windows zip and the agent installers (claude.ai, opencode.ai, antigravity.google, cursor.com, also its Windows script), the Homebrew installer (pinned by commit, run only on a Mac without Homebrew), checked by SHA256. Cursor's installer downloads a tarball that is not checked (#206) | `bun`, `antigravity-cli-win`, `claude-installer`, `claude-installer-win`, `opencode-installer`, `antigravity-installer`, `cursor-installer`, `cursor-installer-win`, `homebrew-installer` | |
-| Agent CLIs from `--install-agent` (their versions go to the installers); CI-only harness CLIs | `claude-code`, `opencode-v2`, `opencode-v1`, `copilot-cli` | |
+| Agent CLIs from experimental `--install-harness`; CI-only harness CLIs | `claude-code`, `opencode-v2`, `antigravity-cli-win` | npm undo commands and Homebrew cask management are **VERIFY** |
 | jq, RTK, `gh` (brew, winget), `uv` | `jq`, `rtk`, `uv`, `gh` | latest from their source; the pin is a known-good version and a minimum, never forced (#182) |
 | Antigravity CLI cask (`brew install --cask antigravity-cli`) | `antigravity-cask` | Homebrew cannot pin or hash-check it (#147); the pin records the version checked, reported only |
 
@@ -94,7 +98,7 @@ At install time, through your proxy if one is set (the `real-proxy` CI job print
 
 | Host | Used by |
 | --- | --- |
-| `github.com`, `raw.githubusercontent.com`, `codeload.github.com`, `objects.githubusercontent.com` | this repository, Claude plugin marketplaces, Skills CLI, i-have-adhd, Serena source, GitHub release downloads |
+| `github.com`, `raw.githubusercontent.com`, `codeload.github.com`, `objects.githubusercontent.com` | this repository, Claude plugin marketplaces (including EGM), Skills CLI, i-have-adhd, Serena source, GitHub release downloads |
 | `registry.npmjs.org` | npm and npx packages |
 | `ghcr.io`, `formulae.brew.sh` | Homebrew bottles (macOS, Linux) |
 | `cdn.winget.microsoft.com` and each package's own download host | winget (Windows) |
@@ -111,10 +115,10 @@ Each one comes from its upstream source; see the README "Credits" table for link
 | RTK | always | telemetry is opt-in (`rtk telemetry enable`) |
 | Context Mode | always | none documented |
 | Serena, Playwright MCP, Ponytail, Caveman, i-have-adhd, Codeburn | optional | Caveman telemetry is on by default (off with `DO_NOT_TRACK=1`); others: see [compatibility.md](compatibility.md#outbound-switches) |
-| DCP | optional, OpenCode 1.x | **VERIFY** |
-| GSD, AutoSkills | opt-in only | **VERIFY** |
+| DCP | optional, OpenCode 2 only | **VERIFY** |
+| EGM | optional | prompt-only skills; manifests show no hooks/MCP; network behavior **VERIFY** |
 | GitHub CLI | only when asked | telemetry: `GH_TELEMETRY=false` |
 
-OpenCode 2 is installed by upstream's `curl https://opencode.ai/v2/install | bash`, not by lean-agents. On Windows it downloads an npm tarball (`@opencode/cli-windows-x64`) over HTTPS and checks no checksum: the registry's `dist.integrity` is not compared. On a work PC, review the script first (real install, #32, 2026-11-05).
+OpenCode 2 is installed by lean-agents only when explicitly requested with experimental `--install-harness`; otherwise, install it yourself with upstream's `curl https://opencode.ai/v2/install | bash`. On Windows the upstream installer downloads an npm tarball (`@opencode/cli-windows-x64`) over HTTPS and checks no checksum: the registry's `dist.integrity` is not compared. On a work PC, review the script first (real install, #32, 2026-11-05).
 
 lean-agents never asks for, stores or prints API keys, tokens or proxy passwords. Logins (`gh auth login`, `/login`, `/connect`) stay with you.

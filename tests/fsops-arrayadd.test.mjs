@@ -77,3 +77,12 @@ test('revert arrayRemove does not insert a second copy when the value is already
   const back = '{\n  "plugin": ["b", "a"]\n}\n';
   assert.deepEqual(JSON.parse(revertJsonEdits(back, r.applied)).plugin, ['b', 'a']);
 });
+
+test('arrayRemove keeps JSONC valid with trailing commas and keeps neighbouring comments', () => {
+  const drop = (text) => applyJsonEdits(text, [{ path: ['plugin'], value: 'x', mode: 'arrayRemove' }]).text;
+  assert.equal(drop('{\n  "plugin": [\n    "x",\n  ]\n}\n'), '{\n  "plugin": [\n  ]\n}\n');
+  assert.equal(drop('{\n  "plugin": [\n    "y",\n    "x",\n  ]\n}\n'), '{\n  "plugin": [\n    "y",\n  ]\n}\n');
+  assert.equal(drop('{\n  "plugin": [\n    "x",\n    // keep me\n    "y"\n  ]\n}\n'), '{\n  "plugin": [\n    // keep me\n    "y"\n  ]\n}\n');
+  assert.equal(drop('{ "plugin": ["x" /* about x */, "y"] }'), '{ "plugin": ["y"] }');
+  assert.equal(drop('{\n  "plugin": [\n    "y", // keep me\n    "x"\n  ]\n}\n'), '{\n  "plugin": [\n    "y" // keep me\n  ]\n}\n');
+});

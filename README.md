@@ -43,6 +43,7 @@ npx lean-agents@latest --dry-run     # preview every file and command; changes n
 npx lean-agents@latest               # apply after your confirmation
 npx lean-agents@latest --doctor      # check config health, MCP entries, and versions
 npx lean-agents@latest --update      # refresh rules, configs, and pinned tools in one shot
+# or, inside any agent: /lean-update   (dry run, table, one yes, then --update)
 npx lean-agents@latest --uninstall   # undo everything lean-agents changed
 ```
 
@@ -97,7 +98,19 @@ curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/i
   - `playwright` / `playwright-extension` (opt-in): browser automation (see [docs/browser-extension.md](docs/browser-extension.md)).
   - `caveman`: terse, token-compressed response skills.
   - `copilot-usage`: GitHub Copilot credit meter in the OpenCode 2 TUI sidebar and `/copilot-usage` (plus `npx lean-agents --usage`, one `gh` call, zero LLM tokens).
-- **Terminal integrations (`--terminal warp|orca|both|none`):** configures integrations for Orca (`orca-cli` skill, Windows `NO_PROXY` loopback + Git Bash helpers) and Warp (config-only plugins) when already installed.
+  - `ponytail` (experimental, not CI-proven on every agent; not in `--all-tools`): fix-first coding plugin for Claude Code and OpenCode 2; `--ponytail-mode lite|full|ultra|off` sets its default mode (default: `lite`).
+  - `i-have-adhd` (experimental, not CI-proven; not in `--all-tools`): short, scannable answers (Claude Code, OpenCode 2, Antigravity, VS Code Copilot, Cursor); on top of Caveman on every answer unless `--no-adhd-always`.
+  - `dcp`: Dynamic Context Pruning for OpenCode 2 (prunes stale tool output during a session; skipped without `opencode-v2`).
+  - `codeburn`: local token-spend dashboard, run on demand with `npx codeburn` (pinned; `--doctor` checks it runs).
+  - `egm` (experimental, not CI-proven; not in `--all-tools`): pinned Claude Code plugin (Apache-2.0); Antigravity install remains a manual note until it can be pinned.
+  - `lean-team`: shared multi-agent skill for orchestrating workers with command-and-result proof and fresh-context reviews; included in `--all-tools`.
+### Orchestrate a team
+
+Choose `--tools lean-team` (or `--all-tools`), then tell the agent you started in **“start as orchestrator”** or **“orchestrate this.”** That agent coordinates workers; Orca is used when reachable, otherwise the host harness's subagents are used. The roster is `$XDG_CONFIG_HOME/lean-agents/team.json`, or `~/.config/lean-agents/team.json` when `XDG_CONFIG_HOME` is unset; edit `orchestrator` to an entry from `orchestratorAlternatives`, then start a new session with that agent/model to switch orchestrators. `--uninstall` removes the roster only while its managed values are unchanged.
+
+`lean-team` uses the elephant/goldfish review method from [Google's EGM](https://github.com/google/elephant-goldfish-model) and [Lauren Tan's talk](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine); its simplicity and surgical-change guidance also paraphrases [Karpathy's guidelines](https://github.com/multica-ai/andrej-karpathy-skills) (no license; no text copied).
+
+- **Terminal integrations (`--terminal warp|orca|both|none`):** configures integrations for Orca (`orca-cli` skill, Windows `NO_PROXY` loopback + Git Bash helpers) and Warp (config-only plugins) when already installed. `--install-terminal warp|orca|both` (experimental, not CI-proven) also installs the app (macOS and Windows: a pinned, SHA256-checked download; Warp on macOS: the Homebrew cask), and `--update` keeps it current; a failed app install leaves the rest of the install in place; an app you installed yourself is only updated after you agree, and `--uninstall` never removes it.
 - **Parallel sessions:** `scripts/parallel.mjs` runs one agent per task in isolated git worktrees ([docs/parallel-sessions.md](docs/parallel-sessions.md)).
 
 ## All flags
@@ -109,8 +122,8 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--dry-run` | Show every file change and command; change nothing |
 | `--yes` | Accept defaults without asking |
 | `--agents a,b` | Agents to configure: `claude`, `opencode-v2`, `antigravity`, `vscode-copilot`, `cursor` (default: detected) |
-| `--tools a,b` | Optional tools on top of `rtk` and `context-mode`: `serena`, `playwright`, `caveman`, `copilot-usage`, `playwright-extension` |
-| `--all-tools` / `--no-tools` | Enable all optional tools (except opt-in `playwright-extension`) or none |
+| `--tools a,b` | Optional tools on top of `rtk` and `context-mode`: `serena`, `playwright`, `caveman`, `copilot-usage`, `ponytail`, `i-have-adhd`, `dcp`, `codeburn`, `lean-team`, `playwright-extension`, `egm` (experimental) |
+| `--all-tools` / `--no-tools` | Enable all optional tools (except opt-in `playwright-extension` and experimental `ponytail`, `i-have-adhd`, `egm`) or none |
 | `--no-core` | Omit `rtk` and `context-mode`; install only the `--tools` you list |
 | `--privacy standard\|strict` | Same as `--network on` (`standard`) or `--network off` (`strict`) |
 | `--network on\|off` | Preset for telemetry, auto-updates, and other outbound calls |
@@ -118,6 +131,10 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--profile <name>` | Model profile for OpenCode 2 (`github-copilot`, `vertex-gemini`, `anthropic-api`, `opencode-go`, `openai-api`, `none`) |
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
+| `--install-terminal warp\|orca\|both` | Experimental: also install the app (macOS and Windows; pinned, SHA256-checked, except Warp on macOS via the Homebrew cask) and keep it current on `--update` |
+| `--install-harness claude,opencode-v2,antigravity` | Experimental, not CI-proven: opt in to installing missing harnesses at their pins; only lean-owned binaries update or uninstall |
+| `--ponytail-mode lite\|full\|ultra\|off` | Ponytail default mode (default: `lite`). Written only with `opencode-v2`: sets `defaultMode` in `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows) if not already set; a mode you chose is kept |
+| `--adhd-always` / `--no-adhd-always` | Load i-have-adhd on every answer (default: on) |
 | `--gh` / `--no-gh` | Install GitHub CLI (`gh`) when missing (default: on) |
 | `--bun` / `--no-bun` | Install Bun for faster Context Mode execution (default: on) |
 | `--no-app` | Skip Antigravity IDE app install |
@@ -131,7 +148,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--add-tools a,b` | `--update` that also adds these tools to your saved setup |
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |
 | `--uninstall` | Undo every file edit and command lean-agents applied |
-| `--doctor` | Check config health, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
+| `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
@@ -154,6 +171,10 @@ Measured on **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`,
 
 Full breakdown, methodology, chart, and raw JSON: [docs/benchmark.md](docs/benchmark.md).
 
+## Harness tracking
+
+`--doctor` reports detected harness versions, paths, sources, and ownership; state records those observations on install/update. Existing harnesses remain yours. `--update` never upgrades a harness you installed yourself, and `--uninstall` removes only binaries installed by lean-agents with `--install-harness`.
+
 ## Out of Scope / Won't Support
 
 To keep `lean-agents` small, predictable, and reliable, the following are intentionally out of scope:
@@ -161,8 +182,7 @@ To keep `lean-agents` small, predictable, and reliable, the following are intent
 - **Linux:** official support and CI cover **macOS and Windows only**. Linux is unsupported / community-only.
 - **OpenCode 1.x & 1.x→2.x migration:** OpenCode 2.x only. Legacy 1.x schemas, `tui.json` writes, and automated 1.x→2.x migration tooling are not supported.
 - **GitHub Copilot CLI:** use **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** with the `github-copilot` profile, or `--project` team mode instead.
-- **Installing or upgrading agent binaries / terminal desktop apps:** install Claude Code, OpenCode 2, Orca, or Warp yourself; `lean-agents` focuses on configuring them cleanly and updating its own rules, skills, and MCP pins via `--update`.
-- **Niche / high-churn plugins:** Oh My OpenAgent, Graphify, GSD Core, DCP, Ponytail, `i-have-adhd`, Codeburn, AutoSkills, and custom MCP proxies.
+- **Niche / high-churn plugins:** Oh My OpenAgent, Graphify, GSD Core, AutoSkills, and custom MCP proxies.
 - **Hand-built machine adoption or cross-harness migration (`--adopt`, `--migrate`, `--everything`):** `lean-agents` manages only the files and keys it writes, and always leaves your existing keys untouched.
 
 ## Safety
@@ -173,7 +193,7 @@ To keep `lean-agents` small, predictable, and reliable, the following are intent
 
 ## Credits
 
-`lean-agents` is thin glue over great open-source tools: [RTK](https://github.com/rtk-ai/rtk), [Context Mode](https://github.com/mksglu/context-mode), [Serena](https://github.com/oraios/serena), [Playwright MCP](https://github.com/microsoft/playwright-mcp), [Caveman](https://github.com/juliusbrussee/caveman), [Orca](https://github.com/stablyai/orca), and [Skills CLI](https://vercel.com/changelog/introducing-skills-the-open-agent-skills-ecosystem).
+`lean-agents` is thin glue over great open-source tools: [RTK](https://github.com/rtk-ai/rtk), [Context Mode](https://github.com/mksglu/context-mode), [Serena](https://github.com/oraios/serena), [Playwright MCP](https://github.com/microsoft/playwright-mcp), [Caveman](https://github.com/juliusbrussee/caveman), [Ponytail](https://github.com/DietrichGebert/ponytail), [i-have-adhd](https://github.com/ayghri/i-have-adhd), [DCP](https://www.npmjs.com/package/@tarquinen/opencode-dcp), [Codeburn](https://www.npmjs.com/package/codeburn), [Orca](https://github.com/stablyai/orca), [Warp](https://www.warp.dev), and [Skills CLI](https://vercel.com/changelog/introducing-skills-the-open-agent-skills-ecosystem). Methodology sources: [Google's EGM](https://github.com/google/elephant-goldfish-model) (Apache-2.0), [Lauren Tan's AI Engineer talk](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine), and [Karpathy's guidelines](https://github.com/multica-ai/andrej-karpathy-skills) (unlicensed source; principles paraphrased, no text copied).
 
 ## Contributing & License
 

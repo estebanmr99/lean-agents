@@ -2,13 +2,13 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome } from '../system.mjs';
 import { gitBashPath } from '../terminals.mjs';
-import { npmSpec, skillSource, skillsCli } from '../pins.mjs';
+import { PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
 import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 
@@ -45,6 +45,62 @@ export function localServer(core, name, client) {
   if (name === 'serena') command.splice(command.indexOf('start-mcp-server') + 1, 0, '--context', server.context.default);
   if (name === 'context-mode') command = contextModeCommand(command, client);
   return { type: 'local', command };
+}
+
+// dcp.jsonc thresholds. setIfAbsent keeps any value the user already set.
+export function dcpConfigAction(dir, profile) {
+  const contextWindow = profile?.context_window ?? 200000;
+  return {
+    kind: 'json',
+    tool: 'dcp',
+    path: path.join(dir, 'dcp.jsonc'),
+    edits: [
+      { path: ['$schema'], value: 'https://raw.githubusercontent.com/Opencode-DCP/opencode-dynamic-context-pruning/master/dcp.schema.json', mode: 'setIfAbsent' },
+      { path: ['compress', 'minContextLimit'], value: Math.round(contextWindow * 0.5), mode: 'setIfAbsent' },
+      { path: ['compress', 'maxContextLimit'], value: Math.round(contextWindow * 0.8), mode: 'setIfAbsent' },
+      // DCP's own updater floats to npm latest and broke loading once (#212); `autoUpdate` is in dcp.schema.json (checked 2026-11-23).
+      { path: ['autoUpdate'], value: false, mode: 'setIfAbsent' },
+    ],
+  };
+}
+
+// A bare name or `@latest` moves to the pin in place; an exact version the user chose is not in `legacy`, so it stays (#212).
+export function dcpPluginEdit(key) {
+  const pkg = PINS['opencode-dcp'].source;
+  return { path: [key], value: npmSpec('opencode-dcp'), mode: 'arrayAdd', legacy: [`${pkg}@latest`, pkg], restore: true, tool: 'dcp' };
+}
+
+export function serverDcpSpecs(dir, fsx = fs) {
+  const pkg = PINS['opencode-dcp'].source;
+  for (const file of ['opencode.jsonc', 'opencode.json']) {
+    try {
+      const c = parse(fsx.readFileSync(path.join(dir, file), 'utf8'));
+      return [...(c?.plugins ?? []), ...(c?.plugin ?? [])].filter(x => typeof x === 'string' && (x === pkg || x.startsWith(`${pkg}@`)));
+    } catch (e) {
+      // missing or unreadable: no DCP entry there
+    }
+  }
+  return [];
+}
+
+// opencode.json(c) already loads DCP's TUI part, so every TUI entry (cli.json, and the stale tui.json(c) the client's
+// migration copies) is a duplicate /dcp and is dropped (#558, opencode.ai/docs/cli/plugins, 2026-11-27).
+// A repair, not part of DCP: no `tool` tag, so --remove-tools dcp never puts the duplicate back (only --uninstall does).
+export function dcpTuiActions(dir, { fsx = fs } = {}) {
+  const pkg = PINS['opencode-dcp'].source;
+  const actions = [];
+  if (!serverDcpSpecs(dir, fsx).length) return actions;
+  for (const [file, key] of [['cli.json', 'plugins'], ['tui.json', 'plugin'], ['tui.jsonc', 'plugin']]) {
+    const p = path.join(dir, file);
+    if (!fsx.existsSync(p)) continue;
+    let plugins;
+    try { plugins = parse(fsx.readFileSync(p, 'utf8'))?.[key]; } catch { continue; }
+    const mine = (Array.isArray(plugins) ? plugins : []).filter((x) => typeof x === 'string' && (x === pkg || x.startsWith(`${pkg}@`)));
+    if (mine.length) {
+      actions.push({ kind: 'json', path: p, edits: mine.map((value) => ({ path: [key], value, mode: 'arrayRemove', label: 'DCP', why: 'opencode.jsonc already loads its TUI part' })) });
+    }
+  }
+  return actions;
 }
 
 // TUI config a 2.x client reads: cli.json once it exists; tui.json(c) before that (#558).
@@ -198,12 +254,52 @@ export function profileEdits(profile, agentsKey = 'agents') {
   return edits;
 }
 
+// Read at import, before isolate() points HOME and USERPROFILE at --home.
+const REAL_HOME = os.homedir();
+
+function ponytailConfig(home) {
+  if (process.platform !== 'win32') return path.join(configHome(home), 'ponytail', 'config.json');
+  // Only the real home may use %APPDATA%: --home must keep every write inside the temp dir.
+  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
+  return path.join(appData, 'ponytail', 'config.json');
+}
+
+// state.json is editable, so the undo does not trust its path: it re-derives the vendor dir from HOME (the engine points it at --home)
+// and refuses anything else, or a symlink, through fsops.unsafe.
+const SCRIPT = (fsops, system) => `import os from 'node:os'; import path from 'node:path'; import fs from 'node:fs';
+import { unsafe } from ${JSON.stringify(fsops)}; import { configHome } from ${JSON.stringify(system)};
+const home = os.homedir(); const want = path.join(configHome(home), 'opencode', 'vendor', 'i-have-adhd');
+const why = (process.platform === 'win32' ? (x) => x.toLowerCase() : (x) => x)(path.resolve(process.argv[1])) !== (process.platform === 'win32' ? want.toLowerCase() : want) ? 'not the path lean-agents installed' : unsafe(want, [home, configHome(home)]);
+if (why) { console.error('refusing to remove ' + process.argv[1] + ': ' + why); process.exit(1); }
+fs.rmSync(want, { recursive: true, force: true });`;
+const vendorUndo = (vendor) => [process.execPath, '--input-type=module', '-e',
+  SCRIPT(pathToFileURL(fileURLToPath(new URL('../fsops.mjs', import.meta.url))).href, pathToFileURL(fileURLToPath(new URL('../system.mjs', import.meta.url))).href), vendor];
+
+// OpenCode skills are not slash commands, so /lean-update is a command file that points at the skill (#572).
+export const LEAN_UPDATE_COMMAND = `---
+description: Update lean-agents and the tools it manages
+---
+<!-- ${OWNED_MARK} -->
+Load the \`lean-update\` skill and follow it. Arguments: $ARGUMENTS
+`;
+
+export const LEAN_TEAM_COMMAND = `---
+description: Orchestrate workers with lean-team
+---
+<!-- ${OWNED_MARK} -->
+Load the \`lean-team\` skill and follow it. Arguments: $ARGUMENTS
+`;
+
 export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   const dir = path.join(configHome(home), 'opencode');
   const tools = opts.tools;
-  const actions = [];
+  const actions = [{ kind: 'file', path: path.join(dir, 'commands', 'lean-update.md'), content: LEAN_UPDATE_COMMAND }];
+  if (tools.includes('lean-team')) actions.push({ kind: 'file', tool: 'lean-team', path: path.join(dir, 'commands', 'lean-team.md'), content: LEAN_TEAM_COMMAND });
   const commands = [];
 
+  if (tools.includes('ponytail')) {
+    actions.push({ kind: 'json', tool: 'ponytail', path: ponytailConfig(home), edits: [{ path: ['defaultMode'], value: opts.ponytailMode, mode: 'setIfAbsent' }] });
+  }
   if (tools.includes('copilot-usage')) {
     // OpenCode 2 discovers plugins/<dir>/tui.js automatically; remove any dead #123 meter entries from cli.json/tui.json.
     const file = path.join(dir, 'plugins', 'lean-copilot-usage', 'tui.js');
@@ -224,6 +320,25 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
       filesOnly: true,
       undo: [['rtk', 'init', '-g', '--opencode', '--uninstall']],
     });
+  }
+  if (tools.includes('i-have-adhd')) {
+    const vendor = path.join(dir, 'vendor', 'i-have-adhd');
+    commands.push({
+      tool: 'i-have-adhd',
+      desc: 'i-have-adhd checkout for OpenCode',
+      // The tag must still point at the pinned commit; a moved tag removes the checkout and fails the command.
+      run: [['git', 'clone', '--depth', '1', '--branch', PINS['i-have-adhd'].version, 'https://github.com/ayghri/i-have-adhd', vendor],
+        [process.execPath, fileURLToPath(new URL('../verify-commit.mjs', import.meta.url)), vendor, PINS['i-have-adhd'].sha]],
+      undo: [vendorUndo(vendor)],
+      skipIfExists: vendor,
+    });
+    actions.push({
+      kind: 'file',
+      tool: 'i-have-adhd',
+      path: path.join(dir, 'plugins', 'i-have-adhd.ts'),
+      content: `// ${OWNED_MARK}\nexport { default } from '../vendor/i-have-adhd/.opencode/plugins/i-have-adhd.mjs';\n`,
+    });
+    if (opts.adhdAlways) actions.push(adhdFlagAction(dir));
   }
   if (tools.includes('caveman')) {
     commands.push({
@@ -251,6 +366,13 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   for (const name of ['context-mode', 'serena', 'playwright', 'playwright-extension']) {
     if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
   }
+  if (tools.includes('ponytail')) edits.push({ path: ['plugins'], value: npmSpec('ponytail'), mode: 'arrayAdd', legacy: ['@dietrichgebert/ponytail'], tool: 'ponytail' });
+  if (tools.includes('dcp')) {
+    edits.push(dcpPluginEdit('plugins'));
+    actions.push(dcpConfigAction(dir, profile));
+  }
+  // Also repairs a duplicate /dcp on every run: DCP stays in opencode.jsonc, the migrated cli.json entry goes (#558).
+  actions.push(...dcpTuiActions(dir));
   if (opts.terminals?.includes('warp')) edits.push({ path: ['plugins'], value: npmSpec('warp-opencode'), mode: 'arrayAdd', legacy: ['@warp-dot-dev/opencode-warp'] });
   if (opts.network.outbound === 'off') edits.push({ path: ['share'], value: 'disabled', mode: 'set' });
   if (updaterMode(opts)) edits.push({ path: ['update'], value: 'disable', mode: updaterMode(opts) });
@@ -263,13 +385,21 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   return { actions: mergeJsonActions(actions), commands };
 }
 
-function mergeJsonActions(actions) {
+// i-have-adhd's hooks only test that the flag exists. The mark lets the engine take back its own flag when always-on is turned off.
+const adhdFlagAction = (dir) => ({ kind: 'file', tool: 'i-have-adhd', path: path.join(dir, '.i-have-adhd-always'), content: `# ${OWNED_MARK}\n` });
+
+// fsops.plan takes one json action per file (#595). Actions of different tools move their tag onto each edit, so
+// --remove-tools reverts only that tool's edits in the shared file.
+export function mergeJsonActions(actions) {
   const out = [];
   const byPath = new Map();
+  const tagged = (a) => a.edits.map((e) => (a.tool && !e.tool ? { ...e, tool: a.tool } : e));
   for (const a of actions) {
     const first = a.kind === 'json' ? byPath.get(a.path) : null;
-    if (first) first.edits = [...first.edits, ...a.edits];
-    else { const c = a.kind === 'json' ? { ...a } : a; out.push(c); if (c.kind === 'json') byPath.set(c.path, c); }
+    if (!first) { const c = a.kind === 'json' ? { ...a } : a; out.push(c); if (c.kind === 'json') byPath.set(c.path, c); continue; }
+    if (first.tool === a.tool) { first.edits = [...first.edits, ...a.edits]; continue; }
+    first.edits = [...tagged(first), ...tagged(a)];
+    delete first.tool;
   }
   return out;
 }

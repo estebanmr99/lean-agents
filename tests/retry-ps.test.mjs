@@ -38,7 +38,8 @@ const TIMEOUT_MS = 90000;
 
 const run = (shell, fn, url, out) => new Promise((resolve) => {
   const env = { ...process.env, LA_ROOT: root, LA_FN: fn, LA_URL: url, LA_OUT: out };
-  delete env.HTTPS_PROXY; delete env.NO_PROXY;
+  // Every proxy variable, in any case: pwsh 7 sends http://127.0.0.1 through HTTP_PROXY otherwise.
+  for (const k of Object.keys(env)) if (/^(https?|all|no)_proxy$/i.test(k)) delete env[k];
   const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', driver], { env });
   let stderr = '';
   const timer = setTimeout(() => {

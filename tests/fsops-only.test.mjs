@@ -11,11 +11,13 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WRITE = /\b(?:fs|fsx)\.(?:writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|copyFileSync|cpSync|symlinkSync)\(|require\('fs'\)/g;
 
 const ALLOWED = {
-  'scripts/lib/fsops.mjs': 10, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote)
-  'scripts/lean.mjs': 2, // --uninstall archives state.json and removes the step logs dir
+  'scripts/lib/fsops.mjs': 11, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote)
+  'scripts/lean.mjs': 3, // --uninstall archives state.json and removes the step logs dir; --remove-tools reverts one tool's edits in a shared JSON file (revertJsonEdits)
+  'scripts/lib/adapters/opencode-v2.mjs': 1, // inside the i-have-adhd vendor undo script, guarded by unsafe()
   'scripts/lib/parallel.mjs': 7, // its own worker state, logs and a failed-spawn status under the lean-agents state dir
   'scripts/lib/system.mjs': 1, // inside the Bun undo script
   'scripts/lib/verify-sha256.mjs': 1, // deletes a download that fails its sha256
+  'scripts/lib/verify-commit.mjs': 1, // its own temp clone
 };
 
 function files(dir) {
@@ -27,7 +29,7 @@ function files(dir) {
 
 test('install and undo code writes user files only through the fsops action kinds (#305)', () => {
   const found = {};
-  for (const f of ['scripts/lean.mjs', ...files('scripts/lib')]) {
+  for (const f of ['scripts/lean.mjs', 'scripts/adhd-skill.mjs', ...files('scripts/lib')]) {
     const n = (fs.readFileSync(path.join(ROOT, f), 'utf8').match(WRITE) ?? []).length;
     if (n) found[f] = n;
   }

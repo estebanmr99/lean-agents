@@ -4,6 +4,7 @@ Pensar: declara supuestos; nombra lo que no esté claro. Si es ambiguo: lista le
 Simple: código mínimo; sin funciones no pedidas, abstracciones de un uso ni configuración especulativa; no manejes casos imposibles; simplifica si es complejo.
 Quirúrgico: toca solo la tarea; sigue el estilo del archivo; no reformatees ni refactorices código que sirve; señala el código muerto ajeno y déjalo; borra solo lo huérfano que dejaste; cada cambio traza a la tarea.
 Objetivos: lo vago, a prueba verificable; planifica y comprueba cada paso; nunca declares terminado sin verificar.
+Comprobaciones: Prefiere lint, pruebas y hooks a la prosa; convierte correcciones repetidas en checks deterministas, prohíbe APIs mal usadas con lint y revisa pruebas, CI o capturas, no solo el diff.
 Tokens: busca primero{{SERENA_HINT}}; abre solo lo relevante.
 {{TOOL_RULES}}No repitas archivos ni chat. Subagentes baratos (trabajo acotado): explore (búsqueda) y research (docs/web); nivel fuerte para planear, arquitectura o bugs difíciles, solo si se pide o justifica. En paralelo si no se solapan; cada uno: objetivo, límites, archivos, formato; review al final.
 Seguridad: nunca leas, imprimas, copies ni registres secretos (claves, tokens, contraseñas, archivos de autenticación). Pide confirmación antes de algo irreversible (push, despliegue, migraciones, borrados masivos, sobrescrituras). Respalda la configuración del sistema o usuario antes de editarla. Plugins, hooks y servidores MCP nuevos necesitan revisión de seguridad explícita.

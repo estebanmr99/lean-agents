@@ -4,6 +4,27 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-03
+
+### Added
+- docs/benchmark.md: a second rules A/B run reproduces the keep-compressed verdict (#404)
+- README shows three demo GIFs (dry run, uninstall, team mode) rendered in CI by vhs (#435)
+- Ponytail, i-have-adhd, Codeburn and DCP (OpenCode 2 only) are back as opt-in tools with their 1.4.0 pins; `--ponytail-mode` and `--adhd-always` / `--no-adhd-always` return (#663 follow-up)
+- `--install-terminal orca|warp|both` installs the Orca or Warp desktop app again (pinned URL + SHA256, user install, no admin); `--update` updates a managed app and offers to adopt a user-installed one (#663 follow-up)
+- `/lean-update` is back: the `lean-update` skill is installed for every agent (pinned to this release's tag) and OpenCode 2 gets a `commands/lean-update.md` command file; `--doctor` shows a `lean-update command` row per agent, and `scripts/release.mjs` refuses a release whose `lean-update` pin is not the version being released (#572, #663 follow-up)
+- Real-binary CI checks for the restored Warp/Orca integrations (macOS, Windows) and DCP pruning on OpenCode 2 (#663 follow-up)
+
+### Changed
+- Ponytail and i-have-adhd are experimental: `--all-tools` leaves them out and the menu labels them; Orca/Warp app installs are optional, so a failed download keeps the rest of the install and `--update` retries it
+
+### Fixed
+- `--doctor` reports a Claude marketplace entry repinned to another `source.ref` as edited since install (#634)
+- `--remove-tools dcp,ponytail` now removes their entries from the shared `opencode.jsonc` instead of leaving them until `--uninstall` (#663 follow-up)
+- i-have-adhd skill frontmatter changes now use fsops backups and guarded undo, preserving pre-existing settings and user edits
+- `--uninstall` runs an undo shared by several agents (a global `skills remove`) once, and a failed optional install keeps its old pin so `--doctor` lists it as behind
+- Removing a value from a JSONC array keeps the comments around it
+- Tests no longer depend on the machine's nvm-windows, proxy variables or `SystemRoot` spelling, so `npm test` passes on a corporate Windows PC
+
 ## [2.0.5] - 2026-11-29
 
 ### Fixed

@@ -20,7 +20,7 @@ const withEnv = (next, fn) => {
   }
 };
 
-test('#640: comspec trusts only a drive-letter absolute path, otherwise System32', () => {
+test('#640: comspec trusts only a drive-letter absolute path, otherwise System32', () => withEnv({ SystemRoot: 'C:\\Windows' }, () => {
   const fallback = path.win32.join('C:\\Windows', 'System32', 'cmd.exe');
   assert.equal(system.comspec({}), fallback);
   assert.equal(system.comspec({ ComSpec: 'cmd.exe' }), fallback);
@@ -29,7 +29,7 @@ test('#640: comspec trusts only a drive-letter absolute path, otherwise System32
   assert.equal(system.comspec({ ComSpec: '\\cmd.exe' }), fallback);
   assert.equal(system.comspec({ ComSpec: 'D:\\Win\\System32\\cmd.exe' }), 'D:\\Win\\System32\\cmd.exe');
   assert.equal(system.comspec({ comspec: 'D:\\Win\\System32\\cmd.exe' }), 'D:\\Win\\System32\\cmd.exe');
-});
+}));
 
 test('#640: sys32 ignores a relative or UNC SystemRoot', () => {
   assert.equal(withEnv({ SystemRoot: 'relative' }, () => system.sys32('tasklist.exe')), 'C:\\Windows\\System32\\tasklist.exe');
