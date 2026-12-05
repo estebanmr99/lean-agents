@@ -42,6 +42,6 @@ export function psUtf8Argv(argv) {
   const script = argv[idx + 1];
   if (typeof script !== 'string' || script === '-' || script.includes('OutputEncoding')) return argv;
   const next = argv.slice();
-  next[idx + 1] = `[Console]::OutputEncoding=[Text.Encoding]::UTF8;${script}`;
+  next[idx + 1] = `try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{};${script}`;
   return next;
 }

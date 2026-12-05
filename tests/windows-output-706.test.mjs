@@ -33,7 +33,9 @@ test('decodeOutput: decodes CP850 bytes and preserves valid UTF-8', () => {
 test('psUtf8Argv: prefixes OutputEncoding=UTF8 for powershell -Command', () => {
   const argv = ['powershell', '-NoProfile', '-NonInteractive', '-Command', 'Write-Output 1'];
   const out = psUtf8Argv(argv);
-  assert.equal(out[4], '[Console]::OutputEncoding=[Text.Encoding]::UTF8;Write-Output 1');
+  assert.equal(out[4], 'try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{};Write-Output 1');
+  const existing = ['powershell', '-Command', '$OutputEncoding = [Text.Encoding]::UTF8; Write-Output 1'];
+  assert.deepEqual(psUtf8Argv(existing), existing);
   assert.deepEqual(psUtf8Argv(['git', 'status']), ['git', 'status']);
 });
 
