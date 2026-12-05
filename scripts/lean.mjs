@@ -263,18 +263,24 @@ const RETIRED_KEYS = { 'code-mode': [['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE
 
 async function choose(o, saved) {
   const p = await prompter(o.yes || (o.dryRun && (o.json || !process.stdin.isTTY)));
+  const agentsGiven = Boolean(o.agents);
   if (!o.agents) {
-    o.agents = saved?.agents ?? [];
+    o.agents = saved?.agents ? [...saved.agents] : [];
     if (!saved) {
       const detected = detectAgents();
       const supported = Object.keys(detected).filter((a) => ADAPTERS[a]);
-      if (!supported.length) console.log('No supported agent found on PATH (claude, opencode, agy, code, cursor-agent). Use --agents to configure anyway.');
       const items = supported.map((a) => ({ value: a, label: `${a} ${detected[a]}`, ask: `Configure ${a} ${detected[a]}?` }));
       if (items.length) o.agents.push(...await p.multi({ message: 'Agents to configure (space to toggle, enter to confirm)', items, defaults: supported }));
     }
   }
   // Drop retired agent names from older state.json files gracefully on --update.
   if (saved) o.agents = o.agents.filter((a) => ADAPTERS[a]);
+  for (const h of o.installHarnesses ?? []) {
+    if (ADAPTERS[h] && !o.agents.includes(h)) o.agents.push(h);
+  }
+  if (!agentsGiven && !saved && !o.agents.length) {
+    console.log('No supported agent found on PATH (claude, opencode, agy, code, cursor-agent). Use --agents to configure anyway.');
+  }
   for (const a of o.agents) if (!ADAPTERS[a]) throw new Error(`agent "${a}" is not supported (available: ${Object.keys(ADAPTERS).join(', ')})`);
 
   const known = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -604,7 +610,7 @@ async function install(o) {
   const prior = o.command !== 'update' && !o.json && !o.project ? readState(o.home)?.options : null;
   const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   const profile = (v) => (v === 'none' ? null : v ?? null);
-  if (prior?.agents && (!same(prior.agents, o.agents) || profile(prior.profile) !== profile(o.profile))) {
+  if (prior?.agents?.length && (!same(prior.agents, o.agents) || profile(prior.profile) !== profile(o.profile))) {
     console.log(`Note: your saved setup is ${prior.agents.join(', ')} with profile ${prior.profile ?? 'none'}; this run changes it. To keep it, use --update, or --add-tools a,b to add tools.`);
   }
 

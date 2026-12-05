@@ -89,4 +89,14 @@ echo "ok    DCP + Ponytail resolve once in OpenCode 2, --remove-tools and --unin
 # 3. Codeburn: the pinned package runs.
 npx -y "$(node -e "import('$repo/scripts/lib/pins.mjs').then((m) => console.log(m.npmSpec('codeburn')))")" --help >/dev/null
 echo "ok    Codeburn CLI runs"
+
+# 4. --install-harness configures the requested agents even with no lean state.
+fresh_home
+lean --yes --no-exec --install-harness claude,opencode-v2
+refute grep -q 'plan for no agents' "$HOME/lean.txt"
+test -f "$HOME/.claude/CLAUDE.md"
+test -f "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
+rm -rf "$HOME"
+echo "ok    --install-harness configures claude and opencode-v2"
+
 echo "real-restored: OK"

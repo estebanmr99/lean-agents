@@ -62,3 +62,15 @@ if ((Get-UserPath) -contains $rtkDir) { throw 'rtk folder was not removed from t
 if (Test-Path $rtkPlugin) { throw 'RTK plugin was not removed' }
 if (Test-Path "$dir\.agents\skills\caveman") { throw 'Caveman skills were not removed' }
 if (Test-Path "$dir\.config\opencode\plugins\lean-copilot-usage\tui.js") { throw 'copilot-usage plugin was not removed' }
+
+$harnessDir = Join-Path $env:RUNNER_TEMP "lean-harness-$([guid]::NewGuid())"
+New-Item -ItemType Directory -Path $harnessDir | Out-Null
+try {
+  $harnessOut = (& node "$repo\scripts\lean.mjs" --home $harnessDir --yes --no-exec --install-harness claude,opencode-v2 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0) { throw "lean.mjs --install-harness failed ($LASTEXITCODE): $harnessOut" }
+  if ($harnessOut -match 'plan for no agents') { throw "unexpected 'plan for no agents' in output: $harnessOut" }
+  if (-not (Test-Path "$harnessDir\.claude\CLAUDE.md")) { throw 'Claude Code rules file is missing after --install-harness' }
+  if (-not (Test-Path "$harnessDir\.config\opencode\opencode.jsonc")) { throw 'OpenCode 2 config is missing after --install-harness' }
+} finally {
+  Remove-Item -Recurse -Force $harnessDir -ErrorAction SilentlyContinue
+}
