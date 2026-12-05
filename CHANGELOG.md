@@ -4,7 +4,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-## [2.1.0] - 2026-12-03
+## [2.1.0] - 2026-12-05
 
 ### Added
 - docs/benchmark.md: a second rules A/B run reproduces the keep-compressed verdict (#404)
@@ -13,9 +13,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `--install-terminal orca|warp|both` installs the Orca or Warp desktop app again (pinned URL + SHA256, user install, no admin); `--update` updates a managed app and offers to adopt a user-installed one (#663 follow-up)
 - `/lean-update` is back: the `lean-update` skill is installed for every agent (pinned to this release's tag) and OpenCode 2 gets a `commands/lean-update.md` command file; `--doctor` shows a `lean-update command` row per agent, and `scripts/release.mjs` refuses a release whose `lean-update` pin is not the version being released (#572, #663 follow-up)
 - Real-binary CI checks for the restored Warp/Orca integrations (macOS, Windows) and DCP pruning on OpenCode 2 (#663 follow-up)
+- Track detected harness versions, paths, sources, and ownership; opt-in installs manage only binaries recorded as lean-owned
+- Add check-first methodology and the pinned Claude EGM plugin; Antigravity EGM remains manual until it can be pinned
+- Add the shared `lean-team` skill, reversible role roster, OpenCode command and doctor checks
 
 ### Changed
 - Ponytail and i-have-adhd are experimental: `--all-tools` leaves them out and the menu labels them; Orca/Warp app installs are optional, so a failed download keeps the rest of the install and `--update` retries it
+- `--doctor` reports harness drift against CI-tested pins; `--update` changes only lean-owned harnesses
+
+### Docs
+- Document the EGM, lean-team orchestration flow, roster switching and source credits
 
 ### Fixed
 - `--doctor` reports a Claude marketplace entry repinned to another `source.ref` as edited since install (#634)
