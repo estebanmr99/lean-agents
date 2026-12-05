@@ -114,7 +114,8 @@ try {
     if ($altNodeDir) { break }
   }
   if ($altNodeDir) {
-    $env:Path = "$altNodeDir;$env:Path"
+    # A new terminal would read the user PATH the installers wrote.
+    $env:Path = "$altNodeDir;$nativeDir\.local\bin;$nativeDir\.opencode\bin;$env:Path"
     $updOut = (& node "$repo\scripts\lean.mjs" --home $nativeDir --update --yes 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw "Node-switch --update failed ($LASTEXITCODE): $updOut" }
     if ($updOut -match 'install claude|install opencode-v2|install context-mode') { throw "Node switch triggered unexpected install: $updOut" }
