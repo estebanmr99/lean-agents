@@ -4,6 +4,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-06
+
+### Fixed
+- `--update` now moves a lean-installed nvm-windows npm copy of Claude Code or OpenCode (`C:\nvm4w\nodejs\claude.cmd`) to the native installer; 2.2.0 recorded it as source `unknown` and skipped it (#711)
+- `--doctor` no longer shows an "antigravity app — not installed" note next to an installed Antigravity IDE when the separate agent app was never used (#712)
+- `--doctor` shows a harness step that failed in an earlier run (for example an agy update after agy updated itself) as a note while that harness works, instead of an error on every run (#713)
+
 ## [2.2.0] - 2026-12-05
 
 ### Added

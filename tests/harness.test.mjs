@@ -47,6 +47,25 @@ test('detection classifies managed, npm, brew, zip, and unknown sources and defa
   assert.equal(detectHarnesses({ home: '/h', platform: 'darwin', env: {}, ...unknown, system: true }).claude.source, 'unknown');
 });
 
+test('nvm-windows npm shim is npm, and a 2.2.0 "unknown" lean record migrates to native (#711)', () => {
+  const shim = 'C:\\nvm4w\\nodejs\\claude.cmd';
+  const probes = stubProbe({ paths: { claude: shim }, versions: { [shim]: '2.1.322 (Claude Code)' }, existing: [shim, 'C:\\nvm4w\\nodejs\\node_modules\\@anthropic-ai\\claude-code', 'C:\\nvm4w\\nodejs\\npm.cmd'] });
+  const saved = { claude: { owner: 'lean', source: 'unknown', path: shim, version: '2.1.322' } };
+  const got = detectHarnesses({ home: 'C:\\h', platform: 'win32', env: {}, ...probes, state: saved, system: true });
+  assert.equal(got.claude.source, 'npm');
+  assert.equal(got.claude.owner, 'lean');
+  const plan = planHarnesses({ update: true, saved, installed: got, platform: 'win32', exists: probes.exists });
+  assert.equal(plan.commands[0].harnessSource, 'native');
+  // npmMigration resolves the npm folder with the host path module, so the remove step is only planned on Windows.
+  if (process.platform === 'win32') assert.equal(plan.commands[1].migratedFromNpm, 'claude');
+  else assert.match(plan.notes.join('\n'), /old npm claude/);
+  // Same unknown record at another path stays yours; a plain unknown path is still unknown.
+  const moved = detectHarnesses({ home: 'C:\\h', platform: 'win32', env: {}, ...probes, state: { claude: { ...saved.claude, path: 'D:\\other\\claude.cmd' } }, system: true });
+  assert.equal(moved.claude.owner, 'yours');
+  const bare = stubProbe({ paths: { claude: shim }, versions: { [shim]: '2.1.322' }, existing: [shim] });
+  assert.equal(detectHarnesses({ home: 'C:\\h', platform: 'win32', env: {}, ...bare, system: true }).claude.source, 'unknown');
+});
+
 test('--install-harness skips an existing user-owned harness', () => {
   const result = planHarnesses({ requested: ['claude'], installed: { claude: { version: '2.1.335', owner: 'yours' } } });
   assert.equal(result.commands.length, 0);
