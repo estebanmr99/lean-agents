@@ -17,12 +17,15 @@ test('doctor: an old failed agy update is a note while agy is installed, an erro
     const state = JSON.parse(fs.readFileSync(file, 'utf8'));
     const desc = 'update Antigravity CLI 1.5.3 (pinned Windows zip)';
     state.commands.push({ desc, ok: false, harness: 'antigravity', harnessSource: 'zip', undo: [] });
-    const rowFor = (agy) => {
-      state.harnesses = agy ? { antigravity: { version: '1.5.25', path: '/x/agy', source: 'zip', owner: 'lean' } } : {};
+    const rowFor = (agy, extra = {}) => {
+      state.harnesses = agy ? { antigravity: { version: '1.5.25', path: '/x/agy', source: 'zip', owner: 'lean', ...extra } } : {};
       fs.writeFileSync(file, JSON.stringify(state));
       return JSON.parse(run('--doctor', '--json').stdout).rows.find((r) => r.item === desc);
     };
     assert.deepEqual([rowFor(true).status, rowFor(true).detail], ['note', 'failed in an earlier run; antigravity 1.5.25 is installed now']);
     assert.equal(rowFor(false).status, 'error');
+    // A copy that is not lean's own zip install (yours, or another source) does not hide the failure.
+    assert.equal(rowFor(true, { owner: 'yours' }).status, 'error');
+    assert.equal(rowFor(true, { source: 'npm' }).status, 'error');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

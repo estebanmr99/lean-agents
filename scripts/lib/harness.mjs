@@ -100,7 +100,7 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
       break;
     }
     // 2.2.0 and older recorded an nvm-windows npm copy as source unknown: the same path keeps it lean's (#711).
-    const sameRecord = (h) => state[id]?.source === h.source || (state[id]?.source === 'unknown' && String(state[id]?.path).toLowerCase() === String(h.path).toLowerCase());
+    const sameRecord = (h) => state[id]?.source === h.source || (state[id]?.source === 'unknown' && h.source === 'npm' && String(state[id]?.path).toLowerCase() === String(h.path).toLowerCase());
     if (hit) found[id] = { ...hit, owner: state[id]?.owner === 'lean' && sameRecord(hit) ? 'lean' : 'yours' };
   }
   const terminals = detectTerminals(home, { platform, env, system, exists, find });

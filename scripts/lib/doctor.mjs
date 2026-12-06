@@ -298,7 +298,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     }
     for (const id of ['claude', 'opencode-v2']) {
       const h = state.harnesses?.[id];
-      if (h?.owner === 'lean' && h?.source === 'npm') {
+      if (h?.owner === 'lean' && (h?.source === 'npm' || (h?.source === 'unknown' && harnesses[id]?.source === 'npm'))) {
         add(`${id} (npm)`, 'changed', `${id} ${h.version ?? 'unknown'} is an old lean-agents npm copy: run --update to migrate to the native installer`);
       }
     }
@@ -306,7 +306,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     if (state.pins && !drift.length && !(ctxHave && ctxHave !== ctxPin)) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);
     for (const c of state.commands) {
       // A failed harness step whose harness works now (agy updated itself, a later run left it alone) is history, not an error (#713).
-      const now = !c.ok && c.harness ? harnesses[c.harness]?.version : null;
+      const h = !c.ok && c.harness ? harnesses[c.harness] : null;
+      const now = h?.version && h.owner === 'lean' && h.source === c.harnessSource ? h.version : null;
       if (now) add(c.desc, 'note', `failed in an earlier run; ${c.harness} ${now} is installed now`);
       else add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
     }
@@ -384,23 +385,24 @@ function checkAntigravityIde({ home, exec, run, platform, fsx }, add) {
   const link = 'https://antigravity.google/download';
   // Two rows: the IDE (Antigravity IDE.app, Google.AntigravityIDE) and the agent platform app (Antigravity.app, Google.Antigravity) (#1).
   const rowConfigs = [
-    ['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE', (f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension')],
-    ['antigravity app', 'Antigravity.app', 'Google.Antigravity', (f) => f.name === 'antigravity (legacy)' || f.name === 'antigravity'],
+    ['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE', (f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension'), true],
+    ['antigravity app', 'Antigravity.app', 'Google.Antigravity', (f) => f.name === 'antigravity (legacy)' || f.name === 'antigravity', false],
   ];
-  for (const [item, appName, wingetId, match] of rowConfigs) {
+  // The separate agent app, absent (or unknown) with no config of its own, is one the user never had: no row (#712).
+  for (const [item, appName, wingetId, match, alwaysRow] of rowConfigs) {
     const folders = found.filter(match).map((f) => f.name).join(', ');
     const configSuffix = folders ? ` (config found: ${folders})` : '';
     const missing = `app not installed${configSuffix}; download: ${link}`;
     if (platform === 'darwin') {
       const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, appName)));
-      if (there || folders || item === 'antigravity ide') add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
+      if (there || folders || alwaysRow) add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
     } else if (platform === 'win32') {
       if (!exec) add(item, 'note', `app check skipped without exec${configSuffix}`);
       else {
         const app = wingetAnswer(run(['winget', 'list', '--id', wingetId, '-e'], 20000));
         if (app === 'present') add(item, 'ok', folders || 'installed');
-        // The separate agent app, absent and with no config of its own, is one the user never had: no row (#712).
-        else if (app === 'absent') { if (folders || item === 'antigravity ide') add(item, 'note', missing); }
+        else if (!folders && !alwaysRow) { /* #712 */ }
+        else if (app === 'absent') add(item, 'note', missing);
         else add(item, 'note', `could not check whether the app is installed${configSuffix}; download: ${link}`);
       }
     } else add(item, 'note', `app check not available on this OS${configSuffix}`);
