@@ -100,11 +100,10 @@ test('Antigravity IDE and app rows never list antigravity-cli and isolate their 
       const ideRow = out.rows.find((r) => r.item === 'antigravity ide');
       const appRow = out.rows.find((r) => r.item === 'antigravity app');
       assert.ok(ideRow, `${platform}: ide row present`);
-      assert.ok(appRow, `${platform}: app row present`);
+      // #712: the separate agent app gets no row when it is absent and has no config of its own.
+      assert.equal(appRow, undefined, `${platform}: no app row`);
       assert.match(ideRow.detail, /not installed/);
       assert.doesNotMatch(ideRow.detail, /config found|antigravity-cli/);
-      assert.match(appRow.detail, /not installed/);
-      assert.doesNotMatch(appRow.detail, /config found|antigravity-cli/);
     }
 
     fs.mkdirSync(j(home, '.gemini', 'antigravity-ide'), { recursive: true });
@@ -118,7 +117,7 @@ test('Antigravity IDE and app rows never list antigravity-cli and isolate their 
     const appRow = withIde.rows.find((r) => r.item === 'antigravity app');
     assert.match(ideRow.detail, /config found: antigravity-ide/);
     assert.doesNotMatch(ideRow.detail, /antigravity-cli/);
-    assert.doesNotMatch(appRow.detail, /antigravity-ide|antigravity-cli|config found/);
+    assert.equal(appRow, undefined);
 
     const winPresent = runDoctor(home, {
       platform: 'win32',
@@ -129,6 +128,8 @@ test('Antigravity IDE and app rows never list antigravity-cli and isolate their 
         : { ok: false, failed: false, status: 0x8A150014, out: '' }),
     });
     assert.equal(winPresent.rows.find((r) => r.item === 'antigravity ide').status, 'ok');
+    // The real-PC report (#712): IDE installed, agent app never used -> one row, no contradicting note.
+    assert.deepEqual(winPresent.rows.filter((r) => r.item.startsWith('antigravity ')).map((r) => r.item), ['antigravity ide']);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

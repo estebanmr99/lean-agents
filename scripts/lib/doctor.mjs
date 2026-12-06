@@ -304,7 +304,12 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     }
     // Only a known mismatch withholds the line: a Node lean-agents did not record leaves the package unreadable here.
     if (state.pins && !drift.length && !(ctxHave && ctxHave !== ctxPin)) add('pinned versions', 'ok', `${Object.keys(state.pins).length} pins match core/pins.json`);
-    for (const c of state.commands) add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
+    for (const c of state.commands) {
+      // A failed harness step whose harness works now (agy updated itself, a later run left it alone) is history, not an error (#713).
+      const now = !c.ok && c.harness ? harnesses[c.harness]?.version : null;
+      if (now) add(c.desc, 'note', `failed in an earlier run; ${c.harness} ${now} is installed now`);
+      else add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
+    }
     if (o.tools.includes('i-have-adhd')) {
       const reset = adhdSkillFiles(home).filter((f) => fs.readFileSync(f, 'utf8').includes('disable-model-invocation: true'));
       if (reset.length) add('i-have-adhd skill', 'changed', 'a plugin update reset it; run --update');
@@ -388,13 +393,14 @@ function checkAntigravityIde({ home, exec, run, platform, fsx }, add) {
     const missing = `app not installed${configSuffix}; download: ${link}`;
     if (platform === 'darwin') {
       const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, appName)));
-      add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
+      if (there || folders || item === 'antigravity ide') add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
     } else if (platform === 'win32') {
       if (!exec) add(item, 'note', `app check skipped without exec${configSuffix}`);
       else {
         const app = wingetAnswer(run(['winget', 'list', '--id', wingetId, '-e'], 20000));
         if (app === 'present') add(item, 'ok', folders || 'installed');
-        else if (app === 'absent') add(item, 'note', missing);
+        // The separate agent app, absent and with no config of its own, is one the user never had: no row (#712).
+        else if (app === 'absent') { if (folders || item === 'antigravity ide') add(item, 'note', missing); }
         else add(item, 'note', `could not check whether the app is installed${configSuffix}; download: ${link}`);
       }
     } else add(item, 'note', `app check not available on this OS${configSuffix}`);

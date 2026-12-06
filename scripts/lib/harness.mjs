@@ -26,11 +26,14 @@ function vscodeVersion(p, platform, q) {
   const r = q([p, '--version']);
   return r.ok ? versionFrom(r.out) : null;
 }
-function pathSource(id, file, platform, brewPrefix, realpath) {
+function pathSource(id, file, platform, brewPrefix, realpath, exists = fs.existsSync) {
   const values = [String(file ?? '')];
   if (file) { try { values.push(realpath(file)); } catch { /* not a filesystem path */ } }
   const paths = values.map((value) => value.replace(/\\/g, '/').toLowerCase());
   if (values.some((value) => /node_modules|\/\.npm(?:-global)?\/|\/npm\/|\\npm\\/i.test(value))) return 'npm';
+  // nvm-windows (C:\nvm4w\nodejs\claude.cmd): npm puts the shim next to node_modules, with no npm in the path (#711).
+  const pkg = NPM_HARNESS_PACKAGES[id];
+  if (platform === 'win32' && file && pkg && exists(path.win32.join(path.win32.dirname(String(file)), 'node_modules', ...pkg.split('/')))) return 'npm';
   const brew = String(brewPrefix ?? '').replace(/\\/g, '/').toLowerCase().replace(/\/+$/, '');
   if ((brew && paths.some((p) => p === brew || p.startsWith(`${brew}/`))) || paths.some((p) => /\/cellar\/|\/homebrew\/|\/linuxbrew\//.test(p))) return 'brew';
   if (platform === 'win32' && paths.some((p) => /\/windowsapps\/|\/winget\//.test(p))) return 'winget';
@@ -93,10 +96,12 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
       // VS Code reads its install's package.json: `code --version` can start the editor on Windows (#3, #10).
       const r = id.startsWith('vscode') ? null : q([p, '--version']);
       const version = r ? (r.ok ? versionFrom(r.out) : null) : vscodeVersion(p, platform, q);
-      hit = { version, path: p, source: id === 'claude' && system && managed && exists(managed) ? 'managed' : pathSource(id, p, platform, brewPrefix, realpath) };
+      hit = { version, path: p, source: id === 'claude' && system && managed && exists(managed) ? 'managed' : pathSource(id, p, platform, brewPrefix, realpath, exists) };
       break;
     }
-    if (hit) found[id] = { ...hit, owner: state[id]?.owner === 'lean' && state[id]?.source === hit.source ? 'lean' : 'yours' };
+    // 2.2.0 and older recorded an nvm-windows npm copy as source unknown: the same path keeps it lean's (#711).
+    const sameRecord = (h) => state[id]?.source === h.source || (state[id]?.source === 'unknown' && String(state[id]?.path).toLowerCase() === String(h.path).toLowerCase());
+    if (hit) found[id] = { ...hit, owner: state[id]?.owner === 'lean' && sameRecord(hit) ? 'lean' : 'yours' };
   }
   const terminals = detectTerminals(home, { platform, env, system, exists, find });
   const appVersions = installedAppVersions({ home, platform, system, run: q, exists, env });
@@ -216,7 +221,7 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
     if (command) commands.push(command);
     if (note) notes.push(note);
   };
-  const isLeanNpm = (id) => saved[id]?.owner === 'lean' && saved[id]?.source === 'npm' && (!installed[id] || installed[id].owner === 'lean');
+  const isLeanNpm = (id) => saved[id]?.owner === 'lean' && (saved[id]?.source === 'npm' || (saved[id]?.source === 'unknown' && installed[id]?.source === 'npm')) && (!installed[id] || installed[id].owner === 'lean');
   for (const id of new Set(requested)) {
     if (!INSTALLABLE_HARNESSES.includes(id)) throw new Error(`unknown harness "${id}" (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
     if (isLeanNpm(id)) {
