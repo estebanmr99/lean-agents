@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -584,8 +584,9 @@ function retiringPaths(state, o) {
 }
 
 function printJson(o, planned, commands, behind, retiring = []) {
-  const rel = (t) => (t.startsWith(o.home + path.sep) || t === o.home ? `~${t.slice(o.home.length)}` : t);
-  const inText = (t) => t.split(o.home).join('~');
+  // Shared helpers: case-insensitive on Windows, so a `c:\` path cannot leak a `C:\` home (#717).
+  const rel = (t) => homeRel(t, o.home);
+  const inText = (t) => tilde(t, o.home);
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
     gh: !!o.gh, bun: !!o.bun, network: o.network,
@@ -599,7 +600,7 @@ function printJson(o, planned, commands, behind, retiring = []) {
 }
 
 function printApplied(o, files, commands, errors, pending) {
-  const inText = (t) => t.split(o.home).join('~').replace(/(^|[\s'"=(])(?:\/|[A-Za-z]:[\\/])[^\s'")]*/g, '$1<outside-home>');
+  const inText = (t) => tilde(t, o.home).replace(/(^|[\s'"=(])(?:\/|[A-Za-z]:[\\/])[^\s'")]*/g, '$1<outside-home>');
   const rel = (t) => { const r = path.relative(o.home, t); return r === '..' || r.startsWith(`..${path.sep}`) || path.isAbsolute(r) ? '<outside-home>' : r.split(path.sep).join('/') || '.'; };
   process.stdout.write(`${JSON.stringify({
     ok: errors.length === 0,

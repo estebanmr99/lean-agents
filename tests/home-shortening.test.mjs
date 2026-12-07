@@ -36,3 +36,14 @@ test('#506: describe shortens a mixed-case win32 home', () => {
   const planned = [{ status: 'create', path: path.win32.join('D:\\Data\\me', 'x') }];
   assert.equal(describe(planned, winHome, false, 'win32'), `  create    ~${path.win32.sep}x`);
 });
+
+test('#717: tilde shortens a bare home at the end of the text or before a space, in any drive case', () => {
+  const home = 'C:' + String.raw`\Users\someone`; // drive split off for the privacy scan
+  assert.equal(tilde('home is ' + home.replace('C:', 'c:'), home, 'win32'), 'home is ~'); // literal-tilde: explicit win32 contract
+  assert.equal(tilde(`"${home}" x`, home, 'win32'), '"~" x'); // literal-tilde: explicit win32 contract
+  assert.equal(tilde(home + '2\\x ' + home + '.bak', home, 'win32'), home + '2\\x ' + home + '.bak'); // a longer name is not the home
+  assert.equal(tilde('/opt/me', '/opt/me', 'darwin'), '~'); // literal-tilde: explicit darwin contract
+  assert.equal(tilde('/opt/meow/x', '/opt/me', 'darwin'), '/opt/meow/x');
+  assert.equal(tilde('/opt/meé/x in /opt/me.', '/opt/me', 'darwin'), '/opt/meé/x in ~.'); // literal-tilde: explicit darwin contract
+  assert.equal(homeRel('c:' + home.slice(2) + '\\x', home, 'win32'), '~\\x'); // literal-tilde: explicit win32 contract
+});

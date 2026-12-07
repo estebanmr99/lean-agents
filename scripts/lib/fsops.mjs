@@ -441,9 +441,10 @@ export function tilde(text, home, platform = process.platform) {
   const esc = (h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Windows: any letter case (#493). Only at the start of a path: /opt/x/home/me is not /home/me (#506);
   // a home after `//` (file:///opt/me/x) still counts, so a file URL cannot leak it.
+  // The home may end the text or be followed by a space, quote or sentence period, not by a name character (#717).
   // Also after a Windows long-path prefix `\\?\` or `//?/` (#541), which the boundary rule would otherwise block.
   const pos = String.raw`(?:(?<=//)|(?<=//\?/)|(?<=\\\\\?\\)|(?<![\\/\w.-]))`;
-  for (const h of new Set([home, home.replace(/\\/g, '/')])) out = out.replace(new RegExp(`${pos}${esc(h)}${String.raw`(?=[\\/])`}`, platform === 'win32' ? 'gi' : 'g'), '~');
+  for (const h of new Set([home, home.replace(/\\/g, '/')])) out = out.replace(new RegExp(`${pos}${esc(h)}${String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_-])`}`, platform === 'win32' ? 'giu' : 'gu'), '~');
   return out;
 }
 

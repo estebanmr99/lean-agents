@@ -24,3 +24,16 @@ test('--json without --dry-run still needs --yes', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--json needs --yes/);
 });
+
+test('#717: --dry-run --json never prints the home, even with the drive letter in the other case', { skip: process.platform !== 'win32' }, () => {
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-json-case-'));
+  const home = real[0] === real[0].toLowerCase() ? real[0].toUpperCase() + real.slice(1) : real[0].toLowerCase() + real.slice(1);
+  const r = lean(home, ['--dry-run', '--json', '--agents', 'claude,opencode-v2', '--all-tools']);
+  assert.equal(r.status, 0, r.stderr);
+  const text = JSON.stringify(JSON.parse(r.stdout)).replace(/\\\\/g, '\\').toLowerCase();
+  for (const h of [real, real.replace(/\\/g, '/')]) assert.ok(!text.includes(h.toLowerCase()), `home leaked: ${h}`);
+  const applied = lean(home, ['--yes', '--json', '--agents', 'claude', '--no-tools']); // printApplied path
+  assert.equal(applied.status, 0, applied.stderr);
+  const text2 = JSON.stringify(JSON.parse(applied.stdout)).replace(/\\\\/g, '\\').toLowerCase();
+  for (const h of [real, real.replace(/\\/g, '/')]) assert.ok(!text2.includes(h.toLowerCase()), `home leaked: ${h}`);
+});
