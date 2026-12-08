@@ -162,6 +162,20 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
 
+## Custom MCP servers
+
+Put team servers in `~/.config/lean-agents/custom-mcp.json` (or pass `--mcp-file <path>`). The file is one object with a `servers` array, not a bare array or an `mcpServers` map:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+`name` and `command` are required; `args` (strings) and `env` (object) are optional. Names start with a letter or digit, env keys are shell-style (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` and `context-mode` are reserved. A missing default file is fine; a bad one stops the run before anything is written.
+
 ## On a work PC: proxy and privacy
 
 - **Review first:** see [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) and [docs/privacy.md](docs/privacy.md).

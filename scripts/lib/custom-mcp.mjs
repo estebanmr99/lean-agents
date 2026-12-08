@@ -10,6 +10,9 @@ export const CUSTOM_MCP_FILE = path.join('.config', 'lean-agents', 'custom-mcp.j
 export const BUILTIN_MCP_NAMES = ['serena', 'playwright', 'playwright-extension', 'context-mode'];
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// 730b writes env keys as adopters' flags, TOML keys or config keys: keep them shell-variable shaped.
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const TOP_KEYS = ['servers', '$schema'];
 const fail = (where, msg) => { throw new Error(`custom MCP ${where}: ${msg}`); };
 
 function server(entry, where, seen) {
@@ -25,7 +28,10 @@ function server(entry, where, seen) {
   if (!Array.isArray(list) || list.some((a) => typeof a !== 'string')) fail(where, 'args must be an array of strings');
   const vars = env ?? {};
   if (!vars || typeof vars !== 'object' || Array.isArray(vars)) fail(where, 'env must be an object of string values');
-  for (const [k, v] of Object.entries(vars)) if (typeof v !== 'string') fail(where, `env.${k} must be a string (use "\${VAR}" for a secret)`);
+  for (const [k, v] of Object.entries(vars)) {
+    if (!ENV_KEY.test(k)) fail(where, `env key "${k}" must match [A-Za-z_][A-Za-z0-9_]*`);
+    if (typeof v !== 'string') fail(where, `env.${k} must be a string (use "\${VAR}" for a secret)`);
+  }
   return { name, command, args: list, env: vars };
 }
 
@@ -39,8 +45,13 @@ export function loadCustomMcp({ home, file } = {}) {
     if (e.code === 'ENOENT' && !file) return [];
     throw new Error(`custom MCP file ${target}: ${e.code === 'ENOENT' ? 'not found' : e.message}`);
   }
-  const raw = parse(text, [], { allowTrailingComma: true, disallowComments: false });
+  // jsonc-parser recovers from bad input; a recoverable error here means the file is not what the user meant to write.
+  const errors = [];
+  const raw = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
+  if (errors.length) fail(target, `not valid JSON at offset ${errors[0].offset} (${errors[0].error === 1 ? 'missing a comma or value' : 'unexpected content'})`);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(target, 'the file must be an object with a "servers" array');
+  const top = Object.keys(raw).find((k) => !TOP_KEYS.includes(k));
+  if (top) fail(target, `unknown top-level key ${top} (only servers, or $schema)`);
   if (!Array.isArray(raw.servers)) fail(target, 'the file needs a "servers" array');
   const seen = new Set();
   return raw.servers.map((entry, i) => server(entry, `${target} servers[${i}]`, seen));

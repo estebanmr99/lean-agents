@@ -163,6 +163,20 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
 
+## Servidores MCP propios
+
+Pon los servidores del equipo en `~/.config/lean-agents/custom-mcp.json` (o pasa `--mcp-file <ruta>`). El archivo es un objeto con un array `servers`, no un array suelto ni un mapa `mcpServers`:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+`name` y `command` son obligatorios; `args` (textos) y `env` (objeto) son opcionales. Los nombres empiezan con letra o dígito, las claves de `env` son estilo shell (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` y `context-mode` están reservados. Si falta el archivo por defecto no pasa nada; uno inválido detiene la ejecución antes de escribir nada.
+
 ## En una PC de trabajo: proxy y privacidad
 
 - **Revisa primero:** [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) y [docs/privacy.md](docs/privacy.md).

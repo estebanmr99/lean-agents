@@ -19,6 +19,11 @@ function writeJson(file, value) {
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
 }
 
+function writeRaw(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
 function lean(h, args) {
   const env = { PATH: path.dirname(process.execPath), HOME: h };
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
@@ -125,4 +130,60 @@ test('an invalid custom file stops the CLI before it writes anything', async () 
   assert.equal(r.status, 1);
   assert.match(r.stderr, /built-in/);
   assert.equal(fs.existsSync(path.join(h, '.claude')), false);
+});
+
+// HIGH: jsonc-parser recovers from bad JSON; the loader must not accept what it recovered.
+test('rejects malformed JSON instead of using the parser\'s recovery', async () => {
+  const { loadCustomMcp } = await loader();
+  const malformed = [
+    '{ "servers": [ { "name": "a", "command": "c" } ', // truncated
+    '{ "servers": [ { "name": "a" "command": "c" } ] }', // missing comma
+    '{ "servers": [ { name: "a", command: "c" } ] }', // unquoted keys and values
+    '{ "servers": [ { "name": "a", "command": "c", } ] ', // missing close
+  ];
+  for (const text of malformed) {
+    const h = home();
+    writeRaw(defaultFile(h), text);
+    assert.throws(() => loadCustomMcp({ home: h }), /not valid JSON/i, text);
+  }
+});
+
+// MEDIUM: a bad env key becomes a broken flag, TOML key or config key in 730b.
+test('rejects env keys that are not shell-style identifiers', async () => {
+  const { loadCustomMcp } = await loader();
+  const badKeys = ['', 'A B', 'A=B', '1TOKEN', 'TOKEN-1', 'TOKEN.NAME', 'TOKEN NAME', '$TOKEN'];
+  for (const key of badKeys) {
+    const h = home();
+    writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { [key]: 'x' } }] });
+    assert.throws(() => loadCustomMcp({ home: h }), /env key/, JSON.stringify(key));
+  }
+  const h = home();
+  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { _A1: 'x', TOKEN_2: 'y' } }] });
+  assert.deepEqual(Object.keys(loadCustomMcp({ home: h })[0].env), ['_A1', 'TOKEN_2']);
+});
+
+// MEDIUM: --mcp-file and the plan's redaction, end to end through the CLI.
+test('--mcp-file --dry-run --json loads that file and redacts env values to "<set>"', async () => {
+  const h = home();
+  const file = path.join(h, 'team', 'mcp.json');
+  writeJson(file, { servers: [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { ZEPHYR_TOKEN: SECRET } }] });
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--mcp-file', file]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout + r.stderr, new RegExp(SECRET));
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.customMcp, [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { ZEPHYR_TOKEN: '<set>' } }]);
+});
+
+// LOW: unknown server keys are already rejected; unknown top-level keys must be too.
+test('rejects unknown keys on a server and at the top level', async () => {
+  const { loadCustomMcp } = await loader();
+  const h1 = home();
+  writeJson(defaultFile(h1), { servers: [{ name: 'a', command: 'c', url: 'https://x.invalid' }] });
+  assert.throws(() => loadCustomMcp({ home: h1 }), /unknown key url/, 'server key');
+  const h2 = home();
+  writeJson(defaultFile(h2), { servers: [], mcpServers: { a: { command: 'c' } } });
+  assert.throws(() => loadCustomMcp({ home: h2 }), /unknown top-level key mcpServers/i, 'top-level key');
+  const h3 = home();
+  writeJson(defaultFile(h3), { $schema: 'https://example.invalid/custom-mcp.json', servers: [{ name: 'a', command: 'c' }] });
+  assert.equal(loadCustomMcp({ home: h3 }).length, 1, '$schema is allowed');
 });
