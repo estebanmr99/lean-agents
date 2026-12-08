@@ -915,3 +915,13 @@ Research-only upstream verification for CLI vs skill vs MCP wiring across the 7 
 | GitHub CLI (`gh`) & GitHub MCP | `cli/cli` now ships an official agent skill installed via `gh skill install cli/cli gh --scope user` and updated via `gh skill update gh` (**VERIFY** target skill directories and uninstall). `github/github-mcp-server` supports `--toolsets` and `--read-only` (write tools skipped even if listed in `--tools`) for MCP hosts. | [cli/cli](https://github.com/cli/cli), [github/github-mcp-server](https://github.com/github/github-mcp-server) | 2026-12-07 |
 | Codeburn (`codeburn` `0.9.28`) | Requires Node.js `>=22.15.0`. Human-facing CLI/TUI/web/desktop app (`npx codeburn`, `codeburn optimize`, `codeburn guard install` Claude spending-cap hooks). Also offers optional in-agent MCP (`npx -y codeburn mcp`, local stdio, no network) and Claude plugin (`/plugin install codeburn --marketplace getagentseal/codeburn`). | [getagentseal/codeburn](https://github.com/getagentseal/codeburn), `npm view codeburn` | 2026-12-07 |
 | Orca CLI (`orca`) | CLI + thin hybrid skills (`orca-cli`, `orchestration`, `orca-computer-use`, and others) installed via `npx skills add https://github.com/stablyai/orca --skill <name> --global` or headless `orca skills install --skill <name>`. Stubs load version-matched guides via `orca skills get <name>` and schema via `orca agent-context`. Checked against Orca CLI `1.4.269`; `core/pins.json` `orca-cli` pin (`v1.4.99`) lags `orca-app` (`1.4.280`). | [Orca CLI overview](https://orca.dev/docs/cli/overview), [Orca skills registry](https://orca.dev/docs/cli/skills), `orca --help` / `orca skills list` (1.4.269) | 2026-12-07 |
+## Duplicate checks in `--doctor` (#722)
+
+Checked 2026-12-07.
+
+| Fact | Source | Status |
+| --- | --- | --- |
+| `claude mcp list` prints `Checking MCP server health…`, a blank line, then one `<name>: <command or url> - <status>` line per server; HTTP entries add `(HTTP)`; a name may contain spaces; no login needed | `claude` 2.1.339 on macOS, throwaway HOME with a hand-written `.claude.json` | Verified on macOS; **VERIFY** on Windows |
+| `which -a <name>` (macOS) and `where.exe <name>` list every PATH hit, first one first | existing `where` handling (#707); `which -a` run by the engine | **VERIFY** on a real PC with two copies |
+| Claude Code loads the rules twice when `CLAUDE.md` imports the same file on two lines | issue #722 report | **VERIFY** |
+
