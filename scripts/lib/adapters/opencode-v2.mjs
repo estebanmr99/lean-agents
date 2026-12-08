@@ -11,6 +11,7 @@ import { gitBashPath } from '../terminals.mjs';
 import { PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
 import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
+import { winAppData } from '../trust.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -34,9 +35,10 @@ export function renderOpenCodeAgent(agent, profile, web = true) {
   return lines.join('\n');
 }
 
-export function configPath(dir) {
+export function configPath(dir, fsx = fs) {
   for (const f of ['opencode.jsonc', 'opencode.json']) {
-    if (fs.existsSync(path.join(dir, f))) return path.join(dir, f);
+    const p = path.join(dir, f);
+    if (fsx.existsSync(p)) return p;
   }
   return path.join(dir, 'opencode.jsonc');
 }
@@ -45,7 +47,10 @@ export function configPath(dir) {
 export function localServer(core, name, client) {
   const server = core.mcp[name];
   let command = [...server.command];
-  if (name === 'serena') command.splice(command.indexOf('start-mcp-server') + 1, 0, '--context', server.context.default);
+  if (name === 'serena') {
+    const at = command.indexOf('--context');
+    command.splice(at >= 0 ? at : command.indexOf('start-mcp-server') + 1, at >= 0 ? 2 : 0, '--context', server.context.default);
+  }
   if (name === 'context-mode') command = contextModeCommand(command, client);
   return { type: 'local', command };
 }
@@ -199,8 +204,9 @@ export function copilotMeterEntries(dir, { fsx = fs, home } = {}) {
     return (Array.isArray(cfg?.[c.key]) ? cfg[c.key] : []).flatMap((e) => {
       const raw = Array.isArray(e) ? e[0] : e;
       const hit = pluginFile(dir, raw, fsx, home);
+      // A stale entry whose file is gone is removed too; `file` stays null so callers never get a path that does not exist.
       const dead = (hit && copilotMeterShape(hit.text)) || (!hit && named(pluginPath(dir, raw, home)));
-      return dead ? [{ config: c.path, key: c.key, entry: raw, file: hit?.file ?? pluginPath(dir, raw, home) }] : [];
+      return dead ? [{ config: c.path, key: c.key, entry: raw, file: hit?.file ?? null }] : [];
     });
   });
 }
@@ -261,14 +267,9 @@ export function profileEdits(profile, agentsKey = 'agents') {
   return edits;
 }
 
-// Read at import, before isolate() points HOME and USERPROFILE at --home.
-const REAL_HOME = os.homedir();
-
 function ponytailConfig(home) {
   if (process.platform !== 'win32') return path.join(configHome(home), 'ponytail', 'config.json');
-  // Only the real home may use %APPDATA%: --home must keep every write inside the temp dir.
-  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
-  return path.join(appData, 'ponytail', 'config.json');
+  return path.join(winAppData({ home, env: process.env }), 'ponytail', 'config.json');
 }
 
 // state.json is editable, so the undo does not trust its path: it re-derives the vendor dir from HOME (the engine points it at --home)
@@ -388,7 +389,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   }
   const stale = staleMcpEdits(existing);
   edits.push(...stale.edits);
-  actions.push({ kind: 'json', path: configPath(dir), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }) });
+  actions.push({ kind: 'json', path: configPath(dir, fs), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }) });
   return { actions: mergeJsonActions(actions), commands };
 }
 

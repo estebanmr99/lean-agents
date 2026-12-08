@@ -37,7 +37,8 @@ function fileState(value, fsx) {
   return { state: exists ? 'set (file exists)' : 'set (file missing)', missing: !exists };
 }
 
-function winAppData({ home, env }) {
+// %APPDATA% is only used for the real home or a directory inside it, so --home never writes outside the temp dir.
+export function winAppData({ home, env }) {
   if (env.APPDATA) {
     const resolvedHome = path.resolve(home);
     const resolvedAppData = path.resolve(env.APPDATA);

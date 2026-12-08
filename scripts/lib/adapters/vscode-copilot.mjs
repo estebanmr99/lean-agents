@@ -1,14 +1,12 @@
 // VS Code Copilot adapter (macOS and Windows). Writes user rules/agents under ~/.copilot and MCP/settings in Code/User.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
+import { winAppData } from '../trust.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
-
-const REAL_HOME = os.homedir();
 
 const TOOLS = {
   'read-only': ['read', 'search'],
@@ -38,8 +36,7 @@ export const skills = (tool, desc, repo, names) => ({
 export function vscodeUserDir(home, edition = 'Code') {
   if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', edition, 'User');
   if (process.platform !== 'win32') return path.join(configHome(home), edition, 'User');
-  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
-  return path.join(appData, edition, 'User');
+  return path.join(winAppData({ home, env: process.env }), edition, 'User');
 }
 
 export function vscodeUserDirs(home) {
