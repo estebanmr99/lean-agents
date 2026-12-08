@@ -1,4 +1,4 @@
-// Context Mode 2.1.7 needs --agent <id> on every MCP entry (#562). The ids come from its AGENT_IDS; a client without one is reported, not guessed.
+// Context Mode 2.2.11 needs --agent <id> on every MCP entry (#562). The ids come from its AGENT_IDS; a client without one is reported, not guessed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,8 +15,8 @@ import { preset } from '../scripts/lib/network.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('the AGENT_IDS list is the 2.1.7 tarball one and every MCP client maps to an id or none', () => {
-  assert.deepEqual(CTX_AGENT_IDS, ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode']);
+test('the AGENT_IDS list is the 2.2.11 tarball one and every MCP client maps to an id or none', () => {
+  assert.deepEqual(CTX_AGENT_IDS, ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode', 'omp']);
   assert.equal(agentFor('vscode'), 'vscode');
   assert.equal(agentFor('opencode'), 'opencode');
   assert.equal(agentFor('claude'), 'claude-code');

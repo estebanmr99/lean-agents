@@ -1,6 +1,6 @@
 // Context Mode 2.1.7 AGENT_IDS (npm tarball, package/server.mjs). The server only resolves a project from
 // `--agent <id>`; an id not in this list is rejected, so a client with no id must be reported, never guessed.
-export const CTX_AGENT_IDS = ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode'];
+export const CTX_AGENT_IDS = ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode', 'omp'];
 
 // MCP clients lean-agents writes Context Mode for, mapped to their AGENT_IDS entry.
 const AGENT = {
