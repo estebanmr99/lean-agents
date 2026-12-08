@@ -372,3 +372,56 @@ test('--update leaves a user statusLine alone, with or without another pending c
   engine(home, ['--uninstall']);
   assert.equal(JSON.parse(fs.readFileSync(settingsOf(home), 'utf8')).statusLine.command, 'mine');
 });
+
+// #622
+test('--update keeps a marked script the user edited and says so; the dry run does not list it as removed', () => {
+  const home = tmp('home');
+  as130(home);
+  assert.match(engine(home, ['--update', '--dry-run']), /^ {2}- .*lean-copilot-usage-statusline/m, 'control: an unedited one is listed');
+  const mine = '// managed by lean-agents\nconsole.log("my change");\n';
+  fs.writeFileSync(script(home), mine);
+  assert.doesNotMatch(engine(home, ['--update', '--dry-run']), /^ {2}- .*lean-copilot-usage-statusline/m);
+  assert.match(engine(home, ['--update']), /kept .*lean-copilot-usage-statusline\.mjs \(you edited it\)/);
+  assert.equal(fs.readFileSync(script(home), 'utf8'), mine);
+  engine(home, ['--uninstall']);
+  assert.equal(fs.readFileSync(script(home), 'utf8'), mine);
+});
+
+test('--update does not fail when a folder sits where the script was', () => {
+  const home = tmp('home');
+  as130(home);
+  fs.rmSync(script(home));
+  fs.mkdirSync(script(home));
+  assert.match(engine(home, ['--update']), /kept .*lean-copilot-usage-statusline\.mjs \(not a regular file\)/);
+  assert.ok(fs.statSync(script(home)).isDirectory());
+});
+
+test('--update does not write through a symlinked settings.json; it reports it and keeps the record', (t) => {
+  const home = tmp('home');
+  as130(home);
+  const real = path.join(home, 'dotfiles-settings.json');
+  fs.renameSync(settingsOf(home), real);
+  try { fs.symlinkSync(real, settingsOf(home)); } catch (e) {
+    if (e.code !== 'EPERM') throw e;
+    return t.skip('symlink creation needs developer mode on Windows');
+  }
+  const before = fs.readFileSync(real, 'utf8');
+  assert.match(engine(home, ['--update']), /kept .*settings\.json \(symlink to /);
+  assert.equal(fs.readFileSync(real, 'utf8'), before);
+  assert.ok(fs.lstatSync(settingsOf(home)).isSymbolicLink());
+  assert.ok(hasRecord(home));
+});
+
+test('--update on a settings.json the user edited takes back only our statusLine', () => {
+  const home = tmp('home');
+  as130(home);
+  const cfg = JSON.parse(fs.readFileSync(settingsOf(home), 'utf8'));
+  cfg.myOwnKey = 'keep';
+  fs.writeFileSync(settingsOf(home), JSON.stringify(cfg, null, 2));
+  engine(home, ['--update']);
+  const after = JSON.parse(fs.readFileSync(settingsOf(home), 'utf8'));
+  assert.ok(!('statusLine' in after));
+  assert.equal(after.myOwnKey, 'keep');
+  engine(home, ['--uninstall']);
+  assert.equal(JSON.parse(fs.readFileSync(settingsOf(home), 'utf8')).myOwnKey, 'keep');
+});

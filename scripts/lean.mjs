@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -579,7 +579,7 @@ function retiringNames(o) {
 function retiringPaths(state, o) {
   const names = retiringNames(o);
   return (state?.files ?? [])
-    .filter((f) => f.kind === 'file' && names.includes(path.basename(f.path)) && fs.existsSync(f.path))
+    .filter((f) => f.kind === 'file' && names.includes(path.basename(f.path)) && fs.existsSync(f.path) && !retireKeep(f.path, state.files))
     .map((f) => f.path);
 }
 
@@ -790,6 +790,7 @@ async function install(o) {
       const reason = path.basename(f) === 'lean-copilot-usage-statusline.mjs' ? 'copilot-usage is OpenCode-only' : 'no longer planned';
       console.log(`  removed ${tilde(f, o.home)} (${reason})`);
     }
+    for (const k of r.kept) console.log(`  kept ${tilde(k.path, o.home)} (${tilde(k.why, o.home)})`);
     // A planned write holds the text read at plan time: re-plan the JSON files this pass changed on disk.
     planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && (dirs.has(path.dirname(x.path)) || r.touched.includes(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
   }

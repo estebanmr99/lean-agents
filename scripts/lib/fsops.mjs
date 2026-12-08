@@ -497,18 +497,31 @@ function removeEmptyDirs(dirs = []) {
   for (const d of dirs) try { fs.rmdirSync(d); } catch { return; }
 }
 
-// Files an earlier release wrote and this one no longer plans (#593). Removes each recorded owned file (by basename) only while it
-// still carries the mark, drops its record either way, and takes back our `statusLine` edit of a sibling settings.json while the
+// Why a retired file must stay on disk, or null. Only a regular file with our mark and the text we wrote goes (#622).
+export function retireKeep(file, entries) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (stat.isSymbolicLink()) return unsafe(file);
+  if (!stat.isFile()) return 'not a regular file';
+  const now = fs.readFileSync(file, 'utf8');
+  if (!hasMark(now)) return 'not managed by lean-agents';
+  return entries.some((e) => e.path === file && e.hash === sha(now)) ? null : 'you edited it';
+}
+
+// Files an earlier release wrote and this one no longer plans (#593). Removes each recorded owned file (by basename) unless
+// retireKeep says it stays, drops its record either way, and takes back our `statusLine` edit of a sibling settings.json while the
 // value is still ours. `keyPaths` (settings keys of a retired tool) are taken back the same way, only while the value is still
-// the one we wrote; a value the user changed is theirs and its record goes. Returns the records to keep, the paths removed and
-// the JSON files changed.
+// the one we wrote; a value the user changed is theirs and its record goes. A symlinked JSON file is never written: its record
+// stays. Returns the records to keep, the paths removed, the JSON files changed and the paths left alone with the reason.
 export function retireOwned(entries, names, keyPaths = []) {
   const gone = entries.filter((e) => e.kind === 'file' && names.includes(path.basename(e.path)));
-  if (!gone.length && !keyPaths.length) return { files: entries, removed: [], touched: [] };
+  if (!gone.length && !keyPaths.length) return { files: entries, removed: [], touched: [], kept: [] };
   const removed = [];
-  for (const e of gone) {
-    const now = read(e.path);
-    if (now !== null && hasMark(now)) { fs.rmSync(e.path); removed.push(e.path); removeEmptyDirs(e.dirs); }
+  const kept = new Map(); // path -> why
+  for (const file of new Set(gone.map((e) => e.path))) {
+    const why = retireKeep(file, gone);
+    if (why) kept.set(file, why);
+    else if (fs.existsSync(file)) { fs.rmSync(file); removed.push(file); removeEmptyDirs(gone.find((e) => e.path === file && e.dirs)?.dirs); }
   }
   const dirs = new Set(gone.map((e) => path.dirname(e.path)));
   const touched = [];
@@ -517,6 +530,8 @@ export function retireOwned(entries, names, keyPaths = []) {
   const files = entries.filter((e) => !gone.includes(e)).map((e) => {
     const claimed = (a) => (dirs.has(path.dirname(e.path)) && a.path.join('.') === 'statusLine') || keyed(a);
     if (e.kind !== 'json' || !e.applied?.some(claimed)) return e;
+    const blocked = unsafe(e.path);
+    if (blocked) { kept.set(e.path, blocked); return e; }
     const now = read(e.path);
     const mine = e.applied.filter((a) => claimed(a) && (now === null || !keyed(a) || isDeepStrictEqual(getAt(now, a.path), a.value)));
     const rest = e.applied.filter((a) => !claimed(a));
@@ -528,7 +543,7 @@ export function retireOwned(entries, names, keyPaths = []) {
   });
   // Every entry for a rewritten file that matched its text before this call now matches the new text, not only the one above.
   const moved = files.map((e) => (touched.includes(e.path) && e.hash === sha(before.get(e.path)) ? { ...e, hash: sha(read(e.path)) } : e));
-  return { files: moved, removed, touched };
+  return { files: moved, removed, touched, kept: [...kept].map(([path, why]) => ({ path, why })) };
 }
 
 // --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
