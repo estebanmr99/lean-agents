@@ -846,8 +846,7 @@ test('proxy variables are shown redacted, shared in both cases, and never writte
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor', '--no-exec'], { encoding: 'utf8', env });
   assert.match(r.stdout, /network env\s+HTTPS_PROXY=set/);
   assert.ok(!r.stdout.includes('s3cret') && !r.stdout.includes('lean-proxy-user-x7') && !r.stdout.includes('127.0.0.1:39187'));
-  const { shareProxy, redactUrl } = await import('../scripts/lib/network.mjs');
-  assert.equal(redactUrl('http://ci:p@ss@host:3128'), 'http://***@host:3128');
+  const { shareProxy } = await import('../scripts/lib/network.mjs');
   const e = { https_proxy: 'http://p:1', NO_PROXY: 'x', NODE_USE_ENV_PROXY: '0' };
   shareProxy(e);
   assert.deepEqual(e, { https_proxy: 'http://p:1', HTTPS_PROXY: 'http://p:1', NO_PROXY: 'x', no_proxy: 'x', NODE_USE_ENV_PROXY: '0' });

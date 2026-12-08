@@ -14,7 +14,7 @@ const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'lean-no-n
 const run = (home, args, extra = {}) => {
   const { input, ...vars } = extra;
   return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], {
-    encoding: 'utf8', input, env: { ...env, HOME: home, ...vars },
+    encoding: 'utf8', input, env: { ...env, HOME: home, ...vars, ...(vars.LEAN_AGENTS_TEST && 'OPENCODE' in process.env && { OPENCODE: '' }) },
   });
 };
 const statePath = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
@@ -132,27 +132,26 @@ test('disabling always-on leaves a user-edited flag untouched', () => {
   assert.equal(fs.readFileSync(flag, 'utf8'), 'user-owned content\n');
 });
 
-// --update refuses to touch OpenCode while it runs, so this cannot run beside a live OpenCode.
-const openCodeUp = (() => { try { return opencodeRunning(listProcesses()); } catch { return true; } })();
-test('a pin bump leaves an i-have-adhd checkout lean-agents did not install', { skip: openCodeUp && 'an OpenCode process is running' }, () => {
+// --update refuses to touch OpenCode while it runs, so a live OpenCode on the host would block it. The stubs (and no pty, so a
+// declined prompt never hangs) pin what it sees: `ps` lists no OpenCode process and the host's OPENCODE is cleared for this run.
+test('a pin bump leaves an i-have-adhd checkout lean-agents did not install', () => {
   const home = fresh();
-  assert.equal(run(home, [...base, '--tools', 'i-have-adhd', '--no-core']).status, 0);
+  const stubs = path.join(home, 'stubs');
+  fs.mkdirSync(stubs);
+  for (const name of ['npx', 'opencode', 'git', 'ps']) {
+    const code = name === 'git' ? 9 : 0;
+    fs.writeFileSync(path.join(stubs, name), name === 'ps' ? '#!/bin/sh\necho zsh\necho node\n' : `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(stubs, `${name}.cmd`), name === 'ps' ? '@echo zsh\r\n@echo node\r\n' : `@exit /b ${code}\r\n`);
+  }
+  const PATH = [stubs, path.dirname(process.execPath)].join(path.delimiter);
+  assert.equal(run(home, [...base, '--tools', 'i-have-adhd', '--no-core'], { PATH }).status, 0);
   const s = state(home);
   s.pins['i-have-adhd'] = 'v0.0.1';
   fs.writeFileSync(statePath(home), JSON.stringify(s));
   const vendor = path.join(home, '.config', 'opencode', 'vendor', 'i-have-adhd');
   fs.mkdirSync(vendor, { recursive: true });
   fs.writeFileSync(path.join(vendor, 'mine.txt'), 'user');
-  // Stubs: every command succeeds except git, so a clone attempt would show.
-  const bin = path.join(home, 'bin');
-  fs.mkdirSync(bin);
-  for (const name of ['npx', 'opencode', 'git', 'ps']) {
-    const code = name === 'git' ? 9 : 0;
-    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, `${name}.cmd`), `@exit /b ${code}\r\n`);
-  }
-  const r = run(home, ['--update', '--yes', '--no-bun', '--no-gh'],
-    { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) });
+  const r = run(home, ['--update', '--yes', '--no-bun', '--no-gh'], { PATH, LEAN_AGENTS_TEST: '1', LEAN_TTY: '0', OPENCODE: '' });
   assert.match(r.stdout, /i-have-adhd checkout for OpenCode: left as it is; lean-agents did not install it/, r.stdout + r.stderr);
   assert.equal(fs.readFileSync(path.join(vendor, 'mine.txt'), 'utf8'), 'user');
 });
