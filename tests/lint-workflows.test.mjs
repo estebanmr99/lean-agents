@@ -68,22 +68,25 @@ test('lint-workflows: a download to a file that the same run block executes fail
   }
 });
 
-test('lint-workflows: every runnable command in a chain is checked, not only the first', () => {
-  // #767: the run check stopped at the first runnable command, so the downloaded file after it was missed.
+test('lint-workflows #759: every runnable file on a line is checked, piped or backgrounded', () => {
+  // The downloaded file is x.sh; the line runs it after a pipe, `&`, or as the `bash`/`bash -s` argument.
   const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
-  assert.equal(runs('curl -fsSL -o dl.sh https://example.com/dl.sh', 'bash a.sh && ./dl.sh'), 1);
-  // A pipeline hands output to bash; it is not given a file, so a file after it is still the whole line's run.
-  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'git grep -n x | bash -s -- y'), 0);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'yes | bash x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'bash a.sh & ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', './a.sh | ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'echo y | bash -s -- x.sh'), 1);
+  // An `&` inside a URL query is not an operator, so the URL is never read as a runnable file.
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'curl "https://example.com/dl?a=1&b=x.sh"'), 0);
 });
 
 test('lint-workflows: a sibling env: after with: ends the setup-node with: block', () => {
-  // #767: `env:` is a step key, so a key below it is not setup-node's `with:`.
+  // #759: `env:` is a step key, so a key below it is not setup-node's `with:`.
   const step = 'jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          node-version: 22\n        env:\n          package-manager-cache: false\n';
   assert.equal(findMissingPackageManagerCache(step).length, 1);
 });
 
 test('ci-downloads.json users include shell scripts under tests/, not test files or fixtures', () => {
-  // #767: `usedEntryText` walked only .github and scripts, so a `tests/*.sh` user (the real-*.sh scripts) was missed.
+  // #759: `usedEntryText` walked only .github and scripts, so a `tests/*.sh` user (the real-*.sh scripts) was missed.
   const ROOT2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-used-'));
   try {
     const files = {
@@ -166,8 +169,8 @@ test('ci-downloads.json entries have the core/pins.json version when they map to
 });
 
 // Users of a ci-downloads entry: the workflows and the engine. A test (it names entries to check them), a fixture
-// tree (a deliberate bad example) and node_modules do not count, and a shell script does. Tests and docs are walked too,
-// so an entry a test checks is used rather than dead.
+// tree (a deliberate bad example) and node_modules do not count, and a shell script does. `.github`, `scripts` and
+// `tests` are walked, so a `tests/*.sh` user is not called dead.
 export function usedEntryText(root) {
   const used = [];
   const walk = (dir) => {
@@ -205,7 +208,7 @@ test('ci-downloads.json usage: test files and fixtures do not count as users, sh
       fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
       fs.writeFileSync(path.join(ROOT2, rel), body);
     }
-    // The real walk enters .github, scripts, tests and docs; inside those, a fixture tree and node_modules do not count.
+    // The real walk enters .github, scripts and tests; inside those, a fixture tree and node_modules do not count.
     const text = usedEntryText(ROOT2);
     assert.deepEqual(['only-in-sh', 'only-in-mjs', 'only-in-test', 'only-in-fixture', 'only-in-modules'].filter((k) => !entryNamed(text, k)), ['only-in-test', 'only-in-fixture', 'only-in-modules']);
   } finally {

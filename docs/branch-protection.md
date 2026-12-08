@@ -46,4 +46,4 @@ The same switch in the API is `required_pull_request_reviews.require_code_owner_
 
 Caveat: GitHub does not let a PR author approve their own PR. With one owner, a code-owner review blocks every PR unless you add a second reviewer or allow admin bypass. Decide that before you turn it on.
 
-To check the file: `gh api "repos/$REPO/codeowners/errors"` should return an empty list.
+To check the file: `gh api "repos/$REPO/codeowners/errors"` (with the same `REPO=` from above) should return an empty list.

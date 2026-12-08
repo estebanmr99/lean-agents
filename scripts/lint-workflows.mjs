@@ -1,10 +1,10 @@
-// Fails on a download piped straight into a shell in a workflow (#75):
+// Fails on a download piped straight into a shell in a workflow or composite action (#75):
 // `curl ... | bash`, `wget ... | sh`, `irm ... | iex`. Download to a file, check its SHA256, then run it (scripts/ci-download.sh).
 // Fails on ANY download to a file that the same run block then runs, however it was fetched (`-o`, `>`, `-OutFile`) or
 // run (`bash`, `.`, `./x`): the fix is always scripts/ci-download.sh with a pinned hash (#748 item 3a). Also fails on
 // actions/setup-node without `package-manager-cache: false`, which v5+ caches by default (zizmor cache-poisoning, #748 item 1).
 // Exports findPipes (line rules), findSameBlockRuns (a file downloaded and run in one step) and findMissingPackageManagerCache.
-//   node scripts/lint-workflows.mjs [files...]    (default: every .yml under .github/workflows and .github/actions, if present)
+//   node scripts/lint-workflows.mjs [files...]    (default: .github/workflows and .github/actions)
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,33 +17,59 @@ const CURL_WRITE = /\b(?:curl|wget)\b(?:\s+[^|\s]+)*?\s(?:-o|--output|-\w*O)\s+/
 const CURL_REDIRECT = /\b(?:curl|wget)\b[^>|]*?[^0-9&]>\s*/i;
 const PS_WRITE = /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b(?:\s+[^|\s]+)*?\s-OutFile\s+/i;
 const TARGET = /(["']?)([^\s"'|&;]+)\1/;
-// A `&&`/`;` segment of a line: `basename` of the file it runs, or null. The file is the first argument of an
+// A shell line: the `basename` of every file it can run, in order. A file is the first argument of an
 // interpreter or `source` after its flags (`bash -e x`, `sh -eu x`, `pwsh -NoProfile -File x`,
 // `powershell -ExecutionPolicy Bypass -File x`, `source x`, `. x`), or the command itself (`& ./x.ps1`, `./x.ps1`).
 // A URL is a download target; `curl -o x` and `-OutFile x` are where a download goes, never a file the line runs.
-// `bash` after a `|` reads a pipe, so it is not given a file (`git grep x | bash -s`).
-const RUNNERS = /(?:^|[\s;&(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression|source|\.)(?=\s)/gi;
+// `bash` after a `|` is still a runner: `yes | bash x.sh` runs x.sh (a pipeline does not skip it).
+const RUNNERS = /(?:^|[\s;&|(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression|source|\.)(?=\s)/gi;
 // Flags that take the next token as their value, so it is not mistaken for the file.
 const FILE_FLAGS = new Set(['-file', '--file']);
 const FLAG_VALUE = new Set(['-executionpolicy', '-ep', '-command', '-c', '-f', '-outputformat', '-of', '-configuration', '-conf', '-encodedcommand', '-ec']);
 const stripQuotes = (t) => t.replace(/^["']+|["']+$/g, '');
 const urlish = (t) => /^["']?\w{2,}:\/\//.test(t);
 const fileLike = (t) => /[\\/]|\.(?:ps1|sh)$/.test(t);
+// Split on `&&`, `||`, `;`, `|`, `&` outside quotes and outside a URL (`?a=1&b=x.sh`, `https://h/a.sh`).
+const OPERATORS = new Set(['&&', '||', ';', '|', '&']);
+function shellSegments(line) {
+  const segs = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) { if (c === quote) quote = null; cur += c; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    // An operator is a run of `&`/`|`/`;`; a single `&` or `|` inside a word with `://` is a URL query, not an operator.
+    if (c === '&' || c === '|' || c === ';') {
+      let op = c;
+      while (i + 1 < line.length && (line[i + 1] === '&' || line[i + 1] === '|' || line[i + 1] === ';') && line[i + 1] === c) op += line[++i];
+      const inUrl = cur.includes('://') && !/\s/.test(cur.slice(cur.indexOf('://')));
+      if (inUrl) { cur += op; continue; }
+      if (OPERATORS.has(op)) { segs.push(cur); cur = ''; continue; }
+      cur += op; continue;
+    }
+    cur += c;
+  }
+  segs.push(cur);
+  return segs;
+}
 export function runsPath(line) {
-  // Each runner word, then its tokens: skip flags (and a flag's value) and the first non-flag token is the file.
-  for (const m of line.matchAll(RUNNERS)) {
-    const tokens = line.slice(m.index + m[0].length).match(/[^\s;&|)]+/g) ?? [];
-    // `-File x` names the file outright; otherwise the first token that is not a flag (or a flag's value) is it.
-    const marked = tokens.findIndex((t) => FILE_FLAGS.has(t.toLowerCase()));
-    const file = marked >= 0 ? tokens[marked + 1] : tokens.find((t, i) => !(t.startsWith('-') && t !== '-') && !FLAG_VALUE.has(tokens[i - 1]?.toLowerCase()));
-    const picked = file && stripQuotes(file);
-    if (picked && fileLike(picked) && !urlish(picked)) return path.posix.basename(picked.replace(/\\/g, '/'));
-  }
-  for (const seg of line.split(/&&|;|\|\||\||&/)) {
+  const out = [];
+  for (const seg of shellSegments(line)) {
+    // Each runner word, then its tokens: skip flags (and a flag's value) and the first non-flag token is the file.
+    for (const m of seg.matchAll(RUNNERS)) {
+      const tokens = seg.slice(m.index + m[0].length).match(/[^\s;&|)]+/g) ?? [];
+      // `-File x` names the file outright; otherwise the first token that is not a flag (or a flag's value) is it.
+      const marked = tokens.findIndex((t) => FILE_FLAGS.has(t.toLowerCase()));
+      const file = marked >= 0 ? tokens[marked + 1] : tokens.find((t, i) => !(t.startsWith('-') && t !== '-') && !FLAG_VALUE.has(tokens[i - 1]?.toLowerCase()));
+      const picked = file && stripQuotes(file);
+      if (picked && fileLike(picked) && !urlish(picked)) out.push(path.posix.basename(picked.replace(/\\/g, '/')));
+    }
     const bare = stripQuotes(seg.trim().replace(/^&\s*/, '').split(/\s+/)[0]);
-    if (fileLike(bare) && !urlish(bare)) return path.posix.basename(bare.replace(/\\/g, '/'));
+    if (fileLike(bare) && !urlish(bare)) out.push(path.posix.basename(bare.replace(/\\/g, '/')));
   }
-  return null;
+  // A `| right | left` reader (`bash` alone) names no file: only a token that is a path counts.
+  return [...new Set(out)];
 }
 
 export function findPipes(text) {
@@ -77,8 +103,8 @@ export function findSameBlockRuns(text) {
     // A `|` line can download and run (`curl -o x && ./x`); a `run:` line can just run what an earlier
     // line downloaded (`chmod +x x && ./x`). Both are the same run block; `;`, `&&` and `||` all run the next.
     for (let k = 0; k < body.length; k++) {
-      // Every segment runs, so every segment is checked (`bash a.sh && ./dl.sh` runs the downloaded dl.sh too).
-      const ran = body[k].split(/&&|\|\||;/).map((s) => runsPath(s)).find((r) => r && written.has(r));
+      // Every command on the line runs, so every runnable file is checked (`bash a.sh & ./dl.sh` runs both).
+      const ran = runsPath(body[k]).find((r) => written.has(r));
       if (!ran) continue;
       // Single-line `run:` keeps the `run:` prefix; a `|`/`>` block does not.
       // Point at the fix, so a reader does not look for an exemption.
