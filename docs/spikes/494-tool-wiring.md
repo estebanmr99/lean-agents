@@ -150,12 +150,12 @@ Legend: **CLI** = bare binary + `--help` · **Skill** = `SKILL.md` guide · **MC
 
 ---
 
-## 5. Phase-2 Measurement Plan (Proposed — Awaits Owner Cap Approval)
+## 5. Phase-2 Measurement Plan (approved 2026-12-07: local, Claude Haiku + agy Hydrogen)
 
 ### Harness & metric
 
 - Reuse `tests/bench-savings.mjs` (#404) and the **prompt-token metric** (`inputTokens + cacheRead + cacheWrite`, #675) alongside **tool-call count**, **wall-clock time**, and **automated pass rate**.
-- Harnesses: **OpenCode 2** (pinned `2.2.7`, `opencode run --format json` in throwaway HOME) and **Claude Code** (pinned `2.1.322`, `claude -p --output-format json` in throwaway HOME — **VERIFY** exact cache-token JSON field mapping before paid runs).
+- Harnesses (owner decision 2026-12-07: local only, one cheap model each, no OpenRouter): **Claude Code** with **Haiku** (`claude -p --model haiku --output-format json` in a throwaway HOME; **VERIFY** the usage/cache-token JSON fields) and **Antigravity CLI** with **Gemini Hydrogen** (`agy --model gemini-4-hydrogen-medium -p` in a throwaway HOME; **VERIFY** whether agy reports token usage at all, else fall back to tool-call count + wall-clock). `tests/bench-savings.mjs` drives only OpenCode today, so phase 2 starts by adding these two drivers.
 - Note on #407: custom MCP proxies are out of scope since v2.0.0 (`README.md:188`), so Phase 2 compares each host's **native** mechanisms (OpenCode 2 native Code Mode, Claude Code `ToolSearch` / native hooks) against CLI, skill, MCP, and plugin arms.
 
 ### Tasks & arms
@@ -167,12 +167,11 @@ Legend: **CLI** = bare binary + `--help` · **Skill** = `SKILL.md` guide · **MC
 | **2B** | **Context Mode** | `C1` crashing function in 5,000-line log (`task8`); `C2` filter 100 KB test/JSON output | `baseline`, `mcp-only`, `plugin` (hooks + MCP + skills) | 2 × 3 × 3 × 2 = **36 runs** |
 | **2B** | **`gh`** | `G1` query/filter structured PR/issue fixture (**VERIFY** offline mock `gh` or read-only public fixture) | `cli` (`--help`), `cli+skill` (`gh skill`) | 1 × 2 × 3 × 2 = **12 runs** |
 
-### Proposed cost caps (for owner approval)
+### Budget (owner decision 2026-12-07)
 
-Based on `docs/benchmark.md` (40 runs of `openrouter/deepseek/deepseek-v4.1-flash-1017` used ~194k–428k input tokens, well under $2):
-- **Stage 2A (Playwright, 54 runs):** propose **$5.00 USD hard cap** (OpenCode 2 on OpenRouter DeepSeek ≈ $0.50–$1.50; Claude Code Haiku/Sonnet ≈ $1.50–$3.50), plus `--max-tokens 1500000`.
-- **Stage 2B (Serena + Context Mode + `gh`, 84 runs):** propose **$10.00 USD hard cap**, plus `--max-tokens 2500000`.
-- Every paid run enforces `--max-usd` + OpenRouter key-spend check (`GET /api/v1/key`), writes redacted `results.json` / `results.md`, and stops early with `partial: true` if a cap is reached.
+- No paid API key: Claude Haiku runs on the owner's Claude login and Gemini Hydrogen on the owner's Antigravity plan, both locally on the Mac. Neither run uses OpenCode, OpenRouter or CI secrets.
+- Per-stage token caps stay (`--max-tokens 1500000` for 2A, `2500000` for 2B), and a stage stops early with `partial: true` when a cap is reached.
+- Results are written redacted to `results.json` / `results.md`.
 
 ---
 
