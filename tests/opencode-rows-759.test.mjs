@@ -157,9 +157,7 @@ test('winAppData compares the home captured at import, not the one isolate() mov
 
 // Stubbed platform: the Windows branch of each writer, as the engine calls it after isolate(). The probe test above
 // covers isolate() itself; this one only checks where the writers land.
-const win32Env = (t) => {
-  const home = tmp(t);
-  const appData = path.join(home, 'AppData', 'Roaming');
+const win32Env = (t, appData) => {
   const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
   const saved = process.env.APPDATA;
   Object.defineProperty(process, 'platform', { value: 'win32' });
@@ -168,19 +166,31 @@ const win32Env = (t) => {
     Object.defineProperty(process, 'platform', descriptor);
     if (saved === undefined) delete process.env.APPDATA; else process.env.APPDATA = saved;
   });
-  return { home, appData };
 };
 
-test('win32 writers put ponytail and VS Code under the temp home %APPDATA%', (t) => {
-  const { home, appData } = win32Env(t);
+const writers = (home) => {
   const { actions } = opencodeV2Adapter({
     home, core: CORE, profile: null,
     opts: { tools: ['ponytail'], network: { outbound: 'off' }, terminals: [], ponytailMode: 'lite' },
     rulesPath: path.join(home, 'AGENTS.md'),
   });
-  const ponytail = actions.find((a) => a.path.endsWith(path.join('ponytail', 'config.json')));
-  assert.equal(ponytail.path, path.join(appData, 'ponytail', 'config.json'));
-  assert.equal(vscodeUserDir(home), path.join(appData, 'Code', 'User'));
+  return { ponytail: actions.find((a) => a.path.endsWith(path.join('ponytail', 'config.json'))).path, vscode: vscodeUserDir(home) };
+};
+
+test('win32 writers put ponytail and VS Code under an %APPDATA% inside the temp home', (t) => {
+  const home = tmp(t);
+  // A sentinel, not winAppData's own fallback, so the writers must really use %APPDATA%.
+  const appData = path.join(home, 'sentinel-appdata');
+  win32Env(t, appData);
+  assert.deepEqual(writers(home), { ponytail: path.join(appData, 'ponytail', 'config.json'), vscode: path.join(appData, 'Code', 'User') });
+});
+
+test('win32 writers ignore an %APPDATA% outside the temp home', (t) => {
+  const home = tmp(t);
+  // An %APPDATA% outside --home is the real one: a writer that reads it raw would write there.
+  win32Env(t, path.join(tmp(t), 'real-appdata'));
+  const fallback = path.join(home, 'AppData', 'Roaming');
+  assert.deepEqual(writers(home), { ponytail: path.join(fallback, 'ponytail', 'config.json'), vscode: path.join(fallback, 'Code', 'User') });
 });
 
 // Row 4: Windows path shapes through the pure helpers. Extra coverage: none of these was broken.
@@ -199,7 +209,6 @@ test('win32 configPath prefers opencode.jsonc, then opencode.json, then jsonc', 
 });
 
 test('win32 serverDcpSpecs reads opencode.jsonc then opencode.json and keeps matching specs', () => {
-  const win = path.win32.join(WIN_DIR, 'client'); // the win32 shape; the helper still joins with the host separator
   const dir = path.join(WIN_DIR, 'client');
   const jsonc = path.join(dir, 'opencode.jsonc');
   const json = path.join(dir, 'opencode.json');
@@ -210,7 +219,6 @@ test('win32 serverDcpSpecs reads opencode.jsonc then opencode.json and keeps mat
   assert.deepEqual(serverDcpSpecs(dir, jsoncFirst), []);
   assert.deepEqual(serverDcpSpecs(dir, memfs({ [json]: JSON.stringify({ plugins: [`${DCP}@2.0.0`] }) })), [`${DCP}@2.0.0`]);
   assert.deepEqual(serverDcpSpecs(dir, memfs({})), []);
-  assert.equal(path.win32.basename(path.win32.join(win, 'opencode.jsonc')), 'opencode.jsonc');
 });
 
 test('win32 dcpPluginEdit targets the plugins key with the pinned spec', () => {
