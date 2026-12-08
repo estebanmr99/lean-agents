@@ -6,11 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { plan, apply, undo, describe, hasMark, dropBackups, OWNED_MARK } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'github-copilot'];
-process.env.LEAN_AGENTS_NODE ??= '24.22.2';
+process.env.LEAN_AGENTS_NODE ??= TOOL_NODE;
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-safety-')));
 const lean = (home, args) => {

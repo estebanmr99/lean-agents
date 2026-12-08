@@ -40,8 +40,9 @@ export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = f
   return onPath ? results : results.filter((f) => norm(path.win32.dirname(f)) !== here);
 }
 
-// Every match, in PATH order. POSIX: `command -v` gets the name as "$1", never spliced into the script (#475); /bin/sh as shell: true used.
-// `env` decides which PATH is searched (#728: Orca's own binary lives in an app folder this one PATH has but a test's does not).
+// Every match, in PATH order. POSIX: `command -v` gets the name as "$1", never spliced into the script (#475); /bin/sh is
+// spawned directly (no `shell: true`), so the name never reaches a second parse. `env` decides which PATH is searched
+// (#728: Orca's own binary lives in an app folder this one PATH has but a test's does not).
 const whereAll = (bin, env) => {
   const envOpt = env ? { env } : {};
   const r = isWin ? spawnSync(sys32('where.exe'), [bin], { encoding: 'utf8', ...envOpt }) : spawnSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', bin], { encoding: 'utf8', ...envOpt });
@@ -383,7 +384,7 @@ function runLogged(argv, env, logFile, tail, keep = false) {
 // `logFile` (quiet mode): stdout and stderr go to that file, never to the terminal; `tail` collects the last lines of this command for a failure report.
 // `keep`: `tail` holds the whole output instead (a step whose child prints one machine-readable object).
 // stdin is closed so a child that asks a question takes its default instead of waiting for an answer nobody can see (rtk init: N, #489).
-export function run(argv, { dryRun, log, env, json, codes, logFile, tail, keep = false }) {
+export function run(argv, { dryRun, log, env, json, codes, logFile, tail, capture, keep = false }) {
   if (logFile && !dryRun) {
     const q = runLogged(argv, env, logFile, tail, keep);
     if (q) { codes?.push(q.status); return q.ok; }
@@ -391,10 +392,15 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, keep =
   log(`  $ ${argv.join(' ')}`);
   if (dryRun) return true;
   const isSkills = argv.some((a) => /^skills@/.test(a));
-  const r = isSkills
-    ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...allowedEnv(), ...env } })
-    : spawnFor(argv, { stdio: ['ignore', json ? 2 : 'inherit', json ? 2 : 'inherit'], env: { ...allowedEnv(), ...env } });
-  if (isSkills) {
+  // `capture` gets the caller both streams as text, so it pipes them instead of inheriting either.
+  const piped = json || Boolean(capture) || isSkills;
+  const r = piped
+    ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...allowedEnv(), ...env } })
+    : spawnFor(argv, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...allowedEnv(), ...env } });
+  if (capture) {
+    capture(r.stdout, r.stderr);
+  } else if (piped) {
+    // Piped to keep stdout clean in --json mode, so the child's own output has to be replayed (stdout to stderr there).
     (json ? process.stderr : process.stdout).write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
     // `keep`: the same rule as the logged path: the whole output, or its last lines.

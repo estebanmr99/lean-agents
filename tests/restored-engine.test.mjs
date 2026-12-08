@@ -6,10 +6,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'lean-no-nvm'), LEAN_AGENTS_NODE: '24.22.2' };
+const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'lean-no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
 const run = (home, args, extra = {}) => {
   const { input, ...vars } = extra;
   return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], {

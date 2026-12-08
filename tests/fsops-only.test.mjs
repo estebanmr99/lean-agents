@@ -8,14 +8,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WRITE = /\b(?:fs|fsx)\.(?:writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|copyFileSync|cpSync|symlinkSync)\(|require\('fs'\)/g;
+const WRITE = /\b(?:fs|fsx)\.(?:writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|copyFileSync|cpSync|symlinkSync)\(|\b(?:fs|fsx)\.openSync\([^)]*,\s*[\x27"][wa][^\x27"]*[\x27"]|require\('fs'\)/g;
 
 const ALLOWED = {
-  'scripts/lib/fsops.mjs': 14, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote), plus writePrivateAtomic writing and cleaning up its temp file (#748), plus undo removing an Orca skill copy whose digest still matches (#728)
-  'scripts/lean.mjs': 4, // --uninstall archives state.json and removes the step logs dir and summary.html (its own state dir); --remove-tools reverts one tool's edits in a shared JSON file (revertJsonEdits)
+  'scripts/lib/fsops.mjs': 14, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote), plus writePrivateAtomic writing and cleaning up its temp file (#748, openSync 'wx' counted since #759), plus undo removing an Orca skill copy whose digest still matches (#728)
+  'scripts/lean.mjs': 5, // --uninstall archives state.json and removes the step logs dir and summary.html (its own state dir); --remove-tools reverts one tool's edits in a shared JSON file (revertJsonEdits); its own log fd open 'a' (#759)
   'scripts/lib/adapters/opencode-v2.mjs': 1, // inside the i-have-adhd vendor undo script, guarded by unsafe()
-  'scripts/lib/parallel.mjs': 7, // its own worker state, logs and a failed-spawn status under the lean-agents state dir
-  'scripts/lib/system.mjs': 1, // inside the Bun undo script
+  'scripts/lib/parallel.mjs': 8, // its own worker state, logs (open 'a' counted since #759) and a failed-spawn status under the lean-agents state dir
+  'scripts/lib/system.mjs': 2, // inside the Bun undo script, plus its own log fd open 'a+' (#759)
   'scripts/lib/verify-sha256.mjs': 1, // deletes a download that fails its sha256
   'scripts/lib/verify-commit.mjs': 1, // its own temp clone
   'scripts/lib/opencode1-legacy.mjs': 2, // removes the v1.2 copied binary, its marked shims (and empty folders) inside <data>/lean-agents/opencode1 only; not an fsops record (#720)
@@ -31,7 +31,8 @@ function files(dir) {
 test('install and undo code writes user files only through the fsops action kinds (#305)', () => {
   const found = {};
   for (const f of ['scripts/lean.mjs', 'scripts/adhd-skill.mjs', ...files('scripts/lib')]) {
-    const n = (fs.readFileSync(path.join(ROOT, f), 'utf8').match(WRITE) ?? []).length;
+    const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    const n = (text.match(WRITE) ?? []).length;
     if (n) found[f] = n;
   }
   const hint = 'use a file, json or block action from scripts/lib/fsops.mjs; if it cannot be one, update ALLOWED with the reason';

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -136,7 +137,7 @@ test('item 4: state with leanNode 24.11.0 + context-mode installed there, active
 
     const res = runLean(home, ['--update', '--dry-run', '--no-exec', '--json', '--yes'], {
       NVM_DIR: nvmDir,
-      LEAN_AGENTS_NODE: '24.15.0',
+      LEAN_AGENTS_NODE: TOOL_NODE,
     });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const plan = JSON.parse(res.stdout);

@@ -36,7 +36,7 @@ export function detectTerminals(home, { platform = process.platform, env = proce
   const apps = platform === 'darwin' ? [path.join(home, 'Applications'), ...(system ? ['/Applications'] : [])] : [];
   const local = platform === 'win32' && system ? env.LOCALAPPDATA : null;
   // PATH lookups are system-wide, so they follow `system` too. Linux `orca` is the GNOME screen reader: not a signal.
-  // Windows install folders under Programs: VERIFY.
+  // Windows: `%LOCALAPPDATA%\Programs\Orca` is a real install (#22); the Warp Windows install folder is not confirmed yet.
   const onPath = (bin) => system && find(bin);
   if (has(...apps.map((d) => path.join(d, 'Warp.app')), local && path.join(local, 'Programs', 'Warp')) || onPath('warp-terminal')) found.push('warp');
   if (has(...apps.map((d) => path.join(d, 'Orca.app')), local && path.join(local, 'Programs', 'Orca')) || (platform !== 'linux' && onPath('orca'))) found.push('orca');

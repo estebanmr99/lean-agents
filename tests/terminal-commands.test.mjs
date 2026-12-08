@@ -4,7 +4,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { terminalCommands, installedAppVersions, appUpdateTarget } from '../scripts/lib/terminals.mjs';
+import { terminalCommands, installedAppVersions, appUpdateTarget, gitBashPath } from '../scripts/lib/terminals.mjs';
+
+// The Orca scripts below are POSIX shell: the engine runs them as ['bash', '-c', script, script, ...args], and on Windows
+// users run it through Git Bash (the engine's gitBashPresent row). These tests swap only the interpreter for the same
+// script and stubs on PATH, so a Linux or Windows runner runs them on bash; without Git Bash they skip with that reason.
+// The macOS DMG path skips off macOS (see dmgSkip). args[0] stays as the script's $0 (it is not the program name).
+const POSIX_SHELL = process.platform !== 'win32'
+  ? 'bash'
+  : (process.env.MSYSTEM ? 'bash' : gitBashPath() ?? (spawnSync('bash', ['-c', 'exit 0']).status === 0 ? 'bash' : null));
+// The Orca run/undo commands below install and update macOS: a DMG, hdiutil, ditto and a .app swap. Linux and Windows
+// users never run that path, so these tests skip there rather than proving a script nobody runs; without Git Bash the
+// interpreter swap would be missing anyway. (#789)
+const dmgSkip = process.platform !== 'darwin'
+  ? 'the Orca install/update script under test is the macOS DMG path'
+  : (POSIX_SHELL ? false : 'needs bash on PATH (Git Bash on Windows)');
+const runScript = (args, opts) => spawnSync(POSIX_SHELL, ['-c', ...args.slice(1)], opts);
 
 test('terminalCommands: installTerminals with system false gives no install commands', () => {
   const commands = terminalCommands({
@@ -143,7 +158,7 @@ test('terminalCommands: an Orca update copies to .new before removing the old ap
   assert.ok(cleanup.includes(`rm -rf "${target}.new"`), 'the cleanup trap removes a leftover .new');
 });
 
-test('terminalCommands: the Orca update script keeps the old app when the copy fails and swaps it when it works', { skip: process.platform === 'win32' }, () => {
+test('terminalCommands: the Orca update script keeps the old app when the copy fails and swaps it when it works', { skip: dmgSkip }, () => {
   const run = (ditto) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-agents-orca-'));
     const bin = path.join(root, 'bin');
@@ -158,7 +173,7 @@ test('terminalCommands: the Orca update script keeps the old app when the copy f
     stub('hdiutil', 'while [ $# -gt 0 ]; do if [ "$1" = "-mountpoint" ]; then shift; mkdir -p "$1/Orca.app"; echo new > "$1/Orca.app/marker"; fi; shift; done');
     stub('ditto', ditto);
     const [, ...args] = terminalCommands({ home: root, terminals: [], installTerminals: ['orca'], updateApps: ['orca'], agents: [], platform: 'darwin', system: true }).find((c) => c.tool === 'orca').run[0];
-    const result = spawnSync('bash', args, { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root }, encoding: 'utf8' });
+    const result = runScript(args, { cwd: root, env: { PATH: [bin, process.env.PATH].join(path.delimiter), HOME: root }, encoding: 'utf8' });
     return { root, target, result };
   };
 
@@ -174,7 +189,7 @@ test('terminalCommands: the Orca update script keeps the old app when the copy f
   assert.ok(!fs.existsSync(`${copied.target}.new`), 'no .new is left after the swap');
 });
 
-test('terminalCommands: a failed fresh Orca install leaves no partial .new, a failed swap keeps the complete one', { skip: process.platform === 'win32' }, () => {
+test('terminalCommands: a failed fresh Orca install leaves no partial .new, a failed swap keeps the complete one', { skip: dmgSkip }, () => {
   const run = ({ fresh, ditto, move }) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-agents-orca-'));
     const bin = path.join(root, 'bin');
@@ -193,7 +208,7 @@ test('terminalCommands: a failed fresh Orca install leaves no partial .new, a fa
     if (move) stub('mv', move);
     const opts = { home: root, terminals: [], installTerminals: ['orca'], agents: [], platform: 'darwin', system: true };
     const [, ...args] = terminalCommands(fresh ? opts : { ...opts, updateApps: ['orca'] }).find((c) => c.tool === 'orca').run[0];
-    const result = spawnSync('bash', args, { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root }, encoding: 'utf8' });
+    const result = runScript(args, { cwd: root, env: { PATH: [bin, process.env.PATH].join(path.delimiter), HOME: root }, encoding: 'utf8' });
     return { target, result };
   };
 
@@ -212,7 +227,7 @@ test('terminalCommands: a failed fresh Orca install leaves no partial .new, a fa
   assert.ok(!fs.existsSync(`${swapped.target}.new`), 'no .new is left after a successful install');
 });
 
-test('terminalCommands: Orca update cleans up on every failure and detaches the DMG once it is attached', { skip: process.platform === 'win32' }, () => {
+test('terminalCommands: Orca update cleans up on every failure and detaches the DMG once it is attached', { skip: dmgSkip }, () => {
   const fetchOk = 'while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then shift; echo dmg > "$1"; fi; shift; done';
   const mountNew = 'while [ $# -gt 0 ]; do if [ "$1" = "-mountpoint" ]; then shift; mkdir -p "$1/Orca.app"; echo new > "$1/Orca.app/marker"; fi; shift; done';
   const run = ({ curl = fetchOk, verify = 'exit 0', attach = mountNew, ditto = 'cp -R "$1" "$2"' }) => {
@@ -231,7 +246,7 @@ test('terminalCommands: Orca update cleans up on every failure and detaches the 
     stub('ditto', ditto);
     const opts = { home: root, terminals: [], installTerminals: ['orca'], updateApps: ['orca'], agents: [], platform: 'darwin', system: true };
     const [, ...args] = terminalCommands(opts).find((c) => c.tool === 'orca').run[0];
-    const result = spawnSync('bash', args, { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root }, encoding: 'utf8' });
+    const result = runScript(args, { cwd: root, env: { PATH: [bin, process.env.PATH].join(path.delimiter), HOME: root }, encoding: 'utf8' });
     return { target, result, hdiutil: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
   };
   const assertCleanFailure = (c, label) => {

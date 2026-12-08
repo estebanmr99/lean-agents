@@ -1,13 +1,13 @@
 # Skills
 
-Original skills shipped by lean-agents, in the Agent Skills format:
+Original skills shipped by lean-agents, in the Agent Skills format (one folder per skill under `skills/`):
 
 - `lean-team`: the orchestrator skill. It takes a roster of worker, auditor, security and PO roles, dispatches each as a fresh-context worker, and asks for command-and-result proof before reporting. Included in `--all-tools`.
 - `lean-update`: updates a lean-agents install (with or without the script): table of installed vs pinned, backup, ask first, optional issue draft. The engine installs it for every agent.
+- `parallel-sessions`: runs one agent per task in its own git worktree and merges them one at a time (helper: `scripts/parallel.mjs`).
 - `setup-doctor`: checks an install with `--doctor` and proposes exact fixes.
 - `token-audit`: reads your usage (via Codeburn) and suggests config changes.
 - `update-models`: keeps your tier-to-model mapping and the pinned tool versions current.
-- `parallel-sessions`: runs one agent per task in its own git worktree and merges them one at a time (helper: `scripts/parallel.mjs`).
 
 `release-train` is a dev-only skill for cutting a lean-agents release. It lives in `.claude/skills/release-train` and is not shipped.
 

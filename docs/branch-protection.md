@@ -1,7 +1,7 @@
 # Protect `main` with required checks
 
 CI never changes repository settings. The maintainer runs this once (needs admin rights on the repo).
-`tests/branch-protection.test.mjs` fails if the check names below are not job names in `.github/workflows/ci.yml` or `secret-scan.yml`:
+`tests/branch-protection.test.mjs` fails if the check names below are not job names in `.github/workflows/ci.yml` or `secret-scan.yml`. Run the commands below from this repo clone; `gh` fills `{owner}/{repo}` from the `origin` remote, so no repo slug is hardcoded:
 
 ```bash
 gh api -X PUT repos/{owner}/{repo}/branches/main/protection --input - <<'JSON'
