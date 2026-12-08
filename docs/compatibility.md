@@ -151,6 +151,8 @@ Installed app version sources (**VERIFY** until the Windows app run in `tests/re
 
 OpenCode 1.x support, `tui.json` writes, and automated 1.x→2.x migration tooling were removed in v2.0.0 (#663). lean-agents configures **OpenCode 2.x only** and `--doctor` flags leftover 1.x plugins on disk.
 
+The 1.2.x side-by-side `opencode1` install (`<data>/lean-agents/opencode1`) is only cleaned up: `--doctor` lists leftovers and `--uninstall` removes what `state.json` recorded, keeping `data/`, `state/` and `config/` (layout from the `v1.2.0` tag source, read 2026-12-07; #720). Removing the Windows user PATH entry is **VERIFY** on a real Windows run: tests use a fake PowerShell runner.
+
 If you are still on OpenCode 1.x and plan to upgrade manually, back up your data folder (`~/.local/share/opencode/opencode.db` on macOS, `%USERPROFILE%\.local\share\opencode` on Windows; check `opencode debug paths`) and `~/.config/opencode/` before starting OpenCode 2.x, because the first 2.x launch migrates `opencode.db` in place (see the historical side-by-side notes below).
 
 ## Verification log

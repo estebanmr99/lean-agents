@@ -33,6 +33,7 @@ import { leanUpdateCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
 import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
+import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
@@ -834,6 +835,7 @@ async function install(o) {
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       files: [...(previous?.files ?? []), ...files],
       ...(pendingRec() && { pending: pendingRec() }),
+      ...(previous?.opencode1 && { opencode1: previous.opencode1 }), // 1.2.x record: --uninstall still needs it (#720)
       harnesses: (() => {
         const current = o.exec ? detectHarnesses({ home: o.home, state: previous?.harnesses, system: o.home === REAL_HOME }) : (previous?.harnesses ?? {});
         const tracked = { ...current };
@@ -1009,6 +1011,12 @@ async function uninstall(o) {
     }
   }
   for (const [what, file] of undo(S.files, writeRoots(o))) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+  if (S.opencode1) {
+    const r = removeLeftovers(S.opencode1, { home: o.home, ...(!o.exec && { runPs: () => false }) });
+    for (const [what, file] of r.report) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+    if (r.failed) failed++;
+    else delete S.opencode1;
+  }
   const dir = stateDir(o.home);
   const logs = path.join(dir, 'logs');
   if (fs.existsSync(logs)) fs.rmSync(logs, { recursive: true, force: true });
