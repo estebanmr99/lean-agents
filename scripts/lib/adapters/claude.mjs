@@ -179,7 +179,7 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-a', 'claude-code', '-g', '-y']],
     });
   }
-  if (opts.terminals?.includes('warp')) pluginWrites.push(...pluginKeys('warp@claude-code-warp', 'warpdotdev/claude-code-warp'));
+  if (opts.terminals?.includes('warp')) pluginWrites.push(...pluginKeys('warp@claude-code-warp', marketplaceSource('warp-claude-plugin')));
   // An earlier install's plugin commands also wrote keys (for example warp when this --update has no --terminal).
   for (const c of opts.prior ?? []) {
     const add = c.run?.find((a) => a[0] === 'claude' && a[1] === 'plugin' && a[2] === 'marketplace' && a[3] === 'add');

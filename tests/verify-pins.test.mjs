@@ -26,3 +26,26 @@ test('verify: a republished package or a moved tag is reported', async () => {
   assert.match(bad[0], /^a: integrity/);
   assert.match(bad[1], /^b: v2\.0\.0 is d+/);
 });
+
+test('verify: ref=commit pins check /commits/<sha> instead of /git/ref/tags', async () => {
+  const sha = 'e'.repeat(40);
+  const commitPins = { c: { source: 'o/c', version: '2.4.0', sha, ref: 'commit' } };
+  const calls = [];
+  const okGet = async (url) => {
+    calls.push(url);
+    if (url.endsWith(`/repos/o/c/commits/${sha}`)) return { sha };
+    throw new Error(`unexpected ${url}`);
+  };
+  assert.deepEqual(await verify(commitPins, okGet), []);
+  assert.equal(calls.length, 1);
+
+  const mismatchGet = async () => ({ sha: 'f'.repeat(40) });
+  const mismatch = await verify(commitPins, mismatchGet);
+  assert.equal(mismatch.length, 1);
+  assert.match(mismatch[0], /^c: /);
+
+  const missingGet = async () => { throw new Error('HTTP 404'); };
+  const missing = await verify(commitPins, missingGet);
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /^c: HTTP 404/);
+});
