@@ -31,7 +31,7 @@ jobs:
           node-version: 22
       - name: Shellcheck
         run: |
-          command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+          command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
           shellcheck --version
           shellcheck install.sh scripts/*.sh tests/*.sh
       - name: Workflow lint (no piped downloads)
@@ -76,8 +76,8 @@ jobs:
         run: node scripts/release.mjs "$(node -p "require('./package.json').version")"
 
   # A PR gets the real-binary jobs only when it targets main or carries the `ci:full` label.
-  # A part is skipped outside that tier, so its result is `skipped` and the aggregator below must still run: `always()`.
-  # `labeled` re-runs CI on any label change, so adding `ci:full` starts these jobs; removing it does not cancel a run.
+  # Outside that tier the parts and the aggregators are all skipped. Inside it, `always()` makes the aggregator run after a failed part, so the required check fails.
+  # `labeled` re-runs CI when any label is added, so adding `ci:full` starts these jobs; removing it does not cancel a run.
   real-macos-part:
     name: real-macos (${{ matrix.group }})
     runs-on: macos-latest
