@@ -32,15 +32,19 @@ function main(argv) {
     return 2;
   }
   const r = spawnSync('gh', ['pr', 'checks', pr, '--json', GH_FIELDS], { encoding: 'utf8' });
-  if (r.error || r.status !== 0) {
-    console.error(`gh pr checks failed: ${r.error?.message ?? (r.stderr || r.stdout || `exit ${r.status}`).trim()}`);
+  if (r.error) {
+    console.error(`gh pr checks failed: ${r.error.message}`);
     return 2;
   }
   let checks;
   try {
     checks = JSON.parse(r.stdout);
   } catch {
-    console.error('gh pr checks did not return JSON');
+    checks = null;
+  }
+  // gh exits 8 while checks are pending, so the JSON decides; no array means gh really failed.
+  if (!Array.isArray(checks)) {
+    console.error(`gh pr checks failed (exit ${r.status}): ${(r.stderr || r.stdout || '').trim() || 'no JSON array'}`);
     return 2;
   }
   const verdict = judge(checks);

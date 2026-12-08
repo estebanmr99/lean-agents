@@ -21,6 +21,12 @@ test('check-script: without bash (Windows) check-private is skipped with a note'
   assert.match(skipNote(skipped.find((s) => s.name === 'check-private'), 'bash'), /^skip check-private: bash not installed/);
 });
 
+test('check-script: on win32 check-private is skipped with a note even when bash exists (WSL)', () => {
+  const { run, skipped } = plan(['node', 'bash', 'shellcheck'], 'win32');
+  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'shellcheck', 'test']);
+  assert.match(skipNote(skipped.find((s) => s.name === 'check-private'), ''), /^skip check-private: Windows is not supported/);
+});
+
 test('check-script: with neither bash nor shellcheck the node steps still run', () => {
   const { run } = plan(['node']);
   assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'test']);
