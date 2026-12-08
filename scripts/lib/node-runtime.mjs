@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isInside } from './fsops.mjs';
 
-// shortcut: only ">=a[.b[.c]]" ranges, which every pinned tool uses today; verify-pins keeps the pins honest. Anything else throws.
+// shortcut: only ">=a[.b[.c]]" ranges, which every pinned tool uses today; a pin outside that form makes satisfies throw
+// (tested in node-runtime.test.mjs), so the shortcut never silently misreads a range. Anything else throws.
 export function minVersion(range) {
   const m = /^>=\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(String(range).trim());
   if (!m) throw new Error(`unsupported node range "${range}" (only >=a.b.c)`);

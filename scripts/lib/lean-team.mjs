@@ -1,6 +1,7 @@
 // The shared lean-team skill and its per-user, reversible role roster.
+// The roster sits beside state.json (home/.config/lean-agents, not an outside XDG_CONFIG_HOME), so install and
+// uninstall resolve the same file; stateDir in scripts/lean.mjs uses this exact base.
 import path from 'node:path';
-import { configHome } from './system.mjs';
 import { skillSource, skillsCli } from './pins.mjs';
 
 const SKILLS_AGENT = {
@@ -39,7 +40,7 @@ export function leanTeamRosterAction(home) {
   return {
     kind: 'json',
     tool: 'lean-team',
-    path: path.join(configHome(home), 'lean-agents', 'team.json'),
+    path: path.join(home, '.config', 'lean-agents', 'team.json'),
     edits: Object.entries(roles).map(([name, value]) => ({ path: [name], value, mode: 'setIfAbsent', keepIfChanged: true })),
   };
 }

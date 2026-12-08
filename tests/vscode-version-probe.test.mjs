@@ -43,6 +43,26 @@ test('detection reads the version from package.json and never runs code --versio
   assert.equal(calls.some((argv) => argv[0] === bin && argv.at(-1) === '--version'), false);
 });
 
+test('Linux with no install package.json: asks code --version; on macOS the probe never runs', () => {
+  const bin = path.join(tmp(), 'usr', 'bin', 'code');
+  let called = 0;
+  const q = (argv) => {
+    if (argv[0] === 'which' && argv[1] === 'code') return { ok: true, out: `${bin}\n` };
+    if (argv[0] === bin && argv.at(-1) === '--version') { called += 1; return { ok: true, out: '1.99.0\ncommit' }; }
+    return { ok: false, out: '' };
+  };
+  // Only the stub binary exists: the host's own VS Code install must not answer for it.
+  const exists = (p) => p === bin;
+  // Linux and no package.json anywhere: the fallback asks the binary.
+  const linux = detectHarnesses({ home: tmp(), platform: 'linux', env: {}, q, exists, system: true });
+  assert.equal(linux.vscode.version, '1.99.0');
+  assert.equal(called, 1);
+  // macOS: vscodeInstallVersion runs instead and the --version probe is never called.
+  const before = called;
+  detectHarnesses({ home: tmp(), platform: 'darwin', env: {}, q, exists, system: true });
+  assert.equal(called, before, 'macOS does not run code --version');
+});
+
 test('VS Code and VS Code Insiders both present: two harnesses, two doctor rows', () => {
   const base = tmp();
   const stable = path.join(base, 'Visual Studio Code.app', 'Contents', 'Resources', 'app', 'bin', 'code');

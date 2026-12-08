@@ -88,7 +88,7 @@ test('reports trust source and set / not set / file exists for env CA, PEM setti
   assert.match(byItem['network trust (antigravity extension)'].detail, /http\.proxy=set/);
 
   assert.match(byItem['network trust (antigravity background server)'].detail, /trust: system/);
-  assert.match(byItem['network trust (antigravity background server)'].detail, /reported: uses system trust, not the extension PEM setting \(VERIFY\)/);
+  assert.match(byItem['network trust (antigravity background server)'].detail, /reported by the vendor: uses system trust, not the extension PEM setting; lean-agents does not verify this/);
   assert.match(byItem['network trust (antigravity background server)'].detail, /proxy env=set/);
 
   assert.match(byItem['network trust (vscode-copilot extension)'].detail, /trust: system \+ env CA/);
