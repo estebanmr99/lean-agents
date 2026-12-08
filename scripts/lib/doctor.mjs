@@ -175,8 +175,6 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (state.options.agents.includes(agent)) harnessesRequired.add(id);
     }
   }
-  // Either VS Code build satisfies vscode-copilot.
-  if (harnesses['vscode-insiders']?.version) harnessesRequired.delete('vscode');
 
   const active = (exec && /\d+\.\d+\.\d+/.exec(version('node') ?? '')?.[0]) || nodeVersion;
   const floor = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node;
@@ -197,7 +195,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const withMcp = network.outbound !== 'off';
     const harnessState = { ...(state.harnesses ?? {}) };
     for (const id of ['warp', 'orca']) {
-      if (harnessState[id]?.owner !== 'lean' && state.commands?.some((c) => c.ok && (c.tool === id || c.harness === id))) {
+      // Only an app lean installed (--install-terminal) is lean's; the Orca skill or Warp plugin alone is not (#718).
+      if (harnessState[id]?.owner !== 'lean' && o.installTerminals?.includes(id) && state.commands?.some((c) => c.ok && (c.tool === id || c.harness === id))) {
         harnessState[id] = { ...(harnessState[id] ?? {}), owner: 'lean', source: harnessState[id]?.source && harnessState[id].source !== 'unknown' ? harnessState[id].source : 'native' };
       }
     }
@@ -206,6 +205,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       for (const [id, h] of Object.entries(state.harnesses ?? {})) if (!detectedHarnesses[id]) harnesses[id] = { ...h, version: null, path: null };
       Object.assign(harnesses, detectedHarnesses);
     }
+    // Either VS Code build satisfies vscode-copilot; read after detection so a newly installed Insiders counts (#718).
+    if (harnesses['vscode-insiders']?.version) harnessesRequired.delete('vscode');
     for (const id of harnessesRequired) harnesses[id] ??= { version: null, path: null, source: 'unknown', owner: state.harnesses?.[id]?.owner ?? 'yours' };
     const leanNode = state.leanNode ?? state.toolNode;
     const nodeNote = o.tools.includes('context-mode') && !leanNode && !satisfies(nodeVersion, nodeRange('context-mode')) ? nodeSkipLine('context-mode', nodeRange('context-mode'), nodeVersion) : '';
