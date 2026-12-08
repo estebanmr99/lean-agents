@@ -9,6 +9,7 @@ import { judge, report, GH_FIELDS } from '../scripts/pr-green.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), ...args], { cwd: ROOT, encoding: 'utf8' });
+const win32 = process.platform === 'win32' && 'needs a shell gh shim; on Windows gh is gh.exe';
 const check = (name, bucket) => ({ name, bucket, state: bucket.toUpperCase() });
 
 test('pr-green: no checks fails', () => {
@@ -66,40 +67,41 @@ function withFakeGh(t, json, status) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const script = path.join(dir, 'gh.mjs');
   fs.writeFileSync(script, 'process.stdout.write(process.env.FAKE_JSON); process.exit(Number(process.env.FAKE_STATUS));\n');
-  const shim = path.join(dir, 'gh' + (process.platform === 'win32' ? '.cmd' : ''));
-  fs.writeFileSync(shim, process.platform === 'win32' ? `"${process.execPath}" "${script}" %*\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+  // A shell shim: spawnSync finds it on POSIX only (on Windows gh is gh.exe, never gh.cmd).
+  const shim = path.join(dir, 'gh');
+  fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   fs.chmodSync(shim, 0o755);
   const env = { ...process.env, PATH: dir + path.delimiter + process.env.PATH, FAKE_JSON: json, FAKE_STATUS: String(status) };
   return spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), '1'], { cwd: ROOT, encoding: 'utf8', env });
 }
 
-test('pr-green CLI: pending JSON with gh exit 8 still judges and exits 1', (t) => {
+test('pr-green CLI: pending JSON with gh exit 8 still judges and exits 1', { skip: win32 }, (t) => {
   const r = withFakeGh(t, JSON.stringify([check('build', 'pass'), check('e2e', 'pending')]), 8);
   assert.doesNotMatch(r.stderr, /gh pr checks failed/);
   assert.match(r.stdout, /not green: e2e \(pending\)/);
   assert.equal(r.status, 1);
 });
 
-test('pr-green CLI: failing JSON with gh exit 0 exits 1', (t) => {
+test('pr-green CLI: failing JSON with gh exit 0 exits 1', { skip: win32 }, (t) => {
   const r = withFakeGh(t, JSON.stringify([check('windows', 'fail')]), 0);
   assert.match(r.stdout, /not green: windows \(fail\)/);
   assert.equal(r.status, 1);
 });
 
-test('pr-green CLI: null JSON with gh exit 0 exits 2', (t) => {
+test('pr-green CLI: null JSON with gh exit 0 exits 2', { skip: win32 }, (t) => {
   const r = withFakeGh(t, 'null', 0);
   assert.notEqual(r.status, 0);
   assert.doesNotMatch(r.stderr, /TypeError/);
   assert.equal(r.status, 2);
 });
 
-test('pr-green CLI: an object instead of an array exits 2', (t) => {
+test('pr-green CLI: an object instead of an array exits 2', { skip: win32 }, (t) => {
   const r = withFakeGh(t, '{"message":"Not Found"}', 0);
   assert.doesNotMatch(r.stderr, /TypeError/);
   assert.equal(r.status, 2);
 });
 
-test('pr-green CLI: green JSON with gh exit 0 exits 0', (t) => {
+test('pr-green CLI: green JSON with gh exit 0 exits 0', { skip: win32 }, (t) => {
   const r = withFakeGh(t, JSON.stringify([check('build', 'pass'), check('macos', 'skipping')]), 0);
   assert.match(r.stdout, /::warning::skipped: macos/);
   assert.equal(r.status, 0);

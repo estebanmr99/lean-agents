@@ -3,20 +3,20 @@ import assert from 'node:assert/strict';
 import { plan, skipNote, STEPS } from '../scripts/check.mjs';
 
 test('check-script: every tool present runs every step in order', () => {
-  const { run, skipped } = plan(['node', 'bash', 'shellcheck']);
+  const { run, skipped } = plan(['node', 'bash', 'shellcheck'], 'linux');
   assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'check-private', 'shellcheck', 'test']);
   assert.equal(skipped.length, 0);
 });
 
 test('check-script: without shellcheck the step is skipped with a note', () => {
-  const { run, skipped } = plan(['node', 'bash']);
+  const { run, skipped } = plan(['node', 'bash'], 'linux');
   assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'check-private', 'test']);
   assert.deepEqual(skipped.map((s) => s.name), ['shellcheck']);
   assert.equal(skipNote(skipped[0], 'shellcheck'), 'skip shellcheck: shellcheck not installed');
 });
 
-test('check-script: without bash (Windows) check-private is skipped with a note', () => {
-  const { run, skipped } = plan(['node', 'shellcheck']);
+test('check-script: without bash check-private is skipped with a note', () => {
+  const { run, skipped } = plan(['node', 'shellcheck'], 'linux');
   assert.ok(!run.some((s) => s.needs === 'bash'), 'a step needs bash but bash is missing');
   assert.match(skipNote(skipped.find((s) => s.name === 'check-private'), 'bash'), /^skip check-private: bash not installed/);
 });
@@ -28,7 +28,7 @@ test('check-script: on win32 check-private is skipped with a note even when bash
 });
 
 test('check-script: with neither bash nor shellcheck the node steps still run', () => {
-  const { run } = plan(['node']);
+  const { run } = plan(['node'], 'linux');
   assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'test']);
   assert.equal(STEPS.length, 4);
 });
