@@ -13,16 +13,25 @@ const LOG_TAIL_BYTES = 2000;
 // Tests replace these to simulate another OS; production always uses spawnFor and which.
 let runSync = spawnFor;
 let find = which;
+const osSleep = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+let wait = osSleep;
 export const setSpawnDeps = (next = {}) => {
   runSync = next.run ?? spawnFor;
   find = next.find ?? which;
+  wait = next.sleep ?? osSleep;
 };
+
+// 120 lines is the documented read limit; the retries cover an agent that boots slowly.
+const DELIVERY_READS = 3;
+const DELIVERY_WAIT_MS = 2000;
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 // User-facing tier names; profiles call the cheapest one "fast".
 export const TIERS = { cheap: 'fast', balanced: 'balanced', strong: 'strong' };
 const ROLE_TIER = { plan: 'strong', build: 'balanced', explore: 'cheap', research: 'cheap' };
 const DEFAULT_PROFILE = { claude: 'claude-subscription', orca: 'claude-subscription' };
+// Orca agent ids from `orca agent installed`. OpenCode takes no --model: `orca agent launch` refuses it, OpenCode reads its config (#756).
+const ORCA_AGENTS = { claude: { id: 'claude', model: true }, opencode: { id: 'opencode2' }, antigravity: { id: 'antigravity' } };
 
 export function git(cwd, args) {
   const r = runSync(['git', ...args], { cwd, encoding: 'utf8' });
@@ -69,22 +78,65 @@ export function tierModel(agent, tier, profileName) {
 // Only `Read <path> and follow it.` goes on the command line; the task text stays in the file.
 export const instruction = (promptFile) => `Read ${promptFile} and follow it.`;
 
-export function buildWorkerCommand({ agent, name, model, promptFile, dir, base }) {
+export function buildWorkerCommand({ agent, name, model, promptFile, dir, base, harness = 'claude' }) {
   const instr = instruction(promptFile);
   if (agent === 'claude') {
-    return ['claude', '--bg', '-n', name, '--permission-mode', 'plan', ...(model ? ['--model', model] : []), instr];
+    // Workers must edit and commit, so no plan mode and no full bypass: acceptEdits approves edits, not every tool (#759).
+    return ['claude', '--bg', '-n', name, ...(model ? ['--model', model] : []), '--permission-mode', 'acceptEdits', instr];
   }
   if (agent === 'opencode') {
     return ['opencode', 'run', '--title', name, '--agent', 'plan', ...(model ? ['-m', model] : []), '-f', promptFile, instr];
   }
   if (agent === 'orca') {
-    return ['orca', 'worktree', 'create', '--name', name, '--agent', 'claude', ...(model ? ['--model', model] : []),
+    orcaAgentName(harness);
+    return ['orca', 'worktree', 'create', '--name', name, '--agent', ORCA_AGENTS[harness].id,
+      ...(ORCA_AGENTS[harness].model && model ? ['--model', model] : []),
       '--prompt', instr, '--surface', 'terminal', '--base-branch', base, '--json'];
   }
   throw new Error(`no command for agent "${agent}"`);
 }
 
+// Accepted anywhere, including before the task files; a missing or unknown harness fails fast, before any git call (#756).
+export const orcaAgentName = (harness) => {
+  if (typeof harness === 'string' && ORCA_AGENTS[harness]) return harness;
+  if (harness == null || harness === '') throw new Error('--orca-agent needs a value (claude, opencode or antigravity)');
+  throw new Error(`unknown Orca agent "${harness}" (use claude, opencode or antigravity)`);
+};
+
 export const orcaAvailable = () => Boolean(find('orca')) && runSync(['orca', 'agent-context', '--json'], { stdio: 'ignore' }).status === 0;
+
+// #756: read the worker terminal back and look for the prompt; a missing terminal is a warning, not a crash.
+// A wrapped prompt comes back with line breaks and padding, and Windows renders `C:\X` as `c:/x`,
+// so case, whitespace, quotes and separators are dropped on both sides.
+const bare = (text) => String(text).replace(/[\s"'/\\]/g, '').toLowerCase();
+export function deliveryCheck(top, instr) { // exported for tests
+  // A failed read or a result without a tail is a miss; its error is only reported after the last try.
+  const read = (extra) => {
+    const r = runSync(['orca', 'terminal', 'read', '--worktree', `path:${top}`, ...extra, '--json'], { cwd: top, encoding: 'utf8' });
+    if (r.status !== 0) return { error: `orca terminal read: ${(r.stderr ?? '').trim() || `exit ${r.status}`}` };
+    try {
+      const tail = JSON.parse(r.stdout).result?.terminal?.tail;
+      if (!Array.isArray(tail)) return { error: 'orca terminal read returned no terminal tail' };
+      return { text: tail.map((l) => (typeof l === 'string' ? l : l?.text ?? '')).join('') };
+    } catch { return { error: 'orca terminal read returned no JSON' }; }
+  };
+  const want = bare(instr);
+  let lastError;
+  for (let i = 0; i < DELIVERY_READS; i++) {
+    if (i) wait(DELIVERY_WAIT_MS);
+    const r = read(['--limit', '120']);
+    if (r.error) { lastError = r.error; continue; }
+    // The read answered, so an older error is no longer the outcome.
+    lastError = undefined;
+    if (bare(r.text).includes(want)) return null;
+    // A long prompt can be cut by the read window; the rendered screen is the fallback.
+    const screen = read(['--screen']);
+    if (!screen.error && bare(screen.text).includes(want)) return null;
+    if (screen.error) lastError = screen.error;
+  }
+  if (lastError) return `delivery check failed: ${lastError}`;
+  return `delivery check failed: no terminal in ${top} shows the prompt; read it with: orca terminal read --worktree path:${top}`;
+}
 
 export function pickAgent(requested) {
   if (requested && requested !== 'auto') return requested;
@@ -157,6 +209,8 @@ function adoptOrcaBranch(top, name, branch) {
 }
 
 export function start(cwd, files, opts = {}) {
+  // Before any git call or file write: a bad harness must leave the repo untouched (#756).
+  const harness = opts.orcaAgent == null ? 'claude' : orcaAgentName(opts.orcaAgent);
   const { top, stateDir } = repoInfo(cwd);
   const data = loadWorkers(stateDir);
   const base = opts.base ?? data.base ?? gitOrThrow(top, ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -167,20 +221,25 @@ export function start(cwd, files, opts = {}) {
     if (data.workers.some((w) => w.name === task.name)) throw new Error(`worker "${task.name}" already exists; run clean first`);
     const agent = pickAgent(task.agent ?? opts.agent);
     const tier = tierOf(task, opts.tier);
-    const modelAgent = agent === 'print' ? 'claude' : agent;
-    const model = opts.model ?? tierModel(modelAgent, tier, opts.profile);
+    // Orca's ids are not CLI names, so workers started through Orca keep claude's tier aliases.
+    const modelAgent = agent === 'print' || agent === 'orca' ? 'claude' : agent;
+    // Only Claude gets a model flag through Orca; a tag such as OpenCode's `flash` is not a model id.
+    const model = agent === 'orca' && !ORCA_AGENTS[harness].model ? null : opts.model ?? tierModel(modelAgent, tier, opts.profile);
     const branch = `lean/${task.name}`;
     const statusFile = path.join(stateDir, task.name, 'status');
     const promptFile = writePrompt(stateDir, task, statusFile);
     const logFile = path.join(stateDir, task.name, 'log');
     const worker = { name: task.name, branch, base, agent, tier, model, check: task.check ?? null, dir: null };
+    if (agent === 'orca') worker.harness = harness;
     let argv;
     if (agent === 'orca') {
-      argv = buildWorkerCommand({ agent, name: task.name, model, promptFile, base });
+      argv = buildWorkerCommand({ agent, harness, name: task.name, model, promptFile, base });
       const r = runSync(argv, { cwd: top, encoding: 'utf8' });
       fs.writeFileSync(logFile, `${r.stdout ?? ''}${r.stderr ?? ''}`);
       if (r.status !== 0) throw new Error(`orca worktree create failed: ${(r.stderr ?? '').trim()}`);
       worker.dir = adoptOrcaBranch(top, task.name, branch);
+      worker.warning = deliveryCheck(worker.dir, instruction(promptFile)) ?? undefined;
+      if (worker.warning) console.error(`${task.name}: ${worker.warning}`);
     } else {
       worker.dir = path.join(`${top}.lean`, task.name);
       if (agent === 'custom' && !opts.cmd) throw new Error('--agent custom needs --cmd <program>');

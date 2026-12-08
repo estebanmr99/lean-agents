@@ -11,6 +11,7 @@ import { gitBashPath } from '../terminals.mjs';
 import { PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
 import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
+import { winAppData } from '../trust.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -116,14 +117,18 @@ export function tuiConfigs(dir, fsx = fs) {
 export const legacyTuiShape = (text) => /\bapi\.(command|slots)\b/.test(text);
 export const copilotMeterShape = (text) => /lean-agents#123/.test(text);
 
-function pluginPath(dir, spec, home = process.env.HOME ?? os.homedir()) {
+// `home`: the engine's home (other adapter functions take it the same way). Never default to the real HOME here (#759).
+function pluginPath(dir, spec, home) {
   const raw = String(spec);
   if (raw.startsWith('file:')) { try { return fileURLToPath(raw); } catch { return null; } }
-  if (/^([./~\\]|[a-zA-Z]:[\\/])/.test(raw)) return raw.startsWith('~') ? path.join(home, raw.slice(1)) : path.resolve(dir, raw);
+  if (/^([./~\\]|[a-zA-Z]:[\\/])/.test(raw)) {
+    if (!raw.startsWith('~')) return path.resolve(dir, raw);
+    return home ? path.join(home, raw.slice(1)) : null;
+  }
   return null;
 }
 
-function pluginFile(dir, spec, fsx, home = process.env.HOME ?? os.homedir()) {
+function pluginFile(dir, spec, fsx, home) {
   const p = pluginPath(dir, spec, home);
   if (!p) return null;
   try {
@@ -195,8 +200,9 @@ export function copilotMeterEntries(dir, { fsx = fs, home } = {}) {
     return (Array.isArray(cfg?.[c.key]) ? cfg[c.key] : []).flatMap((e) => {
       const raw = Array.isArray(e) ? e[0] : e;
       const hit = pluginFile(dir, raw, fsx, home);
+      // A stale entry whose file is gone is removed too; `file` stays null so callers never get a path that does not exist.
       const dead = (hit && copilotMeterShape(hit.text)) || (!hit && named(pluginPath(dir, raw, home)));
-      return dead ? [{ config: c.path, key: c.key, entry: raw, file: hit?.file ?? pluginPath(dir, raw, home) }] : [];
+      return dead ? [{ config: c.path, key: c.key, entry: raw, file: hit?.file ?? null }] : [];
     });
   });
 }
@@ -257,14 +263,9 @@ export function profileEdits(profile, agentsKey = 'agents') {
   return edits;
 }
 
-// Read at import, before isolate() points HOME and USERPROFILE at --home.
-const REAL_HOME = os.homedir();
-
 function ponytailConfig(home) {
   if (process.platform !== 'win32') return path.join(configHome(home), 'ponytail', 'config.json');
-  // Only the real home may use %APPDATA%: --home must keep every write inside the temp dir.
-  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
-  return path.join(appData, 'ponytail', 'config.json');
+  return path.join(winAppData({ home, env: process.env }), 'ponytail', 'config.json');
 }
 
 // state.json is editable, so the undo does not trust its path: it re-derives the vendor dir from HOME (the engine points it at --home)
@@ -378,6 +379,11 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   actions.push(...dcpTuiActions(dir));
   if (opts.terminals?.includes('warp')) edits.push({ path: ['plugins'], value: npmSpec('warp-opencode'), mode: 'arrayAdd', legacy: ['@warp-dot-dev/opencode-warp'] });
   if (opts.network.outbound === 'off') edits.push({ path: ['share'], value: 'disabled', mode: 'set' });
+  // Documented V2 `permissions` rules (opencode.ai/v2/docs/permissions): the last matching rule wins, so ours sit last.
+  // One rule per edit: the engine stores each value as one element, so a rule added only when absent stays one rule.
+  if (opts.network.outbound === 'off') {
+    for (const action of ['webfetch', 'websearch']) edits.push({ path: ['permissions'], value: { action, resource: '*', effect: 'deny' }, mode: 'arrayAdd' });
+  }
   if (updaterMode(opts)) edits.push({ path: ['update'], value: 'disable', mode: updaterMode(opts) });
   if (opts.network.outbound === 'off' && profile?.provider !== 'opencode') {
     edits.push({ path: ['policies'], value: { effect: 'deny', action: 'provider.use', resource: 'opencode' }, mode: 'arrayAdd' });

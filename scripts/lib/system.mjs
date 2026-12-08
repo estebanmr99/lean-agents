@@ -322,7 +322,8 @@ export function bunInstall(home, dir, platform, pm, arch = process.arch, { userP
   const zip = path.join(dir, `${name}-${version}.zip`);
   const download = ['curl.exe', '-fsSL', '-o', zip, ...CURL_RETRY, `https://github.com/oven-sh/bun/releases/download/bun-v${version}/${name}.zip`];
   const verify = [process.execPath, VERIFY, zip, sha256[name.slice(4)]];
-  const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(require("os").homedir(), ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "bun.exe")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
+  // Restore the origin/main guard verbatim; only the home lookup changes: the `home` argument, not os.homedir() (#759).
+  const rm = [process.execPath, '-e', `const fs = require("fs"), p = require("path"), d = p.join(${JSON.stringify(path.resolve(home))}, ".bun"), b = p.join(d, "bin"); if (p.resolve(process.argv[1]) !== d) { console.error("refusing to remove under " + process.argv[1] + ": not the Bun dir lean-agents installed"); process.exit(1); } try { fs.unlinkSync(p.join(b, "bun.exe")); } catch {} for (const x of [b, d]) try { fs.rmdirSync(x); } catch {}`, bunDir];
   const bin = path.join(bunDir, 'bin');
   const onPath = userPath(bin) && !leanPathEdit(dir, bin);
   const tmp = path.join(dir, `${name}-${version}`);
