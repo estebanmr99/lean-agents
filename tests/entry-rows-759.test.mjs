@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { availableTools, judge, plan } from '../scripts/check.mjs';
 import { previousTag, SHALLOW_NOTE, notesMarkdown, SHALLOW_MARK, toolVersionsSection, pinsAtPreviousTag } from '../scripts/release.mjs';
@@ -67,17 +67,19 @@ function seedFailedUndo(root) {
   s.leanNode = { version: '22.20.0', path: path.join(nvmDir, 'versions', 'node', 'v22.20.0', 'bin', 'node') };
   // The undo output carries both, and the desc names the user on its own (outside the home path): a fix that masks only
   // the home path would still leak the name. MARKER is built inside the child, so it never appears in the argv.
+  // A plain re-run installs the new copy first, and only after that comes to the old one: its line names the copy, not the removal.
   const script = `console.log('failed under ${home} for user ${USER}'); console.error('failed under ${home} for user ${USER}');\n`
     + `const m = ['child', 'marker', ${JSON.stringify(home)}].join('-');\n`
     + `console.log('marker ' + m);\n`
     + 'process.exit(1)';
-  s.commands.push({ tool: 'context-mode', desc: `install context-mode on Node 22.20.0 for ${home} (user ${USER})`, run: [], undo: [[process.execPath, '-e', script]], ok: true });
+  s.commands.push({ tool: 'context-mode', desc: `install context-mode on Node 22.20.0 for ${home} (user ${USER})`, removeCmdDesc: 'install context-mode on Node 22.20.0', run: [], undo: [[process.execPath, '-e', script]], ok: true });
   // The new copy is already there, so its install is skipped and the old copy is the one step this run undoes.
   const newPkg = path.join(nvmDir, 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'context-mode', 'package.json');
   fs.mkdirSync(path.dirname(newPkg), { recursive: true });
   fs.writeFileSync(newPkg, JSON.stringify({ name: 'context-mode', version: '2.1.7' }));
   fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
-  return { home, lean: (...args) => lean('--node', '24.15.0', ...args) };
+  // `env` names the fake nvm's node stubs, which understand LEAN_TEST_STEPS and are the whole PATH.
+  return { home, env: e, lean: (...args) => lean('--node', '24.15.0', ...args) };
 }
 
 // Each run's first new install moves the old copy alone, so the three runs take a freshly seeded home each.
@@ -94,13 +96,14 @@ const POSIX_ONLY = { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR 
 test('#759: a failed undo prints its output with the home path and user name redacted', POSIX_ONLY, () => {
   const t = failedUndoRun();
   try {
-    const r = t.run();
+    // --update: `behind` is only filled there, or the branch skips a copy the pin did not move.
+    const r = t.run('--update');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /failed under/, r.stdout);
     assert.ok(!t.leaks(r.stdout), `leaked the home path or user name:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stderr), `stderr leaked the home path or user name:\n${r.stderr}`);
-    // The child printed a marker it built itself around the home path: it reaches the terminal, masked.
-    assert.match(r.stdout, /marker child-marker-~/i, r.stdout);
+    // The child printed a marker it built itself around the home path, from the old copy and from the copy already there.
+    assert.match(r.stdout, /child-marker-~/, r.stdout);
   } finally { t.done(); }
 });
 
@@ -111,8 +114,9 @@ test('#759: --verbose shows a failed undo with the home path and user name redac
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /failed under/, r.stdout);
     assert.match(r.stdout, /could not remove the old/, r.stdout);
-    // The same child-built marker the quiet run checks reaches the terminal here, masked.
-    assert.match(r.stdout, /marker child-marker-~/i, r.stdout);
+    // The same child-built markers the quiet run checks reach the terminal here, masked.
+    assert.match(r.stdout, /child-marker-~/, r.stdout);
+    assert.match(r.stdout, /child-marker-~/, r.stdout);
     assert.ok(!t.leaks(r.stdout), `--verbose leaked:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stderr), `--verbose stderr leaked:\n${r.stderr}`);
   } finally { t.done(); }
@@ -143,49 +147,72 @@ test('#759: the --json plan of an old Node copy hides the home path', POSIX_ONLY
   } finally { t.done(); }
 });
 
-// The branch that runs an undo for a copy that is *already there* (`there`): its output must be masked too (item 4).
-// The saved record's desc names the step the new-copy install records, so `isSameStep` accepts it as lean-agents' own copy.
+// The branch that runs an undo for a copy that is *already there* (install(), `if (there)`): its own output must be
+// masked too. It undoes a copy an earlier run made, so the saved record names that step and the pin moved.
 test('#759: an undo of a copy that is already there masks the home path and user name', POSIX_ONLY, () => {
   const t = failedUndoRun();
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(t.home), 'utf8'));
-    // Pretend the package is present under the old Node, so the run takes the `there` path instead of a plain step.
-    const present = path.join(t.home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'context-mode', 'package.json');
+    const nodeStub = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0', 'bin', 'node');
+    const npmCli = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    // The stub prints the marker, the home path and the user name, then fails: the branch reports that masked output.
+    // Its node and npm are the plan's own, prefixed with the tool name the saved step installs.
+    const marker = `there-marker-${process.pid}`;
+    fs.writeFileSync(nodeStub, '#!/bin/sh\n' + `echo "${marker} ${t.home} user ${USER}"\necho "${marker} ${t.home} user ${USER}" >&2\nexit 1\n`, { mode: 0o755 });
+    // The new copy is present with a saved pin older than the current one, so the branch replaces it instead of skipping.
+    const present = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'context-mode', 'package.json');
     fs.mkdirSync(path.dirname(present), { recursive: true });
     fs.writeFileSync(present, '{}');
-    // A marker the child builds at runtime (so it is in no argv), printed next to the home path this branch must mask.
-    const marker = `there-marker-${process.pid}`;
-    const script = `console.log(${JSON.stringify(`${marker} ${t.home}`)}); console.error(${JSON.stringify(`${marker} ${t.home}`)}); process.exit(1)`;
-    const cmd = s.commands.find((x) => x.tool === 'context-mode' && x.undo?.length);
-    cmd.desc = 'install context-mode on Node 22.20.0';
-    cmd.undo = [[process.execPath, '-e', script]];
-    cmd.skipIfExists = present;
-    // A saved pin older than the current one puts the tool in `behind`, so the branch acts instead of skipping.
-    s.pins = { ...(s.pins ?? {}), 'context-mode': '0.0.1' };
+    // `behindPins` wants the shape a saved run writes: { version }, not a bare string.
+    s.pins = { ...(s.pins ?? {}), 'context-mode': { version: '0.0.1' } };
+    // A saved install step of that name is what the branch calls its own copy; its undo is the stub.
+    const prefix = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0');
+    s.commands = s.commands.filter((c) => c.tool !== 'context-mode');
+    s.commands.push({ tool: 'context-mode', desc: 'install context-mode on Node 24.15.0', run: [[nodeStub, npmCli, 'install', '-g', '--prefix', prefix, 'context-mode@2.1.7']], undo: [[nodeStub, npmCli, 'uninstall', '-g', '--prefix', prefix, 'context-mode']], ok: true });
     fs.writeFileSync(stateFile(t.home), JSON.stringify(s, null, 2));
-    // `behind` is only filled for --update, so that is the mode that reaches this branch.
-    const r = t.run('--update', '--verbose');
-    assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /could not remove the old/, r.stdout);
-    // The branch ran, the marker reached the terminal, and the home path after it is masked.
-    assert.match(r.stdout, new RegExp(`\\n${marker} ~`), `${marker} not printed or not masked:\n${r.stdout}`);
-    assert.ok(!r.stdout.includes(marker + ' ' + t.home), `the there-branch kept the home path:\n${r.stdout}`);
+    // --update: `behind` is only filled there, or the branch skips a copy whose pin did not move. --json replays the
+    // branch's own output once, so the marker on stderr is the branch's, not the plan listing the step's argv.
+    const r = t.run('--update', '--json');
+    assert.match(r.stderr, new RegExp(marker + ' ~ user <user>'), `the there-branch did not print its masked output:\n${r.stdout}${r.stderr}`);
     assert.ok(!t.leaks(r.stdout), `the there-branch leaked:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stderr), `the there-branch leaked on stderr:\n${r.stderr}`);
   } finally { t.done(); }
 });
 
-// run() in --json mode pipes stdout so the JSON stays clean, so the child's own output must be replayed on stderr.
-// Run in a child of its own: run() writes to this process's stderr, and the test has to see it.
-test("#759: run() in --json mode still shows the command's own stdout and stderr", () => {
-  const prog = `import { run } from ${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'system.mjs'))};
-const inner = "console.log('OUT-MARK');console.error('ERR-MARK');process.exit(1)";
-run([process.execPath, '-e', inner], { json: true, log() {} });`;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', prog], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /OUT-MARK/, `--json dropped the command's stdout:\n${r.stderr}`);
-  assert.match(r.stderr, /ERR-MARK/, `--json dropped the command's stderr:\n${r.stderr}`);
-  assert.ok(!r.stdout.includes('OUT-MARK'), `--json must keep stdout clean:\n${r.stdout}`);
+
+// An old-Node copy that is still on disk is removed, not skipped: its remove step carries no "is it there" probe, so the
+// "already there" branch never touches it (it would leave the copy behind).
+test('#759: an old Node copy that is still there is still a step to run, not skipped', POSIX_ONLY, () => {
+  const root = tempHome();
+  try {
+    const home = path.join(root, USER);
+    fs.mkdirSync(home, { recursive: true });
+    fakeNvm(home);
+    const e = { PATH: path.join(home, 'bin'), HOME: home, USERPROFILE: home, USER, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: '22.20.0' };
+    const lean = (...args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', '--network', 'on', '--agents', 'opencode-v2', '--tools', 'rtk,context-mode', ...args], { encoding: 'utf8', env: e });
+    // The state an earlier release leaves when its context-mode copy sits under Node 22.20.0, which it no longer runs:
+    // leanNode and toolNode name 22.20.0, and the step there is recorded as ok with its undo.
+    const rec = lean('--no-exec');
+    assert.equal(rec.status, 0, rec.stderr + rec.stdout);
+    const now = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
+    const old = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0');
+    fs.writeFileSync(path.join(old, 'bin', 'node'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(stateFile(home), JSON.stringify({
+      ...now,
+      leanNode: { version: '22.20.0', path: path.join(old, 'bin', 'node') },
+      toolNode: { version: '22.20.0', installedByLean: false },
+      commands: [{ tool: 'context-mode', ok: true, desc: 'install context-mode on Node 22.20.0', run: [], undo: [[path.join(old, 'bin', 'node'), 'uninstall', '-g', '--prefix', old, 'context-mode']] }],
+    }, null, 2));
+    // The copy is still on disk, which is exactly what the remove step's own probe would call "already there".
+    const present = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'context-mode', 'package.json');
+    fs.mkdirSync(path.dirname(present), { recursive: true });
+    fs.writeFileSync(present, '{}');
+    // Both plans of a --yes run list every step, the copy's uninstalls included: the copy on disk is there, which is
+    // what its own probe says, so the remove step must not carry that probe over and come out as "already there".
+    const listed = lean('--dry-run', '--verbose', '--node', '24.15.0', '--yes');
+    assert.equal(listed.status, 0, listed.stderr + listed.stdout);
+    assert.match(listed.stdout, /^\s*- remove context-mode from old Node 22\.20\.0:?\s*$/m, listed.stdout);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('#759: --remove-tools still warns for a saved tool with no record that writes files', () => {

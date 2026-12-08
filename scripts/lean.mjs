@@ -583,8 +583,7 @@ function prereqCommands(o, behind = new Set()) {
     for (const c of o.prior ?? []) {
       if (c.ok === false || !c.undo?.length || !nodeTools.has(c.tool)) continue;
       if (c.desc?.includes(`on Node ${o.moveLeanNodeFrom.version}`)) {
-        // Carry the copy's own "is it there" probe: the undo below then finds the copy where it was installed.
-        out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc, ...(c.skipIfExists && { skipIfExists: c.skipIfExists }), ...(c.skipIfOutput && { skipIfOutput: c.skipIfOutput }) });
+        out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc });
       }
     }
   }
@@ -948,9 +947,8 @@ async function install(o) {
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
         if (there) {
           if (!behind.has(c.tool)) continue;
-          // Only a copy an earlier run installed is replaced; one the user put there stays theirs. An old Node copy's
-          // record holds the install desc, not the "remove ... from old Node" one.
-          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.removeCmdDesc ?? c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
+          // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
           // Same masking as a plain step: the undo's argv and its own output can carry the home path and the user name.
           const undoBuf = [];
