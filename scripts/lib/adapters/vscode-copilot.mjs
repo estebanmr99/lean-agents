@@ -1,14 +1,12 @@
 // VS Code Copilot adapter (macOS and Windows). Writes user rules/agents under ~/.copilot and MCP/settings in Code/User.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
+import { winAppData } from '../trust.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
-
-const REAL_HOME = os.homedir();
 
 const TOOLS = {
   'read-only': ['read', 'search'],
@@ -16,10 +14,14 @@ const TOOLS = {
   'read-write': null,
 };
 
-export function renderCopilotAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderCopilotAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model.replace('github-copilot/', '');
-  const tools = TOOLS[agent.access] && [...TOOLS[agent.access], ...(agent.name === 'research' && web ? ['web'] : [])];
+  // A read-write agent inherits every tool, so with outbound off it lists the documented aliases without `web`
+  // (code.visualstudio.com/docs/agents/reference/custom-agent-file-reference); with outbound on it inherits all.
+  const base = !web && agent.access === 'read-write' ? ['execute', 'read', 'edit', 'search', 'todo'] : TOOLS[agent.access];
+  const tools = base && [...base, ...(agent.name === 'research' && web ? ['web'] : [])];
   const lines = ['---', `# ${OWNED_MARK} (tier: ${tier})`, `name: ${agent.name}`, `description: ${agent.description}`];
   if (model) lines.push(`model: ${model}`);
   if (tools) lines.push(`tools: ${JSON.stringify(tools)}`);
@@ -38,8 +40,7 @@ export const skills = (tool, desc, repo, names) => ({
 export function vscodeUserDir(home, edition = 'Code') {
   if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', edition, 'User');
   if (process.platform !== 'win32') return path.join(configHome(home), edition, 'User');
-  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
-  return path.join(appData, edition, 'User');
+  return path.join(winAppData({ home, env: process.env }), edition, 'User');
 }
 
 export function vscodeUserDirs(home) {

@@ -18,8 +18,8 @@ const TOOLS = {
   'read-write': null,
 };
 
-// Web tools are dropped when other outbound calls are off.
-export function renderClaudeAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderClaudeAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model ?? 'inherit';
   let tools = TOOLS[agent.access];
@@ -32,6 +32,9 @@ export function renderClaudeAgent(agent, profile, web) {
     `model: ${model}`,
   ];
   if (tools) lines.push(`tools: ${tools}`);
+  // A read-write agent inherits every tool, MCP included. With outbound off, documented `disallowedTools` drops the two
+  // web tools and keeps the rest (code.claude.com/docs/en/sub-agents), so the other tools the user configured survive.
+  if (!tools && !web) lines.push('disallowedTools: WebFetch, WebSearch');
   lines.push('---', '', agent.body, '');
   return lines.join('\n');
 }
@@ -79,6 +82,11 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const edits = Object.entries(env).map(([k, v]) => ({ path: ['env', k], value: v, mode: 'setIfAbsent' }));
   edits.unshift({ path: ['model'], value: profile?.main_model ?? 'sonnet', mode: 'setIfAbsent' });
   const net = opts.network;
+  if (net.outbound === 'off') {
+    // Documented `permissions.deny` (code.claude.com/docs/en/permissions): a bare tool name removes the tool, and the
+    // rule reaches subagents too, the session's read-write ones included. One arrayAdd per name adds only a missing one.
+    for (const t of ['WebFetch', 'WebSearch']) edits.push({ path: ['permissions', 'deny'], value: t, mode: 'arrayAdd' });
+  }
   const off = [
     ...(net.telemetry === 'off' ? ['DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING'] : []),
     ...(net.outbound === 'off' ? ['DISABLE_BUG_COMMAND'] : []),
