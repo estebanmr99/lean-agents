@@ -46,6 +46,8 @@ export function removeLeftovers(record, { home, platform = process.platform, run
     report.push(['removed', record.binary]);
     try { fs.rmdirSync(record.dir); report.push(['removed', record.dir]); } catch { /* not empty: left */ }
   }
+  // Normally state.files undoes the shims first; a pruned record must not leave them behind.
+  for (const f of ['opencode1', 'opencode1.cmd'].map((n) => path.join(bin, n)).filter((f) => marked(f, fs))) { fs.rmSync(f); report.push(['removed', f]); }
   try { fs.rmdirSync(bin); report.push(['removed', bin]); } catch { /* absent or not empty */ }
   if (record.pathEntry && platform === 'win32' && record.binDir === bin) {
     if (runPs(`$ErrorActionPreference='Stop'; $d=$env:LEAN_PATH_DIR; ${WIN_REMOVE_PATH}`, bin)) report.push(['removed from user PATH', bin]);

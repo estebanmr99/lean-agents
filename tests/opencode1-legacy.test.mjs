@@ -54,11 +54,10 @@ test('--update keeps the record, --doctor notes it, --uninstall removes the bina
   assert.equal(r?.status, 'note');
   assert.match(r.detail, /--uninstall` removes/);
 
-  // 1.2.x tracked the shim in state.files; here the fixture's shim is removed by hand in its place.
-  fs.rmSync(shim);
+  // The fixture's shim has no state.files record (as after a pruned record): removeLeftovers removes the marked file.
   const un = lean(home, ['--uninstall', '--yes', '--no-exec']);
   assert.equal(un.status, 0, un.out);
-  for (const gone of [record.binary, record.dir, record.binDir]) assert.ok(!fs.existsSync(gone), `${gone} should be gone`);
+  for (const gone of [record.binary, record.dir, shim, record.binDir]) assert.ok(!fs.existsSync(gone), `${gone} should be gone`);
   for (const kept of ['data', 'state', 'config']) assert.ok(fs.existsSync(path.join(root, kept)), kept);
   assert.ok(fs.existsSync(path.join(root, 'data', 'keep')));
 });
