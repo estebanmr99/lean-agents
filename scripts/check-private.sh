@@ -19,6 +19,7 @@ patterns=(
   'xox[baprs]-[A-Za-z0-9-]+'                 # Slack token
   '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 )
+builtin=${#patterns[@]}
 
 # Allowed placeholders and public addresses.
 allow='(<username>|noreply@|users\.noreply\.github\.com|@example\.com|@anthropic\.com|git@github\.com)'
@@ -47,6 +48,7 @@ for p in "${patterns[@]}"; do
 done
 
 if [[ $status -eq 0 ]]; then
-  echo "check-private: OK (${#patterns[@]} patterns)"
+  # Built-in patterns are generic to this repo; only the private ones from .private-denylist or PRIVATE_DENYLIST can match you.
+  echo "check-private: OK (${#patterns[@]} patterns: ${builtin} built-in, $(( ${#patterns[@]} - builtin )) private)"
 fi
 exit $status
