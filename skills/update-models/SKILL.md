@@ -7,12 +7,12 @@ description: Compare the tier-to-model mapping with the models the account can u
 
 1. Read the current mapping: `~/.config/lean-agents/state.json` gives the profile, and `profiles/<name>.json` in the lean-agents repository gives the tiers.
 2. List what this account can use:
-   - OpenCode: `opencode models` or `opencode models <provider>`.
+   - OpenCode: `opencode models` lists every model as `<provider>/<model>`; there is no provider argument.
    - Claude Code: the `/model` command. The tiers use the aliases `haiku`, `sonnet`, `opus`.
    - Copilot CLI: the `/model` command in a session. Your plan or organization may hide some models.
    - Antigravity: `agy models` after signing in. Subagents take only `flash`, `pro` or `inherit`.
 3. Read the provider's release notes for each candidate. Check price and whether prompts may be used for training. On OpenCode Go, avoid models named Contributor or Free.
-4. Show the proposal as a table: tier, current model, proposed model, one-line reason. Keep the fast tier cheap.
+4. Show the proposal as a table: tier, current model, proposed model, one-line reason. Keep the fast tier cheap. Use the provider prefix as it appears in `profiles/<name>.json` (`github-copilot/...`, `openrouter/...`); if none of the candidates has the same prefix, say so instead of writing a bare model name.
 5. Write nothing before the user approves. After approval, edit the profile, then rerun the installer with `--update`.
 6. Report what changed and how to go back. The previous files are in `~/.config/lean-agents/backups`.
 
@@ -25,3 +25,8 @@ description: Compare the tier-to-model mapping with the models the account can u
 3. Write nothing before the user approves. After approval, change only `version` and `verified` for the approved entries, and ask the user to run the listed `real-*` job (or `tests/real-*.sh` in a sandbox HOME) before merging.
 4. Also update the literal versions in docs: `skills/token-audit/SKILL.md` (codeburn) and `docs/manual-install.md`.
 5. `--update` installs the new pins; `--doctor` reports `changed` rows until it runs.
+
+## Examples
+
+- "Is there a newer model for the balanced tier?" → `opencode models`, compare with `profiles/<name>.json`, show the tier table, and edit the profile only after a yes.
+- "Bump the pinned skills CLI." → list the `npm view`/`ls-remote` results older than 14 days in a table, change only the approved `version` and `verified`.

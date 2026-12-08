@@ -1,6 +1,6 @@
 ---
 name: lean-update
-description: Update a lean-agents install through its script. Use when the user asks to update lean-agents or its tools, check what is outdated, or bring a hand-made install under the script. Detects, asks in plain words, shows a table, runs the script only on yes.
+description: Update a lean-agents install through its script: detect what is outdated, ask in plain words, show a table, back up and run only on yes, then read the result back. Use when the user says "update lean-agents", "update my tools", "what is outdated", or wants a hand-made install taken over by the script.
 ---
 
 # lean-update
@@ -23,7 +23,7 @@ Run the script with `npx -y lean-agents@<version> <flags>` (the latest release v
 4. **Show one table** in plain words: `tool | installed | pinned | impact | upgrade notes | what it would run`. Installed comes from `behind` or the detection; impact from step 1 ("not in the changelog" when it is not); upgrade notes from the releases in step 1 ("none in the release notes" when there are none); what it would run from the JSON `commands`. Then, as its own last line, ask the question word for word: `Update these N tools?` (N is the number of rows in the table). Add nothing after it and ask no other question in that message. Stop on no.
 5. **Back up only what changes, then run.** One backup folder in the OS temp directory holding the files the JSON says will change (paths start with `~`: expand them to full paths first) and that the engine does not already restore. Save this JavaScript to a `.js` file in the temp folder and run `node <file> <path1> <path2>` (inline `node -e` quoting differs between bash and PowerShell); it prints the folder and copies each path in as `<n>-<name>`: `const fs=require('fs'),os=require('os'),p=require('path');const d=fs.mkdtempSync(p.join(os.tmpdir(),'lean-agents-backup-'));process.argv.slice(2).forEach((f,i)=>{if(fs.existsSync(f))fs.cpSync(f,p.join(d,i+'-'+p.basename(f)),{recursive:true})});console.log(d)`. Then run the same flags without `--dry-run`: `--update --yes`, or `--yes --agents ... --tools ...`.
    - From an agent's terminal there is no TTY: after the user approves the dry run, always pass `--yes` on the real run.
-   - If the run refuses because an `opencode` process is running: when the refusal names `opencode service stop` (outside OpenCode), run that command once, then retry the run once. When it says "you are running inside OpenCode", stop, never run `opencode service stop` (it stops the service your own session runs on), and give the user the terminal command it names.
+   - If the run refuses because an `opencode` process is running (exit 1, `an opencode process is running: run 'opencode service stop'`): run `opencode service stop` once, then retry the run once. When it says `you are running inside OpenCode`, stop, never run `opencode service stop` (it stops the service your own session runs on), and give the user the terminal command it names.
    - If the output has a line starting `deferred (OpenCode is running this session)`, the run succeeded for everything else: tell the user the deferred steps finish on the next `lean-agents --update` from a terminal (or after this OpenCode session ends). Do not retry and ask no new question.
    - Stop at the first failure: report it with a redacted draft (step 7), instead of trying workarounds such as removing a plugin marketplace.
 6. **Read it back.** Run `--doctor --json`. When `ok` is true and `behind` is empty, delete the backup folder (`fs.rmSync(<folder>, { recursive: true, force: true })` from a `.js` file) and tell the user it is gone and that `--uninstall` still undoes everything. When it is not, keep the backup, say where it is, and offer to restore.
@@ -35,9 +35,14 @@ Run the script with `npx -y lean-agents@<version> <flags>` (the latest release v
    - Show the full draft. Only after a yes: `gh issue create --repo estebanmr99/lean-agents --title "<title>" --body-file <draft>`.
 8. **Report**: old -> new per tool, what you verified (`--doctor --json`), what is left for the user.
 
+## Examples
+
+- "Update lean-agents." → read the release notes, run `--update --dry-run --yes --json`, show the table, ask "Update these N tools?", back up on yes and run `--update --yes`, then report `--doctor --json`.
+- "Remove codeburn." → `--remove-tools codeburn --dry-run --yes`, show the plan, then `--remove-tools codeburn --yes`.
+
 ## Remove a tool
 
-"remove <tool>" maps to `--remove-tools <tool>`, not to `--uninstall`. Run `--remove-tools <tool> --dry-run --yes`, show its plan in plain words, and run `--remove-tools <tool> --yes` once the user's request or reply says to remove it. Add no new question. A core tool (`rtk`, `context-mode`) is refused with exit 2: relay that line.
+"remove <tool>" maps to `--remove-tools <tool>`, not to `--uninstall`. Run `--remove-tools <tool> --dry-run --yes`, show its plan in plain words, and run `--remove-tools <tool> --yes` once the user's request or reply says to remove it. Add no new question. Exit 2 is a refusal the engine stops on: a core tool (`rtk`, `context-mode`), an unknown tool, or removing every agent. Relay that line. Exit 1 means the undo did not finish; retry after fixing what it names.
 
 ## Fallback: the script cannot run
 
