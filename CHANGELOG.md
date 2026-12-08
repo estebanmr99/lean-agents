@@ -117,7 +117,7 @@ The v2.0.2 tag failed its release build and was never published; 2.0.3 ships the
 
 ### Added
 - Published real measured token-savings benchmark on OpenCode v2.2.7 (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3 repeats, 100% pass rate): **-71.6% input tokens** on 5,000-line log debugging (`task8`, 32,436 → 9,221), **-35.3% total input tokens** across the 4-task `--quick` suite (54,497 → 35,259), and **+1,356 tokens** measured fixed overhead (`task0`). Raw data and chart committed under `docs/benchmarks/2026-11-28-v2/` (#658, #430, #663)
-- `--doctor` now flags Windows bare `npx` Context Mode entries, invalid `--agent` IDs, leftover auto-discovered 1.x plugins on disk (`copilot-usage-tui`, `orca-status-tui-shim.js`, `gsd-core.js`, `i-have-adhd.ts`), 1.x-only `plugins/rtk.ts`, missing `model:` frontmatter on managed subagents, and leftover `gsd-*.md` subagents (#663)
+- `--doctor` now flags Windows bare `npx` Context Mode entries, invalid `--agent` IDs, leftover auto-discovered 1.x plugins on disk (`copilot-usage-tui`, `orca-status-tui-shim.js`; `gsd-core.js` and `i-have-adhd.ts` were listed here but not detected, and `gsd-core.js` detection arrived with #721), 1.x-only `plugins/rtk.ts`, missing `model:` frontmatter on managed subagents, and leftover `gsd-*.md` subagents (#663)
 
 ### Changed
 - **Breaking — Focused macOS & Windows scope:** Official support and CI now target **macOS and Windows** only (Linux moves to unsupported / community-only). CI trimmed to 5 fast jobs (`lint`, `test` on macOS & Windows, `release-build`, `real-macos`, `real-windows`) (#663)
