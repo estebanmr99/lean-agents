@@ -336,21 +336,21 @@ Dated historical verification records below (pre-2.0.0 rows may reference Linux 
 
 ## Agent install and uninstall (historical — removed in 2.0.0)
 
-Historical, no action (recorded 2026-11-12).
+Historical, no action (recorded 2026-11-12): the input for `--adopt`, which was removed in 2.0.0. Its **VERIFY** marks are kept as part of the record.
 
 `--install-agent` and `--uninstall-agent` were removed in v2.0.0 (#663); kept as historical verification notes from 2026-11-12.
 
-Opt-in, plan first. Install downloads the pinned script (`core/pins.json`), checks its SHA256 with `verify-sha256.mjs`, runs it, and records the new files (SHA256, or the link target) of the install dirs in `~/.config/lean-agents/agents.json`. Uninstall deletes only a recorded file that still matches, then the emptied dirs; it never runs an agent's own uninstaller and never touches config, caches or data an agent made by running. Proven by `tests/real-agent-lifecycle.mjs` (install, `--version`, uninstall, binary and recorded files gone, user file unchanged, nothing the install put down left behind). Upstream uninstall docs were not re-read for this session: each "upstream" cell is.
+Opt-in, plan first. Install downloads the pinned script (`core/pins.json`), checks its SHA256 with `verify-sha256.mjs`, runs it, and records the new files (SHA256, or the link target) of the install dirs in `~/.config/lean-agents/agents.json`. Uninstall deletes only a recorded file that still matches, then the emptied dirs; it never runs an agent's own uninstaller and never touches config, caches or data an agent made by running. Proven by `tests/real-agent-lifecycle.mjs` (install, `--version`, uninstall, binary and recorded files gone, user file unchanged, nothing the install put down left behind). Upstream uninstall docs were not re-read for this session: each "upstream" cell is **VERIFY**.
 
 | Agent | Method and pin | Creates | Proof | Upstream uninstall |
 | --- | --- | --- | --- | --- |
-| Claude Code | `claude.ai/install.sh` (the version pinned in `core/pins.json`) | `~/.local/bin/claude` (link), `~/.local/share/claude/`, `~/.claude/downloads/` | real run macOS 2026-11-12; `real-claude` (ubuntu) | (docs: remove the binary and `~/.local/share/claude`) |
-| OpenCode 2 | `opencode.ai/v2/install --version 2.2.5 --no-modify-path` | `~/.opencode/bin/opencode`; running it makes `~/.local/share/opencode` (kept) | real run macOS 2026-11-12; `real-opencode` (ubuntu) | `opencode uninstall` exists and may delete data: never run. |
-| Copilot CLI | `npm i -g @github/copilot@1.0.105`; `--prefix ~/.local` when `--home` is not your real home | npm global package | real run macOS 2026-11-12; `real-copilot` (ubuntu, macOS off PRs), `real-copilot-windows` | `npm uninstall -g @github/copilot` (documented npm). upstream page |
-| Cursor CLI | `cursor.com/install` (the script fixes the version, 2026.11.17-f532c45) | `~/.local/bin/{agent,cursor-agent}` (links), `~/.local/share/cursor-agent/` | real run macOS 2026-11-12; `real-cursor` (ubuntu) | |
-| Antigravity CLI | Linux: `antigravity.google/cli/install.sh`; macOS: `brew install --cask antigravity-cli` (the engine's `antigravityPrereqs`) | `~/.local/bin/agy` and its data dirs on Linux | `real-antigravity` (ubuntu) only; macOS brew route | |
-| VS Code Copilot | none: VS Code owns the extension, lean-agents never installs, updates or removes it. `--install-agent vscode-copilot` runs the normal install for this adapter only (tools and terminals as chosen before); `--uninstall-agent` undoes only the files and commands recorded for it in `state.json`; `--upgrade-agent vscode-copilot` reports only | the adapter's files (`~/.copilot` rules and agents when Copilot CLI is not also configured, VS Code user `mcp.json`, strict-privacy `settings.json`) | unit tests with a temp HOME (`tests/agent-lifecycle.test.mjs`); no logged-in VS Code in CI | whether VS Code loads `~/.copilot` (see the #180 section) |
-| Windows: Claude, OpenCode 2, Cursor, Antigravity | not offered ("not proven yet") | | no Windows proof; install by hand | (V4 for OpenCode 2) |
+| Claude Code | `claude.ai/install.sh` (the version pinned in `core/pins.json`) | `~/.local/bin/claude` (link), `~/.local/share/claude/`, `~/.claude/downloads/` | real run macOS 2026-11-12; `real-claude` (ubuntu) | **VERIFY** (docs: remove the binary and `~/.local/share/claude`) |
+| OpenCode 2 | `opencode.ai/v2/install --version 2.2.5 --no-modify-path` | `~/.opencode/bin/opencode`; running it makes `~/.local/share/opencode` (kept) | real run macOS 2026-11-12; `real-opencode` (ubuntu) | `opencode uninstall` exists and may delete data: never run. **VERIFY** |
+| Copilot CLI | `npm i -g @github/copilot@1.0.105`; `--prefix ~/.local` when `--home` is not your real home | npm global package | real run macOS 2026-11-12; `real-copilot` (ubuntu, macOS off PRs), `real-copilot-windows` | `npm uninstall -g @github/copilot` (documented npm). **VERIFY** upstream page |
+| Cursor CLI | `cursor.com/install` (the script fixes the version, 2026.11.17-f532c45) | `~/.local/bin/{agent,cursor-agent}` (links), `~/.local/share/cursor-agent/` | real run macOS 2026-11-12; `real-cursor` (ubuntu) | **VERIFY** |
+| Antigravity CLI | Linux: `antigravity.google/cli/install.sh`; macOS: `brew install --cask antigravity-cli` (the engine's `antigravityPrereqs`) | `~/.local/bin/agy` and its data dirs on Linux | `real-antigravity` (ubuntu) only; macOS brew route **VERIFY** | **VERIFY** |
+| VS Code Copilot | none: VS Code owns the extension, lean-agents never installs, updates or removes it. `--install-agent vscode-copilot` runs the normal install for this adapter only (tools and terminals as chosen before); `--uninstall-agent` undoes only the files and commands recorded for it in `state.json`; `--upgrade-agent vscode-copilot` reports only | the adapter's files (`~/.copilot` rules and agents when Copilot CLI is not also configured, VS Code user `mcp.json`, strict-privacy `settings.json`) | unit tests with a temp HOME (`tests/agent-lifecycle.test.mjs`); no logged-in VS Code in CI | **VERIFY** whether VS Code loads `~/.copilot` (see the #180 section) |
+| Windows: Claude, OpenCode 2, Cursor, Antigravity | not offered ("not proven yet") | | no Windows proof; install by hand | **VERIFY** (V4 for OpenCode 2) |
 
 Source: real installs in a throwaway HOME, 2026-11-12. OpenCode 1.x is never installed or removed (#79); an `opencode` 1.x on PATH also blocks the 2.x install.
 
@@ -521,26 +521,26 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 
 ## Migration sources (historical — `--migrate` removed in 2.0.0)
 
-Historical, no action (recorded 2026-11-05).
+Historical, no action (recorded 2026-11-05): `--migrate` reads nothing today, so its **VERIFY** marks are kept as part of the record.
 
 `--migrate`, OpenCode 1.x, and Copilot CLI were removed in v2.0.0 (#663); this section is kept as historical reference from 2026-11-05.
 
-What `--migrate` reads (session 19, issue #34). Sources were collected by the `research` subagent on 2026-11-05 from the upstream docs named below. Cells marked historical, no action were not proven upstream: the path is reported as "unsupported source path" when it exists and is never read. User scope is relative to the home folder, project scope to the repository (or the folder given to `--project`). `lean-agents` never reads MCP `env` or header values, only their names, and never reads secrets.
+What `--migrate` reads (session 19, issue #34). Sources were collected by the `research` subagent on 2026-11-05 from the upstream docs named below. Cells marked **VERIFY** are not proven upstream: the path is reported as "unsupported source path" when it exists and is never read. User scope is relative to the home folder, project scope to the repository (or the folder given to `--project`). `lean-agents` never reads MCP `env` or header values, only their names, and never reads secrets.
 
 | Harness | Scope | Rules | Agents | Skills | Prompts | MCP (key) | Hooks (report only) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | user | `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md` | `~/.claude/agents` | `~/.claude/skills` | `~/.claude/commands` | `~/.claude.json` (`mcpServers`) | `~/.claude/settings.json` |
+| Claude Code | user | `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md` | `~/.claude/agents` | `~/.claude/skills` | `~/.claude/commands` **VERIFY** | `~/.claude.json` (`mcpServers`) | `~/.claude/settings.json` |
 | Claude Code | project | `CLAUDE.md`, `.claude/rules/*.md` | `.claude/agents` | `.claude/skills` | `.claude/commands` | `.mcp.json` (`mcpServers`) | `.claude/settings.json` |
-| VS Code Copilot | user | none known | none known | `~/.copilot/skills` | `<VS Code user dir>/prompts` | `<VS Code user dir>/mcp.json` | `~/.copilot/hooks` |
+| VS Code Copilot | user | none known **VERIFY** | none known **VERIFY** | `~/.copilot/skills` | `<VS Code user dir>/prompts` **VERIFY** | `<VS Code user dir>/mcp.json` **VERIFY** | `~/.copilot/hooks` |
 | VS Code Copilot | project | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `AGENTS.md` | `.github/agents/*.agent.md` | `.github/skills` | `.github/prompts/*.prompt.md` | `.vscode/mcp.json` (`servers`) | `.github/hooks/*.json` |
-| Cursor | user | none (settings UI) | `~/.cursor/agents` | `~/.cursor/skills` | `~/.cursor/commands` | `~/.cursor/mcp.json` (`mcpServers`) | `~/.cursor/hooks.json` |
-| Cursor | project | `.cursor/rules/*.mdc`, `AGENTS.md` | `.cursor/agents` | `.cursor/skills` | `.cursor/commands` | `.cursor/mcp.json` (`mcpServers`) | `.cursor/hooks.json` |
+| Cursor | user | none (settings UI) | `~/.cursor/agents` | `~/.cursor/skills` | `~/.cursor/commands` **VERIFY** | `~/.cursor/mcp.json` (`mcpServers`) | `~/.cursor/hooks.json` |
+| Cursor | project | `.cursor/rules/*.mdc`, `AGENTS.md` | `.cursor/agents` | `.cursor/skills` | `.cursor/commands` **VERIFY** | `.cursor/mcp.json` (`mcpServers`) | `.cursor/hooks.json` |
 | OpenCode 1 and 2 | user | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/agents` | `~/.config/opencode/skills` | `~/.config/opencode/commands` | `opencode.json(c)` (1.x `mcp`, 2.x `mcp.servers`) | none (plugins, not read) |
 | OpenCode 1 and 2 | project | `AGENTS.md` | `.opencode/agents` | `.opencode/skills` | `.opencode/commands` | `opencode.json(c)` in the repository root | none |
 | Copilot CLI | user | `~/.copilot/copilot-instructions.md`, `~/.copilot/instructions/*.instructions.md` | `~/.copilot/agents/*.agent.md` | `~/.copilot/skills` | none known | `~/.copilot/mcp-config.json` (`mcpServers`) | `~/.copilot/hooks` |
-| Copilot CLI | project | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `AGENTS.md` | `.github/agents/*.agent.md` | `.github/skills` | `.github/prompts` | `.mcp.json`, `.github/mcp.json` (`mcpServers`) | `.github/hooks` |
-| Antigravity | user | `~/.gemini/config/rules/*.md` (`~/.gemini/GEMINI.md`, `~/.gemini/AGENTS.md` only reported) | `~/.gemini/config/agents/*.md` | `~/.gemini/config/skills/<name>/SKILL.md` (docs, 2026-11-18) | `~/.gemini/config/hooks.json` (IDE use) | `~/.gemini/config/mcp_config.json` (`mcpServers`; remote key `serverUrl` or `url` plus `headers`, docs 2026-11-18) | none |
-| Antigravity | project | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` (lean-agents writes none) | `.agents/agents/<name>.md` | `.agents/skills/<name>/SKILL.md` | none | `.agents/mcp_config.json` (IDE loading) | |
+| Copilot CLI | project | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `AGENTS.md` | `.github/agents/*.agent.md` | `.github/skills` | `.github/prompts` **VERIFY** | `.mcp.json`, `.github/mcp.json` (`mcpServers`) | `.github/hooks` |
+| Antigravity | user | `~/.gemini/config/rules/*.md` (`~/.gemini/GEMINI.md`, `~/.gemini/AGENTS.md` only reported) | `~/.gemini/config/agents/*.md` | `~/.gemini/config/skills/<name>/SKILL.md` (docs, 2026-11-18) | `~/.gemini/config/hooks.json` (IDE use **VERIFY**) | `~/.gemini/config/mcp_config.json` (`mcpServers`; remote key `serverUrl` or `url` plus `headers`, docs 2026-11-18) | none |
+| Antigravity | project | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` (lean-agents writes none) | `.agents/agents/<name>.md` | `.agents/skills/<name>/SKILL.md` | none | `.agents/mcp_config.json` (IDE loading **VERIFY**) | |
 
 Upstream sources, all checked 2026-11-05: Claude Code [memory](https://code.claude.com/docs/en/memory), [sub-agents](https://code.claude.com/docs/en/sub-agents), [skills](https://code.claude.com/docs/en/skills), [slash commands](https://code.claude.com/docs/en/slash-commands), [MCP](https://code.claude.com/docs/en/mcp), [hooks](https://code.claude.com/docs/en/hooks). VS Code [custom instructions](https://code.visualstudio.com/docs/copilot/customization/custom-instructions), [custom agents](https://code.visualstudio.com/docs/copilot/customization/custom-agents), [prompt files](https://code.visualstudio.com/docs/copilot/customization/prompt-files), [agent skills](https://code.visualstudio.com/docs/copilot/customization/agent-skills), [MCP servers](https://code.visualstudio.com/docs/copilot/customization/mcp-servers), [hooks](https://code.visualstudio.com/docs/copilot/customization/hooks). Cursor [rules](https://cursor.com/docs/context/rules), [subagents](https://cursor.com/docs/subagents), [skills](https://cursor.com/docs/skills), [MCP](https://cursor.com/docs/context/mcp), [hooks](https://cursor.com/docs/agent/hooks); `.cursor/commands` appears only in the 1.6 changelog. OpenCode [config](https://opencode.ai/docs/config), [rules](https://opencode.ai/docs/rules), [agents](https://opencode.ai/docs/agents), [commands](https://opencode.ai/docs/commands), [skills](https://opencode.ai/docs/skills), [MCP servers](https://opencode.ai/docs/mcp-servers), [v1 to v2 migration](https://opencode.ai/v2/docs/migrate-v1). Copilot CLI [customization how-tos](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot).
 
@@ -676,7 +676,7 @@ Session 45 (agent-first updates, #45):
 
 ## OpenCode 1.x + 2.x side by side (historical — removed in 2.0.0)
 
-Historical, no action (spike records, 2026-11-13 to 2026-11-19).
+Historical, no action (spike records, 2026-11-13 to 2026-11-19): OpenCode 1.x is unsupported, so its **VERIFY** marks are kept as part of the record.
 
 OpenCode 1.x and `--upgrade-agent` were removed in v2.0.0 (#663); kept as historical spike records from 2026-11-13 to 2026-11-19.
 
@@ -747,7 +747,7 @@ Source: `tests/spike-opencode-side.sh` / `.ps1`, job `spike-opencode-side` (now 
 
 ## OpenCode 1.x to 2.x: where things live (historical — removed in 2.0.0)
 
-Historical, no action (recorded 2026-11-18).
+Historical, no action (recorded 2026-11-18): the 1.x upgrade path is gone, so its **VERIFY** mark is kept as part of the record.
 
 OpenCode 1.x and `--upgrade-agent opencode` were removed in v2.0.0 (#663); kept as historical reference from 2026-11-18.
 
@@ -763,7 +763,7 @@ Source: `--upgrade-agent opencode` translation table (`scripts/lib/opencode-upgr
 | `disabled_providers[]` | `policies` (deny `provider.use`) | translated | real 2.1.4 accepts `policies` |
 | `instructions`, `default_agent`, `model`, `share`, `shell` | same keys | kept | real 2.2.5 |
 | `tui.json` `plugin[]` (`file://`) | `cli.json` `plugins[]` | migrated by the first 2.x client start; lean-agents edits `cli.json` once it exists | real 2.2.7, `tests/real-usage-v2.py`; [migrate V1](https://opencode.ai/docs/migrate-v1/) |
-| keybinds | no 2.x file named | historical, no action, manual | docs |
+| keybinds | no 2.x file named | **VERIFY**, manual | docs |
 | `agent/`, `agents/`, `command/`, `commands/` folders | same folders | docs only | docs |
 | `skills/`, `~/.agents/skills`, `~/.claude/skills` | same folders | docs only | opencode.ai/docs/skills |
 | `plugins/*.ts` that use `api.command` | no proven 2.x equivalent | manual | upgrade `reason` |
@@ -810,7 +810,7 @@ Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (
 
 ## Fresh-machine workflow (historical — removed in 2.0.0, #179 PR6, 2026-11-18)
 
-Historical, no action.
+Historical, no action: `fresh-machine.yml` is gone, so its **VERIFY** notes are kept as part of the record.
 
 `fresh-machine.yml` and `--everything` were removed in v2.0.0 (#663); kept as historical notes.
 
@@ -824,7 +824,7 @@ Historical, no action.
 
 **Limit:** this is a PATH trick on a runner image, not a bare machine. `/usr/bin/git` (the Xcode shim) stays on macOS, winget and the Windows system tools stay, and a per-user install on the runner could still be found by absolute path. Corporate proxy and TLS inspection are only provable on the owner's PC.
 
-Historical, no action (first nightly runs decide): Homebrew's pinned installer unattended on macOS runners (including the Xcode CLT step); nvm-windows without admin on `windows-latest`; `--everything` as root in the Ubuntu container; `actions/download-artifact` inside the container. Not run locally: no real binaries on the owner's machine.
+**VERIFY** (first nightly runs decide): Homebrew's pinned installer unattended on macOS runners (including the Xcode CLT step); nvm-windows without admin on `windows-latest`; `--everything` as root in the Ubuntu container; `actions/download-artifact` inside the container. Not run locally: no real binaries on the owner's machine.
 
 **Proven (2026-11-20):**
 - **Windows, run 44708895051:** the whole fresh-machine leg passes, from install through `--doctor`. It starts from the image without Git (the image's Git is uninstalled first), with winget installed by `Repair-WinGetPackageManager`.
@@ -838,11 +838,11 @@ Historical, no action (first nightly runs decide): Homebrew's pinned installer u
   - `winget install OpenJS.NodeJS.LTS --scope user` reports "No applicable installer found", so `install.ps1` falls back to the nodejs.org zip.
 - **macOS and Linux:** the install passes, including RTK from the Linux tarball, uv in `~/.local/bin` and git and unzip through apt as root. `--doctor` still fails there: the agent CLIs land in `~/.local/bin` and `~/.opencode/bin`, and lean-agents puts no entry for them in a shell profile.
 
-- Failure log tail (#557, 2026-11-27): the windows leg's `Show fresh-machine step logs` step (`if: failure()`, `shell: powershell`) prints the last 200 lines of each file in `fresh-home\.config\lean-agents\logs`, masked with a PowerShell mirror of `redactText` (the windows leg does not check out the repo). `tests/fresh-machine-logs.test.mjs` runs that script under `pwsh -NoProfile -NonInteractive -File`: `-NoProfile` and `-File` exist in PowerShell 5.1 and 7; `-NonInteractive` in PowerShell 7 ( the exact minimum on 5.1). Sources: [pwsh CLI](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh), checked 2026-11-27 (not fetched in this session:).
+- Failure log tail (#557, 2026-11-27): the windows leg's `Show fresh-machine step logs` step (`if: failure()`, `shell: powershell`) prints the last 200 lines of each file in `fresh-home\.config\lean-agents\logs`, masked with a PowerShell mirror of `redactText` (the windows leg does not check out the repo). `tests/fresh-machine-logs.test.mjs` runs that script under `pwsh -NoProfile -NonInteractive -File`: `-NoProfile` and `-File` exist in PowerShell 5.1 and 7; `-NonInteractive` in PowerShell 7 (**VERIFY** the exact minimum on 5.1). Sources: [pwsh CLI](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh), checked 2026-11-27 (not fetched in this session: **VERIFY**).
 
 ## Agent CLI upgrades within a major (historical — removed in 2.0.0, #182 PR3, 2026-11-18)
 
-Historical, no action.
+Historical, no action (recorded 2026-11-18): `--upgrade-agent` is gone, so its **VERIFY** notes are kept as part of the record.
 
 Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as historical notes.
 
@@ -850,15 +850,15 @@ Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as histo
 
 `--update --undo` (#278, 2026-11-18, engine tests with stubs only) reinstalls, per agent, the oldest saved `from` with the same installer argv at that version (a pre-release tag is kept as printed by `--version`); the downloaded installer script is removed by a final step even when an earlier step failed. `--uninstall` does not undo agent upgrades.
 
-Historical, no action (no real binary yet; the nightly proof was PR6): that the Claude and OpenCode installers accept a version older than the installed one (downgrade, needed by the undo) and a newer one over an existing install; that the Windows installers (not offered yet) behave the same; `npm install -g` over an older Copilot CLI behind a proxy.
+**VERIFY** (no real binary yet; the nightly proof is PR6): that the Claude and OpenCode installers accept a version older than the installed one (downgrade, needed by the undo) and a newer one over an existing install; that the Windows installers (not offered yet) behave the same; `npm install -g` over an older Copilot CLI behind a proxy.
 
 ## Summary page (historical — removed in 2.0.0, #181 PR3, 2026-11-18)
 
-Historical, no action.
+Historical, no action (recorded 2026-11-18): `--summary` is gone, so its **VERIFY** note is kept as part of the record.
 
 `--summary` was removed in v2.0.0 (#663); kept as historical notes.
 
-One self-contained HTML (inline CSS and JS, no network, no external reference) written by the finish step and `--summary` to `<state dir>/summary.html`, an owned file that `--uninstall` removes. Opening it is asked once; `open` (macOS), `cmd /c start` (Windows) and `xdg-open` (Linux) run only after a yes, never under CI, `--yes`, `--json`, `--no-open` or without a terminal. CI proves the page and the engine only; the browser opening on the owner's machine, a peer, and a corporate Windows PC behind a proxy.
+One self-contained HTML (inline CSS and JS, no network, no external reference) written by the finish step and `--summary` to `<state dir>/summary.html`, an owned file that `--uninstall` removes. Opening it is asked once; `open` (macOS), `cmd /c start` (Windows) and `xdg-open` (Linux) run only after a yes, never under CI, `--yes`, `--json`, `--no-open` or without a terminal. CI proves the page and the engine only; **VERIFY** the browser opening on the owner's machine, a peer, and a corporate Windows PC behind a proxy.
 
 ## Login checks (#181 PR1, 2026-11-18)
 
@@ -908,7 +908,7 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
 
 ## Release gate checkout check (historical — `scripts/release-gate.sh` removed in 2.0.0, #587, 2026-11-27)
 
-Historical, no action (recorded 2026-11-27).
+Historical, no action (recorded 2026-11-27): the script is gone, so its **VERIFY** marks are kept as part of the record.
 
 - `scripts/release-gate.sh` runs from its own checkout (`cd` to the script's root) and uses these git features. Minimum versions, checked 2026-11-28 in the tagged git man pages (coordinator-verified):
   - `git rev-parse --show-toplevel` (git 1.7.0; #542): <https://github.com/git/git/blob/v1.7.0/Documentation/git-rev-parse.txt> lists `--show-toplevel`; the v1.6.6 page does not (both fetched 2026-11-28)
