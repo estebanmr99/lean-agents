@@ -4,12 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { sha, homeRel, userHash, hasMark } from './fsops.mjs';
-import { PINS, behindPins, nodeRange, npmSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
+import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { agentFor } from './context-mode.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
-import { mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
+import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
 import { leftovers } from './parallel.mjs';
@@ -22,6 +23,7 @@ import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
+const CORE_MCP = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'mcp.json'), 'utf8')).servers;
 const SECRET_KEY = /(key|token|secret|password|auth)/i;
 
 export function redact(value) {
@@ -84,6 +86,89 @@ function checkContextModeAgent(nodes, add, { home, platform }) {
       add(`context-mode windows npx (${n.name})`, 'changed',
         'bare npx on Windows can fail or stall in OpenCode 2. Fix: run lean-agents --update to switch to direct node.exe');
     }
+  }
+}
+
+function expectedMcpCommand(name, client) {
+  if (!Object.hasOwn(CORE_MCP, name)) return null;
+  const server = CORE_MCP[name];
+  const cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
+  if (name === 'serena') {
+    const ctx = client === 'claude' ? server.context['claude-code'] : server.context.default;
+    cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', ctx);
+  }
+  if (name === 'context-mode') {
+    const agentId = agentFor(client);
+    if (agentId) cmd.push('--agent', agentId);
+  }
+  return cmd;
+}
+
+function stripCmdPrefix(cmd) {
+  if (cmd.length >= 2 && /^cmd(\.exe)?$/i.test(cmd[0].replace(/^.*[\\/]/, '')) && /^\/c$/i.test(cmd[1])) return cmd.slice(2);
+  return cmd;
+}
+
+function isDirectContextMode(cmd, client) {
+  if (cmd.length < 3) return false;
+  const base = cmd[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+  if (base !== 'node' || !/[\\/]context-mode[\\/]cli\.mjs$/i.test(cmd[1]) || cmd[2] !== 'server') return false;
+  const agentId = agentFor(client);
+  return !agentId || (cmd.length === 5 && cmd[3] === '--agent' && cmd[4] === agentId);
+}
+
+// #729: note when a lean MCP server name has a command/args that differ from the pinned launch. Read-only, no auto-edit.
+function checkMcpPins({ home, env, platform, fsx }, add) {
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const seen = new Set();
+  for (const { client, file, keyPath } of clients(home)) {
+    for (const s of mcpServers(file, keyPath, reader)) {
+      const id = `${file}\0${s.name}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const expected = expectedMcpCommand(s.name, client);
+      if (!expected) continue;
+      const effective = stripCmdPrefix(s.command);
+      const matches = (effective.length === expected.length && effective.every((a, i) => a === expected[i]))
+        || (s.name === 'context-mode' && isDirectContextMode(effective, client));
+      if (matches) continue;
+      const actual = s.command.length ? redactText(s.command.join(' '), { home, env }) : (s.url ? 'remote URL' : 'no command');
+      const legacy = CORE_MCP[s.name]?.legacy;
+      const hint = legacy && isLegacy(effective, legacy, { win: platform === 'win32' }) ? '; run --update' : '';
+      add(`${client} mcp ${s.name} pin`, 'note',
+        `command differs from pinned launch (${actual}); expected: ${expected.join(' ')}${hint} (${homeRel(file, home, platform)})`);
+    }
+  }
+}
+
+function hasClaudePlugin(home, id, reader) {
+  const file = path.join(home, '.claude', 'plugins', 'installed_plugins.json');
+  try {
+    const data = parse(reader.readFileSync(file, 'utf8'), [], { allowTrailingComma: true });
+    const plugins = data?.plugins && typeof data.plugins === 'object' ? data.plugins : data;
+    if (plugins && typeof plugins === 'object' && Object.prototype.hasOwnProperty.call(plugins, id)) {
+      const entry = plugins[id];
+      return Array.isArray(entry) ? entry.length > 0 : Boolean(entry);
+    }
+  } catch { /* missing or unreadable */ }
+  return false;
+}
+
+// #731: check EGM plugin files on disk when egm is in active tools (no CLI calls).
+function checkEgm({ home, o, platform, fsx }, add) {
+  if (!o.tools.includes('egm')) return;
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
+  if (o.agents.includes('claude')) {
+    const ok = hasClaudePlugin(home, 'egm@egm', reader);
+    const fix = `claude plugin marketplace add ${marketplaceSource('egm')} && claude plugin install egm@egm`;
+    add('claude plugin egm', ok ? 'ok' : 'missing', ok ? 'egm@egm' : `not installed; fix: ${fix}`);
+  }
+  if (o.agents.includes('antigravity')) {
+    const base = path.join(home, '.gemini', 'config', 'plugins');
+    const found = ['egm', 'elephant-goldfish-model'].map((d) => path.join(base, d, 'plugin.json')).find((p) => exists(p));
+    const fix = 'agy plugin install https://github.com/google/elephant-goldfish-model';
+    add('agy plugin egm', found ? 'ok' : 'note', found ? homeRel(found, home, platform) : `not installed; fix: ${fix}`);
   }
 }
 
@@ -349,6 +434,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const reset = adhdSkillFiles(home).filter((f) => fs.readFileSync(f, 'utf8').includes('disable-model-invocation: true'));
       if (reset.length) add('i-have-adhd skill', 'changed', 'a plugin update reset it; run --update');
     }
+    checkEgm({ home, o, platform, fsx }, add);
     if (o.agents.includes('vscode-copilot')) add('Copilot extension', 'skipped', 'managed by VS Code, not lean-agents: install and update it from the Extensions view');
     if (exec) {
       for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
@@ -399,6 +485,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   checkAntigravityIde({ home, exec, run, platform, fsx }, add);
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
   checkContextModeAgent(nodes, add, { home, platform });
+  checkMcpPins({ home, env, platform, fsx }, add);
   openCodeTuiRows({ home, state, platform, fsx }, add);
   const oc1 = opencode1Leftovers({ home, state, fsx });
   if (oc1.paths.length || oc1.pathEntry) {
