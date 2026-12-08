@@ -41,18 +41,42 @@ export function previousTag(tags, version) {
   return tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t) && cmp(t, version) < 0).sort(cmp).pop() ?? null;
 }
 
-// "Tool versions" section from the pins at the previous tag; '' when there is no earlier pins file or nothing changed.
+// "Tool versions" section from the parsed pins at the previous tag: '' when there is no earlier pins file or nothing changed.
+// The shallow sentinel is read here, before diffPins, or every pin would look new.
 export function toolVersionsSection(prevPins, nextPins) {
+  if (prevPins === SHALLOW_MARK) return `## Tool versions\n\n${SHALLOW_NOTE}`;
+  if (prevPins == null) return ''; // no earlier pins file: nothing to compare against
   const table = toolVersionsTable(diffPins(prevPins, nextPins));
   return table ? `## Tool versions\n\n${table}` : '';
 }
 
-function pinsAtPreviousTag(version) {
-  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+// A shallow checkout has no tags, so the table cannot be built: notes.md says so instead of dropping it silently.
+export const SHALLOW_NOTE = 'Tool versions are not listed: this checkout has no release tags (a shallow clone), so there is no earlier core/pins.json to compare.';
+
+// The complete notes.md text: the changelog section, then the tool-version table, the shallow-clone note, or nothing when no
+// earlier pins exist. `prev` is the pins at the previous tag, null when there is none, or SHALLOW_MARK.
+export const SHALLOW_MARK = Symbol('shallow');
+export function notesMarkdown(changelog, version, prev, nextPins) {
+  const section = toolVersionsSection(prev, nextPins);
+  return `${[releaseNotes(changelog, version), section].filter(Boolean).join('\n\n')}\n`;
+}
+
+// A shallow checkout of the tag itself still lists that tag, so `git show <sha>:core/pins.json` can fail there while
+// `--is-shallow-repository` says true: both mean the same thing as no tags at all.
+export function pinsAtPreviousTag(version, git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) {
+  let tags;
+  try { tags = git(['tag', '--list', 'v*']).split('\n'); } catch (e) { console.log(`note: no tool-version table: git has no tags here (${e.code ?? e.message})`); return null; }
+  const shallow = () => { try { return git(['rev-parse', '--is-shallow-repository']).trim() === 'true'; } catch { return false; } };
+  const tag = previousTag(tags, version);
+  // No semver tags at all: a shallow clone explains it, a full clone simply has none (first release).
+  if (!tag && !tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) {
+    if (!shallow()) { console.log('note: no tool-version table: this checkout has no release tags'); return null; }
+    console.log('note: no tool-version table: this checkout has no release tags (a shallow clone); the notes.md says so');
+    return SHALLOW_MARK;
+  }
   try {
-    const tag = previousTag(git(['tag', '--list', 'v*']).split('\n'), version);
-    return tag ? JSON.parse(git(['show', `${tag}:core/pins.json`])) : null;
-  } catch { return null; } // a tag from before core/pins.json existed, or no git: the notes just skip the table
+    return tag ? JSON.parse(git(['show', `${tag}:core/pins.json`])) : shallow() ? SHALLOW_MARK : null;
+  } catch { return shallow() ? SHALLOW_MARK : null; } // shallow: the tag has no earlier pins here; otherwise a tag from before core/pins.json existed
 }
 
 // Needs `npm ci --omit=dev` first: the tarball bundles node_modules.
@@ -75,13 +99,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const pinned = releasePins[skill]?.version;
     if (pinned !== `v${version}`) throw new Error(`core/pins.json ${skill} is ${pinned}, expected v${version}`);
   }
-  const notes = releaseNotes(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8'), version);
-  if (!notes) throw new Error(`CHANGELOG.md has no notes for ${version}`);
+  const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
+  if (!releaseNotes(changelog, version)) throw new Error(`CHANGELOG.md has no notes for ${version}`);
   const dist = path.join(ROOT, 'dist');
   fs.mkdirSync(dist, { recursive: true });
   const nextPins = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'pins.json'), 'utf8'));
-  const versions = toolVersionsSection(pinsAtPreviousTag(version), nextPins);
-  fs.writeFileSync(path.join(dist, 'notes.md'), `${[notes, versions].filter(Boolean).join('\n\n')}\n`);
+  fs.writeFileSync(path.join(dist, 'notes.md'), notesMarkdown(changelog, version, pinsAtPreviousTag(version), nextPins));
   const name = `lean-agents-${version}`;
   for (const ext of ['tar.gz', 'zip']) {
     execFileSync('git', ['archive', '--format', ext, '--prefix', `${name}/`, '-o', path.join(dist, `${name}.${ext}`), 'HEAD'], { cwd: ROOT });

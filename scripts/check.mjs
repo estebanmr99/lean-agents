@@ -38,24 +38,45 @@ export function skipNote(step, missing) {
   return `skip ${step.name}: ${missing} not installed`;
 }
 
+// The verdict for one run: only real step results count, so a failed step fails it and a run with no step at all fails it
+// too (nothing was checked, which is not the same as green).
+export function judge(results) {
+  const failed = results.filter((r) => r.status !== 'ok');
+  if (failed.length) return { ok: false, reason: `${failed.length} step(s) did not pass: ${failed.map((r) => r.name).join(', ')}` };
+  if (!results.length) return { ok: false, reason: 'every step was skipped: nothing ran' };
+  return { ok: true, reason: '' };
+}
+
 // No shell: the tools spawn directly (on win32 bash.exe and shellcheck.exe resolve through PATHEXT).
 function spawnStep(step) {
   return spawnSync(step.cmd || process.execPath, stepArgs(step), { stdio: 'inherit' });
 }
 
+// node steps run through process.execPath, so this Node is always there: probing it on PATH would skip them wrongly.
+export function availableTools(probe = isAvailable) {
+  return ['node', ...['bash', 'shellcheck'].filter((tool) => probe(tool))];
+}
+
 function main() {
-  const available = ['node', 'bash', 'shellcheck'].filter((tool) => isAvailable(tool));
+  const available = availableTools();
   const { run, skipped } = plan(available);
   for (const step of skipped) console.log(skipNote(step, available.includes(step.needs) ? '' : step.needs));
+  const results = [];
   for (const step of run) {
     console.log(`\n> ${step.name}`);
     const r = spawnStep(step);
+    results.push({ name: step.name, status: !r.error && r.status === 0 ? 'ok' : 'failed' });
     if (r.error || r.status !== 0) {
       console.error(`\n${step.name} failed`);
-      return 1;
+      break;
     }
   }
-  console.log('\nall checks passed');
+  const verdict = judge(results);
+  if (!verdict.ok) {
+    console.error(`\n${verdict.reason}`);
+    return 1;
+  }
+  console.log(`\nall ${run.length} check${run.length === 1 ? '' : 's'} passed${skipped.length ? `, ${skipped.length} skipped` : ''}`);
   return 0;
 }
 
