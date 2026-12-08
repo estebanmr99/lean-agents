@@ -503,7 +503,8 @@ export function retireKeep(file, entries) {
   if (!stat) return null;
   if (stat.isSymbolicLink()) return unsafe(file);
   if (!stat.isFile()) return 'not a regular file';
-  const now = fs.readFileSync(file, 'utf8');
+  let now;
+  try { now = fs.readFileSync(file, 'utf8'); } catch (e) { return `cannot be read: ${e.code}`; }
   if (!hasMark(now)) return 'not managed by lean-agents';
   return entries.some((e) => e.path === file && e.hash === sha(now)) ? null : 'you edited it';
 }

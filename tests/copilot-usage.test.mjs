@@ -425,3 +425,16 @@ test('--update on a settings.json the user edited takes back only our statusLine
   engine(home, ['--uninstall']);
   assert.equal(JSON.parse(fs.readFileSync(settingsOf(home), 'utf8')).myOwnKey, 'keep');
 });
+
+test('--update and its dry run keep a retired script they cannot read', (t) => {
+  if (process.platform === 'win32') return t.skip('chmod does not deny reading on Windows');
+  if (process.getuid() === 0) return t.skip('root ignores file permissions');
+  const home = tmp('home');
+  as130(home);
+  fs.chmodSync(script(home), 0o000);
+  try {
+    assert.doesNotMatch(engine(home, ['--update', '--dry-run']), /^ {2}- .*lean-copilot-usage-statusline/m);
+    assert.match(engine(home, ['--update']), /kept .*lean-copilot-usage-statusline\.mjs \(cannot be read: EACCES\)/);
+    assert.ok(fs.existsSync(script(home)));
+  } finally { fs.chmodSync(script(home), 0o600); }
+});
