@@ -27,14 +27,23 @@ function sandbox() {
   return { home, bin, log: path.join(home, 'npx.log') };
 }
 // --no-exec plans no external command; LEAN_AGENTS_SKILL_SOURCE unset so the pin, not the checkout, is planned.
+// The child inherits PATH; LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
+function childEnv(s) {
+  const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
+  delete env.LEAN_AGENTS_SKILL_SOURCE;
+  return env;
+}
+// --no-exec plans no external command.
 const lean = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--no-exec', ...args], {
-  encoding: 'utf8', timeout: 180000,
-  env: { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_SKILL_SOURCE: '', LEAN_AGENTS_NODE: process.execPath },
+  encoding: 'utf8', timeout: 180000, env: childEnv(s),
 });
 // Exec runs only the fake npx: the steps are --tools caveman, so no real installer runs.
 const exec = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--tools', 'caveman', ...args], {
-  encoding: 'utf8', timeout: 180000,
-  env: { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_SKILL_SOURCE: '', LEAN_AGENTS_NODE: process.execPath },
+  encoding: 'utf8', timeout: 180000, env: childEnv(s),
+});
+// --uninstall takes no --tools: it reads the saved setup.
+const uninstall = (s) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--uninstall'], {
+  encoding: 'utf8', timeout: 180000, env: childEnv(s),
 });
 const npxCalls = (s) => (fs.existsSync(s.log) ? fs.readFileSync(s.log, 'utf8').split('\n').filter(Boolean) : []);
 const SKILLS_AGENT = { claude: 'claude-code', 'opencode-v2': 'opencode', 'vscode-copilot': 'github-copilot', cursor: 'cursor', antigravity: 'antigravity-cli' };
@@ -88,11 +97,14 @@ test('the real run installs and --uninstall removes one setup-doctor entry per a
     const stateFile = path.join(s.home, '.config', 'lean-agents', 'state.json');
     const rec = JSON.parse(fs.readFileSync(stateFile, 'utf8')).commands.filter((x) => x.tool === 'setup-doctor');
     assert.equal(rec.length, AGENTS.length, `one record per agent, got ${rec.length}`);
-    const added = npxCalls(s).filter((a) => / skills@\S+ add \S+ --skill setup-doctor /i.test(` ${a}`));
+    const added = npxCalls(s).filter((a) => /skills@\S+ add \S+ --skill setup-doctor /i.test(a));
     assert.equal(added.length, AGENTS.length, npxCalls(s).join('\n'));
+    // Every add names the pinned release tag, never the checkout or a branch.
+    const source = `${PINS['setup-doctor'].source}#${PINS['setup-doctor'].version}`;
+    for (const c of added) assert.ok(c.includes(`add ${source} `), c);
     for (const a of AGENTS.map((x) => SKILLS_AGENT[x])) assert.ok(added.some((c) => c.includes(`--skill setup-doctor -a ${a} -g -y`)), a);
 
-    const u = exec(s, ['--uninstall']);
+    const u = uninstall(s);
     assert.equal(u.status, 0, u.stdout + u.stderr);
     const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -g -y/i.test(a));
     assert.equal(removed.length, 1, 'the shared global undo runs once');
