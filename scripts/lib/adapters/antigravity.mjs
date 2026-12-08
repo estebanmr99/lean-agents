@@ -13,6 +13,9 @@ const TOOLS = {
 };
 const WEB = ['search_web', 'read_url_content'];
 
+// Documented CLI denies (antigravity.google/docs/permissions): read_url covers web page reads, execute_url browser opens.
+const DENY = ['read_url(*)', 'execute_url(*)'];
+
 // Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
 export function renderAntigravityAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
@@ -59,18 +62,27 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
     actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderAntigravityAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   const edits = [];
+  // The CLI reads its fine-grained permissions from ~/.gemini/antigravity-cli/settings.json. The file is JSON; one
+  // arrayAdd per rule keeps the user's own rules and adds only a missing one.
+  // The permissions file goes out after the MCP one, so the server edits stay the first `json` action (tests/opencode-rows-759).
+  const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  const perms = [];
+  if (opts.network?.outbound === 'off') {
+    perms.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
+  }
   for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
     const [command, ...args] = localServer(core, name).command;
     edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });
   }
   if (edits.length) actions.push({ kind: 'json', path: path.join(dir, 'mcp_config.json'), edits });
+  actions.push(...perms);
 
   if (tools.includes('rtk')) {
     commands.push({ tool: 'rtk', desc: 'RTK rules file for Antigravity', run: [['rtk', 'init', '-g', '--agent', 'antigravity']], undo: [['rtk', 'init', '-g', '--agent', 'antigravity', '--uninstall']] });
   }
   if (tools.includes('context-mode')) {
-    // Context Mode 2.1.7 has no antigravity id in AGENT_IDS and dropped its Antigravity plugin (2.1.4).
-    console.log('Context Mode has no Antigravity agent id in v2.1.7 and no v2 Antigravity setup: MCP entry skipped, not guessed. Check `context-mode setup --list` for support.');
+    // Context Mode 2.2.11 has no antigravity id in AGENT_IDS and dropped its Antigravity plugin (2.1.4).
+    console.log('Context Mode has no Antigravity agent id in v2.2.11 and no v2 Antigravity setup: MCP entry skipped, not guessed. Check `context-mode setup --list` for support.');
   }
   if (tools.includes('caveman')) {
     const c = skills(home, opts.prior ?? [], 'caveman', 'Caveman skills for Antigravity', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']);

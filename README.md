@@ -49,6 +49,8 @@ npx lean-agents@latest --uninstall   # undo everything lean-agents changed
 
 After each install or update, a short summary page (`summary.html` in `~/.config/lean-agents`) opens in your browser: what was set up and how to use it. It does not open in CI, with `--json`, or in a dry run.
 
+The `lean-update` and `setup-doctor` skills ship with every install for each selected agent, pinned to the release tag. `setup-doctor` reads `--doctor --json` and proposes exact fixes; `--uninstall` removes both.
+
 <img src="docs/assets/demo-dry-run.gif" alt="Dry run: lean-agents previews every file and command without changing anything" width="720">
 
 <img src="docs/assets/demo-uninstall.gif" alt="Uninstall: lean-agents undoes everything it changed" width="720">
@@ -130,7 +132,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--no-core` | Omit `rtk` and `context-mode`; install only the `--tools` you list |
 | `--privacy standard\|strict` | Same as `--network on` (`standard`) or `--network off` (`strict`) |
 | `--network on\|off` | Preset for telemetry, auto-updates, and other outbound calls |
-| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Override a single network category |
+| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Override a single network category. `--outbound off` also denies each harness's web tools: Claude Code, OpenCode 2 and Antigravity CLI (main-session deny of `read_url` and `execute_url`; its `search_web` has no documented deny and stays open), and the VS Code Copilot `debug` agent, which lists its tools without web. Cursor documents no web deny. Turning outbound back on keeps these deny rules until `--uninstall`. Some points are documented only, not proven on a live session: the OpenCode 2 refusal, the Antigravity main session, and the VS Code Copilot `debug` list (each marked **VERIFY** in `docs/compatibility.md`) |
 | `--profile <name>` | Model profile for OpenCode 2 (`github-copilot` or `none`). With `none`, set `model` on each subagent yourself (`agents.<name>.model` in `~/.config/opencode/opencode.jsonc`). Any other name, including a saved one on `--update`, stops with exit code 1 and changes nothing |
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
