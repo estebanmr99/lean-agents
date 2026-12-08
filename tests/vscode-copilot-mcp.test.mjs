@@ -101,7 +101,8 @@ test('#782: the harness port keeps env and header values, and a missing args doe
   assert.deepEqual(edit.value, { command: 'tool', args: ['start-mcp-server', '--context', 'ide'], env: { A: '${B}' }, headers: { Authorization: 'Bearer ${MCP_TOKEN}' } });
 });
 
-test('#782: a path under the real home becomes ${HOME} in mcp-config.json', () => {
+// macOS only: on Windows the adapter keeps absolute paths, covered by the win32 test below.
+test('#782: a path under the real home becomes ${HOME} in mcp-config.json', { skip: process.platform === 'win32' && 'Windows keeps absolute paths (see the win32 test)' }, () => {
   // Only the real home is substituted (the harness reads HOME); nothing is written here.
   const home = os.homedir();
   const core = structuredClone(CORE);
