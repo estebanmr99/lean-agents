@@ -98,6 +98,10 @@ export function pinOf(argv) {
   return null;
 }
 
+// A package argument without its version: `@scope/pkg@1.2` -> `@scope/pkg`, `foo@stable` -> `foo`, `pkg==1.0` -> `pkg`. A
+// leading `@foo` token stays whole (`$1` keeps the char before it). A URL or VCS spec (`https://…`, `git+https://…@<sha>`)
+// is a different target per ref, so it is kept whole: two refs are two servers, the same URL twice is one.
+const pkgKey = (a = '') => (a.includes('://') || a.startsWith('git+') ? a : a.replace(/(.)(@[^@/]*|[=<>~!]=.*)$/, '$1'));
 // What an MCP entry starts: its pin, else the npx/bunx/uvx package without a version, else its URL. null: not comparable.
 // A package with no pin keeps its arguments in the key: another folder or URL is another server.
 function serverKey({ command, url }) {
@@ -111,7 +115,7 @@ function serverKey({ command, url }) {
     const from = argv.findIndex((a) => (runner === 'uvx' ? ['--from'] : ['-p', '--package']).includes(a));
     const valued = runner === 'uvx' ? ['-p', '--python', '--with'] : [];
     const at = from > 0 ? from + 1 : argv.findIndex((a, n) => n > 0 && !a.startsWith('-') && !valued.includes(argv[n - 1]));
-    const pkg = at > 0 ? argv[at]?.replace(/(.)(@[^/@]*|[=<>~!]=.*)$/, '$1') : null;
+    const pkg = at > 0 ? pkgKey(argv[at]) : null;
     return pkg ? JSON.stringify([pkg, ...argv.slice(at + 1)]) : null;
   }
   return null;

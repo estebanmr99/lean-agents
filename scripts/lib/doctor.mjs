@@ -358,6 +358,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const missing = !hasSkill ? 'skill missing; run lean-agents --update' : 'command file missing; run lean-agents --update';
       add(`lean-update command (${a})`, ok ? 'ok' : 'note', ok ? `/lean-update (${a === 'opencode-v2' ? 'command file' : 'skill'})` : missing);
     }
+    const hasDoctorSkill = ownSkills(state).has('setup-doctor');
+    add('setup-doctor', hasDoctorSkill ? 'ok' : 'note', hasDoctorSkill ? 'skill' : 'skill missing; run lean-agents --update');
     if (o.tools.includes('lean-team')) {
       const hasTeamSkill = ownSkills(state).has('lean-team');
       for (const a of o.agents) {
