@@ -24,6 +24,9 @@ function repo() {
   return dir;
 }
 
+// Tests never wait for real: the delivery check's sleep is a no-op unless a test counts it.
+const noWait = { sleep: () => {} };
+
 // Stub agent: reads the prompt file it is given, commits <task>.txt and reports done.
 function stub(root) {
   const file = path.join(root, 'stub.mjs');
@@ -49,6 +52,7 @@ function tasks(dir, check) {
     return f;
   });
 }
+
 
 const waitDone = async (dir, n) => {
   for (let i = 0; i < 100 && status(dir).filter((w) => w.status === 'done').length < n; i++) await new Promise((r) => setTimeout(r, 100));
@@ -109,7 +113,7 @@ test('#756: an empty or unknown --orca-agent fails before a git call or a file w
     if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
     return { status: 0, stdout: '{}', stderr: '' };
   };
-  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
   try {
     const [one] = tasks(dir);
     assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: '' }), /--orca-agent needs a value \(claude, opencode or antigravity\)/);
@@ -135,7 +139,7 @@ test('#756: a harness without a model flag records model null', () => {
     if (argv[0] === 'orca' && argv[1] === 'terminal') return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [] } } }), stderr: '' };
     return { status: 0, stdout: '{}', stderr: '' };
   };
-  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
   try {
     for (const harness of ['opencode', 'antigravity']) {
       const name = `${harness}-task`;
@@ -208,7 +212,7 @@ test('#756: the Orca worker agent defaults to claude, --orca-agent picks another
     }
     return { status: 0, stdout: '', stderr: '' };
   };
-  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
   try {
     // An unknown harness is refused before any worktree, git or Orca call.
     assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: 'copilot' }), /unknown Orca agent "copilot" \(use claude, opencode or antigravity\)/);
@@ -253,6 +257,13 @@ test('#756: the CLI takes --orca-agent anywhere, needs a value, and warns withou
   const cli = fileURLToPath(new URL('../scripts/parallel.mjs', import.meta.url));
   const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
   const needsValue = /--orca-agent needs a value \(claude, opencode or antigravity\)/;
+
+  // A plain `start` with no task file only prints the usage; an absent flag is not a bad flag.
+  const plain = run('start');
+  assert.equal(plain.status, 1);
+  assert.match(plain.stdout, /^usage: parallel\.mjs/, 'start alone prints the usage');
+  assert.doesNotMatch(plain.stderr, /orca-agent/);
+
   for (const args of [['start', '--orca-agent'], ['start', '--orca-agent', '--agent', 'orca'], ['start', 'x.md', '--orca-agent', '--agent', 'orca']]) {
     const r = run(...args);
     assert.equal(r.status, 1, args.join(' '));
@@ -265,6 +276,72 @@ test('#756: the CLI takes --orca-agent anywhere, needs a value, and warns withou
   }
   const warned = run('start', '--agent', 'claude', '--orca-agent', 'antigravity');
   assert.match(warned.stderr, /--orca-agent only applies to --agent orca \(or auto\); ignored/);
+
+  // A flag never swallows the next flag: `--tier --orca-agent` keeps --orca-agent.
+  const tierNoValue = run('start', '--tier', '--orca-agent');
+  assert.match(tierNoValue.stderr, needsValue, '--tier did not take --orca-agent as its value');
+  const survives = run('start', 'x.md', '--tier', '--orca-agent', 'copilot');
+  assert.match(survives.stderr, /unknown Orca agent "copilot"/, '--orca-agent survives --tier');
+});
+
+// #756 fix round 2: an early read error is a miss, not the end; the last error is reported only after the last read.
+test('#756: a transient read error does not stop the check, a lasting one is reported', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  let readsLeft = 1; // failing reads before the prompt shows up
+  const calls = [];
+  const sleeps = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'worktree') return { status: 0, stdout: '{}', stderr: '' };
+    if (argv[0] === 'orca' && argv[1] === 'terminal') {
+      if (readsLeft-- > 0) return { status: 3, stdout: '', stderr: 'runtime starting' };
+      const instr = instruction(path.join(dir, '.git', 'lean-agents', 'job', 'task.md'));
+      return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [instr] } } }), stderr: '' };
+    }
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null), sleep: (ms) => sleeps.push(ms) });
+  try {
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/job', path.join(`${dir}.lean`, 'job'));
+    fs.writeFileSync(path.join(tasksDir, 'job.md'), 'Do it.\n');
+    const [w] = start(dir, [path.join(tasksDir, 'job.md')], { agent: 'orca' });
+    assert.equal(w.warning, undefined, 'prompt found after the error');
+    assert.deepEqual(sleeps, [2000], 'one wait, then it stops retrying');
+
+    readsLeft = 99;
+    fs.writeFileSync(path.join(tasksDir, 'dead.md'), 'Do it too.\n');
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/dead', path.join(`${dir}.lean`, 'dead'));
+    const [dead] = start(dir, [path.join(tasksDir, 'dead.md')], { agent: 'orca' });
+    assert.equal(dead.warning, 'delivery check failed: orca terminal read: runtime starting');
+    assert.equal(readsLeft, 96, 'three reads before the error is reported');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// A read with no terminal tail counts as a miss, not a crash.
+test('#756: a missing result.terminal.tail is a miss, not a crash', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  const run = (argv) => {
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'worktree') return { status: 0, stdout: '{}', stderr: '' };
+    if (argv[0] === 'orca' && argv[1] === 'terminal') return { status: 0, stdout: '{"result":{}}', stderr: '' };
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/no-tail', path.join(`${dir}.lean`, 'no-tail'));
+    fs.writeFileSync(path.join(tasksDir, 'no-tail.md'), 'Do it.\n');
+    const [w] = start(dir, [path.join(tasksDir, 'no-tail.md')], { agent: 'orca' });
+    assert.equal(w.warning, 'delivery check failed: orca terminal read returned no terminal tail');
+  } finally {
+    setSpawnDeps();
+  }
 });
 
 test('loadWorkers refuses a hand-edited worker name that could escape the state dir', () => {

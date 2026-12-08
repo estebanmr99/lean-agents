@@ -13,9 +13,10 @@ function parse(argv) {
     const m = argv[i].match(/^--([\w-]+)$/);
     if (!m) rest.push(argv[i]);
     else if (VALUE_FLAGS.includes(m[1])) {
-      const next = argv[++i];
-      const value = next !== undefined && !next.startsWith('--') ? next : ''; // `--flag --other` has no value
-      opts[m[1] === 'orca-agent' ? 'orcaAgent' : m[1]] = value;
+      // A following flag is not a value: leave it for its own turn.
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) { opts[m[1] === 'orca-agent' ? 'orcaAgent' : m[1]] = next; i++; }
+      else if (m[1] === 'orca-agent') opts.orcaAgent = ''; // present with no value: its own clear error
     }
     else opts[m[1]] = true;
   }
@@ -61,7 +62,6 @@ try {
     const r = clean(cwd);
     console.log(`removed: ${r.removed.join(', ') || 'none'}${r.kept.length ? `; kept (not merged): ${r.kept.join(', ')}` : ''}`);
   } else {
-    if (cmd === 'start') orcaAgentName(opts.orcaAgent); // `start --orca-agent` alone still names the bad flag
     console.log(USAGE);
     process.exit(cmd ? 1 : 0);
   }

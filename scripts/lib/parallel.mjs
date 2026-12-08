@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { loadProfile, modelFor } from './render.mjs';
 import { spawnArgs, spawnFor, which } from './system.mjs';
 
@@ -13,7 +13,7 @@ const LOG_TAIL_BYTES = 2000;
 // Tests replace these to simulate another OS; production always uses spawnFor and which.
 let runSync = spawnFor;
 let find = which;
-const osSleep = (ms) => { if (process.platform === 'win32') spawnSync('powershell', ['-NoProfile', '-Command', `Start-Sleep -Milliseconds ${ms}`]); else spawnSync('sleep', [String(ms / 1000)]); };
+const osSleep = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 let wait = osSleep;
 export const setSpawnDeps = (next = {}) => {
   runSync = next.run ?? spawnFor;
@@ -99,7 +99,7 @@ export function buildWorkerCommand({ agent, name, model, promptFile, dir, base, 
 // Accepted anywhere, including before the task files; a missing or unknown harness fails fast, before any git call (#756).
 export const orcaAgentName = (harness) => {
   if (typeof harness === 'string' && ORCA_AGENTS[harness]) return harness;
-  if (harness === undefined || harness === '') throw new Error('--orca-agent needs a value (claude, opencode or antigravity)');
+  if (harness == null || harness === '') throw new Error('--orca-agent needs a value (claude, opencode or antigravity)');
   throw new Error(`unknown Orca agent "${harness}" (use claude, opencode or antigravity)`);
 };
 
@@ -109,22 +109,29 @@ export const orcaAvailable = () => Boolean(find('orca')) && runSync(['orca', 'ag
 // A wrapped prompt comes back with line breaks and padding, so every whitespace, quote and separator is dropped.
 const bare = (text) => String(text).replace(/[\s"'/\\]/g, '');
 function deliveryCheck(top, instr) {
+  // A failed read or a result without a tail is a miss; its error is only reported after the last try.
   const read = (extra) => {
     const r = runSync(['orca', 'terminal', 'read', '--worktree', `path:${top}`, ...extra, '--json'], { cwd: top, encoding: 'utf8' });
     if (r.status !== 0) return { error: `orca terminal read: ${(r.stderr ?? '').trim() || `exit ${r.status}`}` };
-    try { return { text: JSON.parse(r.stdout).result.terminal.tail.map((l) => (typeof l === 'string' ? l : l?.text ?? '')).join('') }; }
-    catch { return { error: 'orca terminal read returned no JSON' }; }
+    try {
+      const tail = JSON.parse(r.stdout).result?.terminal?.tail;
+      if (!Array.isArray(tail)) return { error: 'orca terminal read returned no terminal tail' };
+      return { text: tail.map((l) => (typeof l === 'string' ? l : l?.text ?? '')).join('') };
+    } catch { return { error: 'orca terminal read returned no JSON' }; }
   };
   const want = bare(instr);
+  let lastError;
   for (let i = 0; i < DELIVERY_READS; i++) {
     if (i) wait(DELIVERY_WAIT_MS);
     const r = read(['--limit', '120']);
-    if (r.error) return `delivery check failed: ${r.error}`;
+    if (r.error) { lastError = r.error; continue; }
     if (bare(r.text).includes(want)) return null;
     // A long prompt can be cut by the read window; the rendered screen is the fallback.
     const screen = read(['--screen']);
     if (!screen.error && bare(screen.text).includes(want)) return null;
+    if (screen.error) lastError = screen.error;
   }
+  if (lastError) return `delivery check failed: ${lastError}`;
   return `delivery check failed: no terminal in ${top} shows the prompt; read it with: orca terminal read --worktree path:${top}`;
 }
 
@@ -200,7 +207,7 @@ function adoptOrcaBranch(top, name, branch) {
 
 export function start(cwd, files, opts = {}) {
   // Before any git call or file write: a bad harness must leave the repo untouched (#756).
-  const harness = opts.orcaAgent === undefined ? 'claude' : orcaAgentName(opts.orcaAgent);
+  const harness = opts.orcaAgent == null ? 'claude' : orcaAgentName(opts.orcaAgent);
   const { top, stateDir } = repoInfo(cwd);
   const data = loadWorkers(stateDir);
   const base = opts.base ?? data.base ?? gitOrThrow(top, ['rev-parse', '--abbrev-ref', 'HEAD']);
