@@ -1,2 +1,2 @@
 ### Security
-- With outbound off, every OpenCode 2 agent denies `webfetch` and `websearch` (OpenCode allows a tool with no permission entry), and Antigravity's `research` no longer gets `search_web` and `read_url_content` (#748)
+- With outbound off, lean-agents grants no web tool to the subagents it writes: Antigravity `research` drops `search_web` and `read_url_content`, and every OpenCode 2 subagent denies `webfetch` and `websearch`. Agents without a tool list keep their harness defaults; the full denial is tracked in https://github.com/estebanmr99/lean-agents/issues/765 (#748)

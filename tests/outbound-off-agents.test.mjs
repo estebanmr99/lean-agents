@@ -24,7 +24,7 @@ const grantsWeb = (text) => frontMatter(text).split('\n')
   .flatMap((l) => [...l.matchAll(WEB)].map((m) => m[0]));
 
 // Every adapter that renders agent files, and its folder inside the home (the path each adapter writes).
-// Cursor's agents carry no tool list: its research agent is already `readonly: true`, so it has no web tool to drop.
+// Cursor's agents carry no tool list: lean-agents cannot drop a web tool there, so they keep Cursor's defaults (#765).
 const ADAPTERS = {
   claude: path.join('.claude', 'agents'),
   'opencode-v2': path.join('.config', 'opencode', 'agents'),
@@ -55,7 +55,8 @@ function plan(flags) {
 
 const research = (files, name) => files[`${name}/research.md`] ?? files[`${name}/research.agent.md`];
 
-test('outbound off: no agent front matter grants a web tool', () => {
+// Out of scope here (#765): the harness defaults of Claude, Copilot, Cursor and the main sessions.
+test('outbound off: no subagent file lean-agents writes grants a web tool', () => {
   for (const flags of [['--network', 'off'], ['--privacy', 'strict'], ['--outbound', 'off']]) {
     const files = plan(flags);
     for (const [file, text] of Object.entries(files)) {
@@ -64,8 +65,8 @@ test('outbound off: no agent front matter grants a web tool', () => {
   }
 });
 
-// OpenCode allows any tool without a permission entry, so outbound off must deny web tools on EVERY agent, not just research.
-test('outbound off: every OpenCode agent denies webfetch and websearch', () => {
+// OpenCode allows any tool without a permission entry, so outbound off must deny the web tools on EVERY subagent, not just research.
+test('outbound off: every OpenCode subagent denies webfetch and websearch', () => {
   const files = plan(['--network', 'off']);
   for (const n of NAMES) {
     const text = files[`opencode-v2/${n}.md`];
@@ -76,7 +77,7 @@ test('outbound off: every OpenCode agent denies webfetch and websearch', () => {
 });
 
 // Not `--network off --outbound on`: the engine rejects a category flag combined with a preset.
-test('outbound on: the research agent keeps the web tools it had', () => {
+test('outbound on: the research subagent keeps the web tools it had', () => {
   for (const flags of [[], ['--network', 'on'], ['--telemetry', 'off']]) {
     const files = plan(flags);
     assert.match(research(files, 'claude'), /\bWebFetch\b/, `claude research with ${flags.join(' ')}`);
@@ -86,7 +87,7 @@ test('outbound on: the research agent keeps the web tools it had', () => {
   }
 });
 
-test('--project: outbound off drops the web tools from the repository agents too', () => {
+test('--project: outbound off drops the web tools from the repository subagents too', () => {
   const agents = (flags) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-web-'));
     const repo = path.join(home, 'repo');
