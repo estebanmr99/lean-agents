@@ -115,18 +115,19 @@ test('the real run installs and --uninstall removes one setup-doctor entry per a
 test('SKILL.md runs the doctor through the script and no longer points at v1 commands', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
   assert.ok(text.includes('npx -y lean-agents@<version> --doctor --json'), 'the doctor command pins the tag and asks for JSON');
-  assert.ok(!text.includes('releases/latest/download/install.sh'), 'no v1 latest-release bootstrap');
+  assert.ok(!text.includes('releases/latest/download'), 'no v1 latest-release bootstrap');
   assert.ok(!text.includes('copilot mcp list'), 'no removed agent list command');
 });
 
-test('--doctor lists a setup-doctor row: ok when the skill is installed, a note with the fix when it is not', () => {
+test('--doctor lists a setup-doctor row: ok when the skill is installed, a note with the fix when it is not', (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX-only stub');
   const s = sandbox();
   const doctor = (home) => JSON.parse(spawnSync(process.execPath, [LEAN, '--home', home, '--doctor', '--no-exec', '--json'], { encoding: 'utf8', env: childEnv(s) }).stdout);
   try {
     const r = exec(s, ['--agents', 'claude']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const row = doctor(s.home).rows.find((x) => x.item === 'setup-doctor');
-    assert.equal(row?.status, 'ok', JSON.stringify(row));
+    assert.equal(row?.status, 'ok', JSON.stringify(row) ?? 'no setup-doctor row');
     const missing = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'lean-agents', 'state.json'), 'utf8'));
     missing.commands = missing.commands.filter((c) => c.tool !== 'setup-doctor');
     fs.writeFileSync(path.join(s.home, '.config', 'lean-agents', 'state.json'), JSON.stringify(missing));
