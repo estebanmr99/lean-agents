@@ -48,6 +48,7 @@ test('#718: the Orca skill or Warp plugin alone does not make a user-installed a
     { desc: 'Warp Claude plugin', ok: true, tool: 'warp', harness: 'warp' },
     { desc: 'Orca CLI skill', ok: true, tool: 'orca', harness: 'orca' },
   ]);
+  // App detection needs system mode (home === os.homedir()), as in doctor-apps-705; fs.existsSync is stubbed, nothing is written.
   const got = runDoctor(os.homedir(), { platform: 'win32', exec: true, fsx, env, state });
   assert.equal(got.harnesses.warp.owner, 'yours');
   assert.equal(got.harnesses.orca.owner, 'yours');
