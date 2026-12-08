@@ -115,7 +115,7 @@ Choose `--tools lean-team` (or `--all-tools`), then tell the agent you started i
 
 `lean-team` uses the elephant/goldfish review method from [Google's EGM](https://github.com/google/elephant-goldfish-model) and [Lauren Tan's talk](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine); its simplicity and surgical-change guidance also paraphrases [Karpathy's guidelines](https://github.com/multica-ai/andrej-karpathy-skills) (no license; no text copied).
 
-- **Terminal integrations (`--terminal warp|orca|both|none`):** configures integrations for Orca (`orca-cli` skill, Windows `NO_PROXY` loopback + Git Bash helpers) and Warp (config-only plugins) when already installed. `--install-terminal warp|orca|both` (experimental, not CI-proven) also installs the app (macOS and Windows: a pinned, SHA256-checked download; Warp on macOS: the Homebrew cask), and `--update` keeps it current; a failed app install leaves the rest of the install in place; an app you installed yourself is only updated after you agree, and `--uninstall` never removes it.
+- **Terminal integrations (`--terminal warp|orca|both|none`):** configures integrations for Orca (`orca-cli` skill, Windows `NO_PROXY` loopback + Git Bash helpers) and Warp (config-only plugins) when already installed. `--install-terminal warp|orca|both` (experimental, not CI-proven) also installs the app (Windows: a pinned, SHA256-checked download; macOS: the Homebrew cask, which follows upstream), and `--update` keeps it current; a failed app install leaves the rest of the install in place; an app you installed yourself is only updated after you agree, and `--uninstall` never removes it.
 - **Parallel sessions:** `scripts/parallel.mjs` runs one agent per task in isolated git worktrees ([docs/parallel-sessions.md](docs/parallel-sessions.md)).
 
 ## All flags
@@ -136,7 +136,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--profile <name>` | Model profile for OpenCode 2 (`github-copilot` or `none`). With `none`, set `model` on each subagent yourself (`agents.<name>.model` in `~/.config/opencode/opencode.jsonc`). Any other name, including a saved one on `--update`, stops with exit code 1 and changes nothing |
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
-| `--install-terminal warp\|orca\|both` | Experimental: also install the app (macOS and Windows; pinned, SHA256-checked, except Warp on macOS via the Homebrew cask) and keep it current on `--update` |
+| `--install-terminal warp\|orca\|both` | Experimental: also install the app (Windows: pinned, SHA256-checked; macOS: Homebrew cask, which follows upstream) and keep it current on `--update` |
 | `--install-harness claude,opencode-v2,antigravity` | Experimental: opt in to installing missing harnesses at their pins (Claude Code native installer, OpenCode 2 SHA256-checked release zip, Antigravity CLI) and configuring them; only lean-owned binaries update or uninstall |
 | `--ponytail-mode lite\|full\|ultra\|off` | Ponytail default mode (default: `lite`). Written only with `opencode-v2`: sets `defaultMode` in `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows) if not already set; a mode you chose is kept |
 | `--adhd-always` / `--no-adhd-always` | Load i-have-adhd on every answer (default: on) |
