@@ -1,56 +1,79 @@
 # Why two macOS jobs were cancelled near 15 minutes (issue #769)
 
 Date: 2026-12-08. Investigation only; `gh run view`/`gh api` on the runs below, no reruns.
+The cause of the cancels is not confirmed (see Verdict).
 
 ## Verdict
 
-Both jobs were **cancelled while still queued for a `macos-latest` runner**. Neither job ran a
-single step, so nothing in the repo (GIF render, tests, timeouts, scripts) can explain it.
-The cause is outside the repo: macOS runner provisioning in GitHub Actions held the jobs
-long enough for GitHub to give up on them (~15 min queue, no runner ever assigned).
+Both jobs were cancelled while still waiting for a `macos-latest` runner. Neither ran a
+single step, so nothing in the repo (GIF render, tests, step timeouts, scripts) explains it.
+The check-run annotations on both attempt-1 jobs say the job "was not acquired by Runner of
+type hosted even after multiple attempts" and carry a capacity warning for macOS arm64
+runners. That points at GitHub-hosted macOS capacity, but GitHub does not state a queue
+limit, so the exact reason for the ~15 min cut is not confirmed.
 
 ## Evidence
 
-| run | job | start | cancel | queued before cancel |
+| run | job | queued from | cancelled | queued before cancel |
 | --- | --- | --- | --- | --- |
 | 48035525342 att.1 (PR #768, `assets.yml`) | `render` | 10:02:22Z | 10:17:23Z | 15m 01s |
 | 48039117468 att.1 (main, `ci.yml`) | `test (macos-latest)` | 10:23:01Z | 10:38:23Z | 15m 22s |
 
 - `gh api .../attempts/1/jobs`: both have `"steps": []`, `"runner_id": 0`, `"runner_name": ""`.
   The job never reached a runner; it has no steps to fail.
-- `gh api .../attempts/1/logs`: run 48035525342 returns an **empty zip (22 bytes)**; the ci
-  attempt-1 zip has no `test (macos-latest)` entry at all. No log line exists to inspect.
-- `render` has `timeout-minutes: 20`, so its cancel came 5 min before its own limit.
-  `test (macos-latest)` has no `timeout-minutes`, so no job limit fired either.
-- `ci.yml` uses `concurrency: group: ci-${{ github.ref }}`, and run 48039117468 is a `push`
-  to `main`, where `cancel-in-progress` is `false`. It is also the only `CI` run on refs/heads/main
-  between 10:00Z and 10:45Z, so no group cancellation exists.
-- No `sleep`/`SECONDS`/step timeout in `scripts/` or `tests/` runs for 15 min: the `test` job
-  itself takes 30-90 s; `render` takes ~2m 45s.
-- Same job, attempt 2: `test (macos-latest)` was queued 16m 52s (10:23:01Z to 10:39:53Z),
-  then finished in 63s. `render` attempt 2 was queued 16m 15s, then ran in 3m 05s.
-  Both passed. The only difference between attempts is how long the runner took to appear.
-- Green `CI` runs on `main` (12 runs, 2026-12-05 to 2026-12-08): `test (macos-latest)`
-  takes 30 s to 90 s once started. Slowest green run end to end: 11m 36s (48064089170).
-- `assets.yml` green `render` runs: 2m 45s (48035525342), 3m 04s (48033212871),
-  3m 16s (48030752220). `render` is also the last job in that workflow, so it cannot be
-  holding a cancellation either way.
-- `gh api repos/.../actions/permissions/...` cannot show the macOS runner limit; GitHub's
-  hosted macOS pool was simply full at 10:02Z and 10:23Z, and overloaded again at 12:52Z
-  (last main run queued 3 min).
+- `gh api repos/.../check-runs/<job_id>/annotations` (job 147371183597 `render`, job
+  147383461025 `test (macos-latest)`), identical on both:
+  - failure: "The job was not acquired by Runner of type hosted even after multiple attempts"
+  - notice: "Due to capacity constraints, jobs targeting macOS arm64 runners may experience
+    longer queue times."
+- `gh api .../attempts/1/logs`: run 48035525342 returns an empty zip (22 bytes); the ci
+  attempt-1 zip has no `test (macos-latest)` entry at all. No step log exists to inspect.
+- `render` has `timeout-minutes: 20`; the cancel came 5 min before that limit.
+  `test (macos-latest)` had no `timeout-minutes` at the time; no job limit fired either.
+- `timeout-minutes` counts execution after a runner picks the job, never queue time, so no
+  job timeout could have caused or prevented either cancel.
+- `ci.yml` uses `concurrency: group: ci-${{ github.ref }}` with
+  `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Run 48039117468 is a
+  `push` to `main`, where cancel-in-progress is false, and it is the only `CI` run on
+  `refs/heads/main` between 10:00Z and 10:45Z, so no group cancellation exists.
+- `assets.yml` has no `concurrency:` block at all; its `render` job cannot be cancelled by a
+  newer run of that workflow.
+- No `sleep`/`SECONDS`/step timeout in `scripts/` or `tests/` runs for 15 min.
 
-Conclusion: a GitHub-hosted macOS capacity problem, not a workflow or script problem.
-A `concurrency` change cannot help (nothing cancelled either run), and raising the job
-timeout would only make a long queue report a timeout instead of a cancellation.
+## Reruns and green durations
+
+Rerun attempt-2 queue times are measured from the attempt's own start:
+
+| run | attempt 2 created | job started | queued | job duration |
+| --- | --- | --- | --- | --- |
+| 48035525342 `render` | 10:18:33Z | 10:18:36Z | 3s | 3m 05s (10:18:36Z to 10:21:41Z) |
+| 48039117468 `test (macos-latest)` | 10:39:49Z | 10:39:53Z | 4s | 1m 03s (10:39:53Z to 10:40:56Z) |
+
+Both reruns passed, with no queue. The attempt-1 cancels did not recur on the reruns.
+
+Ten green `CI` runs on `main` (2026-12-05 to 2026-12-08), `test` job duration from
+`started_at` to `completed_at`:
+
+- `test (macos-latest)`: 27s to 1m 29s (slowest 1m 29s, run 48064089170).
+- `test (windows-latest)`: 1m 20s to 3m 13s (slowest 3m 13s, run 48064089170).
+
+The earlier "11m 36s" figure for run 48064089170 is the **whole run** (12:52:16Z to
+13:03:52Z), not a single job.
+
+`assets.yml` green `render` runs on that workflow: 3m 05s (48035525342, attempt 2),
+3m 04s (48033212871), 3m 16s (48030752220).
 
 ## Fix
 
-Only explicit job timeouts, sized from measured green runs (+50%):
-`test` (30-90 s green) → `timeout-minutes: 15`; `render` (2m 45s-3m 16s green, plus slow
-`scheduled` queue time in CI runs) keeps its 20 min. These bounds make a slow run fail with
-a clear timeout instead of running unattended. They do not prevent the queue cancel above.
+Only explicit job timeouts. `test` runs two OSes in one matrix, so its limit covers both:
+1.5 x the slowest green job across both OSes (3m 13s on windows-latest) is 4m 50s,
+rounded up to the next 5 minutes is 5; **15 minutes** matches the other macOS jobs and
+leaves room for a slow `npm test` on either runner. `render` keeps its 20 minutes
+(green 3m 16s).
+These bounds make a hung run fail with a clear timeout; they do not affect queue waits.
 
-## Follow-up (outside the repo)
+## Follow-up
 
-If the ~15 min queued cancels recur, consider running on larger or self-hosted macOS
-runners or a `macos-15` pin; that is a repository setting, not a workflow edit.
+If the ~15 min queued cancels recur, a `runs-on` pin to a specific macOS image is a
+workflow edit. Larger or self-hosted macOS runners are repository/org settings, not a
+workflow edit. Whether either avoids the macOS arm64 capacity warning is **VERIFY**.
