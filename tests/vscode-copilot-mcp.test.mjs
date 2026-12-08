@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadCore } from '../scripts/lib/render.mjs';
-import { plan, apply, undo } from '../scripts/lib/fsops.mjs';
+import { plan, apply, undo, revertJsonEdits } from '../scripts/lib/fsops.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { projectPlan } from '../scripts/lib/project.mjs';
 import { vscodeCopilotAdapter, vscodeUserDir, copilotHarnessServers } from '../scripts/lib/adapters/vscode-copilot.mjs';
@@ -147,6 +147,40 @@ test('#782: user entries in mcp-config.json survive, and --uninstall removes onl
   assert.ok(!readJson(file).mcpServers.serena, 'the harness file keeps no lean entry');
   // The Local harness file uses `servers`, not `mcpServers`: check its own key shape (the host may have no Code folder).
   for (const p of profiles(home)) if (fs.existsSync(p)) assert.ok(!readJson(p).servers?.serena, `${p} keeps no lean entry`);
+});
+
+// The undo code that keeps `mcpServers` (the harness rejects a file without it) runs on recorded edits, so drive it here.
+const keepEmptyEntry = (home, applied = []) => ({ path: j(home, '.copilot', 'mcp-config.json'), kind: 'json', created: true, backup: null, dirs: [], hash: 'a version lean no longer writes', applied, keepEmpty: [['mcpServers']] });
+
+test('#782: undo of a file the user edited keeps their entries and drops lean’s (keepEmpty undo)', (t) => {
+  const home = pinned(t);
+  const file = j(home, '.copilot', 'mcp-config.json');
+  assert.ok(!fs.existsSync(file));
+  const entries = apply(plan(run(home).actions, [home]), j(home, '.lean-backups'), home);
+  assert.deepEqual(Object.keys(readJson(file).mcpServers).sort(), ['playwright', 'serena']);
+  // The user adds an entry after install, so their text no longer matches what lean wrote.
+  const doc = readJson(file);
+  doc.mcpServers.mine = { command: 'my-server', args: ['--x'] };
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+  undo([keepEmptyEntry(home, entries.find((e) => e.path === file).applied)], [home]);
+  assert.ok(fs.existsSync(file), 'a file the user has must never be deleted');
+  // Both lean entries were the only children, so the empty container is the one undo has to keep; the user entry stays outside it.
+  assert.deepEqual(readJson(file).mcpServers.mine, { command: 'my-server', args: ['--x'] }, 'the user entry stays');
+  assert.ok(!readJson(file).mcpServers.serena && !readJson(file).mcpServers.playwright, 'lean’s entries are gone');
+});
+
+test('#782: undo of a file that existed only with an empty mcpServers keeps the file and its empty container', (t) => {
+  const home = pinned(t);
+  const file = j(home, '.copilot', 'mcp-config.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }, null, 2));
+  // A user-edited file takes the same steps as a lean-created one: take our entries back, then keep the container.
+  const applied = [{ path: ['mcpServers', 'playwright'], value: { command: 'npx' }, mode: 'setIfAbsent', createdParents: [['mcpServers']] }];
+  // Our entry was the container's only child, so the revert drops mcpServers: without keepEmpty this is an empty document.
+  assert.deepEqual(JSON.parse(revertJsonEdits(fs.readFileSync(file, 'utf8'), applied)), {});
+  undo([keepEmptyEntry(home, applied)], [home]);
+  assert.ok(fs.existsSync(file), 'a file the user had must never be deleted');
+  assert.deepEqual(readJson(file), { mcpServers: {} });
 });
 
 test('#782: --uninstall of a file lean created removes it, so HOME is as it was (#223)', (t) => {
