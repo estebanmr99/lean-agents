@@ -1,6 +1,6 @@
 # Why two macOS jobs were cancelled near 15 minutes (issue #769)
 
-Date: 2026-12-08. Evidence from `gh run view`/`gh api` on the runs below; no reruns triggered.
+Date: 2026-12-08. Evidence from `gh run view`/`gh api` on the runs below; this investigation triggered no reruns.
 The cause of the cancels is not confirmed.
 
 ## Verdict
