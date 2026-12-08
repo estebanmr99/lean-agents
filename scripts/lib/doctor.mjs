@@ -226,14 +226,23 @@ export function npxFailDetail(out, opts) {
 }
 
 export function projectNode({ cwd, home, nodeVersion, fsx = fs }) {
+  // Stop at home or the filesystem root. cwd and home may reach the same dir through different realpaths
+  // (macOS /var -> /private/var), so check both realpath'd: a home/package.json must never leak (#759).
+  const win = process.platform === 'win32';
+  const real = (p) => {
+    try { return win ? fs.realpathSync.native(p).toLowerCase() : fs.realpathSync(p); }
+    catch { return win ? p.toLowerCase() : p; }
+  };
+  const stop = new Set([path.resolve(home), real(path.resolve(home))]);
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    if (stop.has(dir) || stop.has(real(dir)) || path.dirname(dir) === dir) return null;
     const pkg = path.join(dir, 'package.json');
     if (fsx.existsSync(pkg)) {
       let range;
       try { range = JSON.parse(fsx.readFileSync(pkg, 'utf8')).engines?.node; } catch { return null; }
       if (typeof range !== 'string' || !range.trim()) return null;
-      const short = homeRel(pkg, home);
-      const rel = short === pkg ? pkg : short.replaceAll('\\', '/');
+      const shown = homeRel(pkg, path.resolve(home));
+      const rel = shown === pkg ? pkg : shown.replaceAll('\\', '/');
       const gui = '; VS Code or Cursor started outside this shell can resolve another Node';
       let fits;
       try { fits = /^\d+\.\d+\.\d+$/.test(range.trim()) ? compare(nodeVersion, range.trim()) === 0 : satisfies(nodeVersion, range); } catch {
@@ -243,7 +252,6 @@ export function projectNode({ cwd, home, nodeVersion, fsx = fs }) {
         ? { item: 'project Node', status: 'ok', detail: `Node ${nodeVersion} fits engines.node ${range} in ${rel}${gui}` }
         : { item: 'project Node', status: 'note', detail: `Node ${nodeVersion} is active but ${rel} asks for engines.node ${range}: run nvm use (or your version manager) in this project${gui}` };
     }
-    if (dir === path.resolve(home) || path.dirname(dir) === dir) return null;
   }
 }
 
