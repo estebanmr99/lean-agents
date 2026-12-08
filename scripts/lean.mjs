@@ -120,6 +120,7 @@ function parseArgs(argv) {
       case '--update': o.command = 'update'; break;
       case '--add-tools': o.command = 'update'; o.addTools = list(next()); break;
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
+      case '--remove-agents': o.command = 'remove-agents'; o.removeAgents = list(next()); break;
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--usage': o.command = 'usage'; break;
@@ -169,6 +170,7 @@ const HELP = `Usage: lean-agents [options]
   --update               Re-apply saved choices and update all managed tools/pins in one command
   --add-tools a,b        --update that also adds these tools to your saved setup
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
+  --remove-agents a,b    Remove these agents only (plan, confirm, undo their files/commands)
   --uninstall            Undo everything lean-agents changed
   --doctor               Check the install
   --usage                Print GitHub Copilot credits left (one gh call, no model request)
@@ -290,7 +292,7 @@ async function choose(o, saved) {
   const removed = (saved?.tools ?? []).filter((t) => !known.includes(t));
   o.retiredKeys = removed.flatMap((t) => RETIRED_KEYS[t] ?? []);
   if (!o.tools) {
-    for (const t of removed) console.log(`${t} was removed in 2.0: removing its settings`);
+    for (const t of removed) console.log(RETIRED_KEYS[t] ? `${t} was removed in 2.0: removing its settings` : `${t} was removed in 2.0: dropped from your tools; \`--remove-tools ${t}\` undoes what it installed`);
     o.tools = saved?.tools ? saved.tools.filter((t) => known.includes(t)) : (o.core ? [...MINIMAL_TOOLS] : []);
     if (!saved) {
       const offered = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -655,9 +657,19 @@ function stopStartedOpenCode(o, before) {
 
 async function install(o) {
   if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
-  const saved = o.command === 'update' ? readState(o.home) : null;
+  let saved = o.command === 'update' ? readState(o.home) : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
+  // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
+  const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
+  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t]
+    && ((saved.files ?? []).some((f) => f.tool === t) || (saved.commands ?? []).some((c) => c.tool === t && c.undo?.length))) : [];
+  if (retiredLeft.length) {
+    const q = await prompter(o.yes);
+    let yes;
+    try { yes = yesNo(await q.ask(`${retiredLeft.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
+    if (yes) { await removeTools({ ...o, removeTools: retiredLeft, yes: true }); saved = readState(o.home); }
+  }
 
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
@@ -665,6 +677,8 @@ async function install(o) {
   const p = await choose(o, saved?.options);
 
   const prior = o.command !== 'update' && !o.json && !o.project ? readState(o.home)?.options : null;
+  const dropped = (prior ?? saved?.options)?.agents?.filter((a) => ADAPTERS[a] && !o.agents.includes(a)) ?? [];
+  if (dropped.length && !o.project && !o.json) console.log(`${dropped.join(', ')}: no longer configured; its files stay. \`--remove-agents ${dropped.join(',')}\` removes them`);
   const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   const profile = (v) => (v === 'none' ? null : v ?? null);
   if (prior?.agents?.length && (!same(prior.agents, o.agents) || profile(prior.profile) !== profile(o.profile))) {
@@ -833,7 +847,8 @@ async function install(o) {
       options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null },
       ...(o.leanNode && { leanNode: o.leanNode }),
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
-      files: [...(previous?.files ?? []), ...files],
+      // A record whose file is gone and that no current agent or tool plans is dead weight (#719: doctor called it missing).
+      files: [...(previous?.files ?? []).filter((f) => fs.existsSync(f.path) || planned.some((p) => p.path === f.path)), ...files],
       ...(pendingRec() && { pending: pendingRec() }),
       harnesses: (() => {
         const current = o.exec ? detectHarnesses({ home: o.home, state: previous?.harnesses, system: o.home === REAL_HOME }) : (previous?.harnesses ?? {});
@@ -1039,15 +1054,17 @@ async function removeTools(o) {
     process.exitCode = 2;
     return;
   }
-  const unknown = req.filter((t) => !known.includes(t));
+  // A tool retired in 2.0 can still be removed while its records remain (#719).
+  const retired = (t) => !known.includes(t) && ((S.files ?? []).some((f) => f.tool === t) || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length));
+  const unknown = req.filter((t) => !known.includes(t) && !retired(t));
   if (unknown.length) {
     console.error(`lean-agents: unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);
     process.exitCode = 2;
     return;
   }
   const saved = S.options?.tools ?? [];
-  const present = req.filter((t) => saved.includes(t));
-  const absent = req.filter((t) => !saved.includes(t));
+  const present = req.filter((t) => saved.includes(t) || retired(t));
+  const absent = req.filter((t) => !present.includes(t));
   for (const t of absent) console.log(`! ${t} is not in your installed tools`);
   if (!present.length) return console.log('Nothing to remove.');
 
@@ -1116,6 +1133,7 @@ async function removeTools(o) {
   const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
   for (const f of [...fileUndo].reverse()) {
     const [res] = undo([f], writeRoots(o));
+    if (!res) continue; // already deleted: only the record goes
     console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
     if (res[0].startsWith('left')) keptFiles.push(f);
   }
@@ -1153,6 +1171,99 @@ async function removeTools(o) {
   console.log(`Removed: ${[...removed].join(', ')}.`);
 }
 
+// The plan the saved options would produce for these agents; used to tell which records an agent owns.
+function planFor(o, S, agents) {
+  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]) });
+}
+
+// --remove-agents (#719): undo the files and commands only the named agents plan; what a remaining agent also plans stays.
+async function removeAgents(o) {
+  const S = readState(o.home);
+  if (!S) throw new Error('nothing installed (no state.json found)');
+  const req = [...new Set(o.removeAgents ?? [])];
+  if (!req.length) throw new Error('--remove-agents needs at least one agent name');
+  const unknown = req.filter((a) => !ADAPTERS[a]);
+  if (unknown.length) {
+    console.error(`lean-agents: unknown agent: ${unknown.join(', ')} (available: ${Object.keys(ADAPTERS).join(', ')})`);
+    process.exitCode = 2;
+    return;
+  }
+  const saved = S.options?.agents ?? [];
+  const left = saved.filter((a) => !req.includes(a));
+  if (saved.length && !left.length) {
+    console.error('lean-agents: that would remove every agent; use --uninstall instead');
+    process.exitCode = 2;
+    return;
+  }
+  // An agent already dropped with --agents (or left after a failed undo) is still removable while it has records.
+  const keep = planFor(o, S, left);
+  const mine = planFor(o, S, req);
+  const keepPaths = new Set(keep.planned.map((f) => f.path));
+  const keepDescs = new Set(keep.commands.map((c) => c.desc));
+  const minePaths = new Set(mine.planned.map((f) => f.path).filter((p) => !keepPaths.has(p)));
+  const mineDescs = new Set(mine.commands.map((c) => c.desc).filter((d) => !keepDescs.has(d)));
+  const files = (S.files ?? []).filter((f) => minePaths.has(f.path));
+  const owned = (c) => (req.includes(c.agent) || mineDescs.has(c.desc)) && !keepDescs.has(c.desc);
+  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c));
+  const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
+  const recorded = new Set((S.files ?? []).map((f) => f.path));
+  const leftover = (a) => {
+    const pa = planFor(o, S, [a]);
+    const descs = new Set(pa.commands.map((c) => c.desc));
+    return [...cmds, ...stale].some((c) => c.agent === a || descs.has(c.desc)) || pa.planned.some((f) => minePaths.has(f.path) && recorded.has(f.path));
+  };
+  const gone = req.filter((a) => saved.includes(a) || leftover(a));
+  for (const a of req.filter((x) => !saved.includes(x))) console.log(`! ${a} is not in your configured agents${gone.includes(a) ? '; removing its leftover records' : ''}`);
+  if (!gone.length) return console.log('Nothing to remove.');
+  const filePaths = [...new Set(files.map((f) => f.path))];
+  console.log(`Removing agents: ${gone.join(', ')} (${filePaths.length} files, ${cmds.length} commands)`);
+  for (const fp of filePaths) console.log(`  - file: ${tilde(fp, o.home)}`);
+  for (const c of cmds) {
+    console.log(`  - undo: ${c.desc}`);
+    for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
+  }
+  if (o.dryRun) return console.log('Dry run: nothing was changed.');
+  const p = await prompter(o.yes);
+  try {
+    if (!yesNo(await p.ask(`Remove ${gone.join(', ')}?`, 'y'))) { console.log('Cancelled.'); return; }
+  } finally { p.close(); }
+  if (!o.exec && cmds.length) throw new Error('--no-exec cannot undo commands; run without --no-exec');
+  const keepCmds = [];
+  const undone = new Set(); // agents can share one global undo; run it once
+  for (const c of [...cmds].reverse()) {
+    console.log(`- undo: ${c.desc}`);
+    const ok = c.undo.every((argv) => {
+      const cmd = remapUndo(argv);
+      const key = JSON.stringify([cmd, c.env ?? null]);
+      if (undone.has(key)) return true;
+      const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
+      if (done) undone.add(key);
+      return done;
+    });
+    if (!ok) { console.log('  ! failed'); keepCmds.push(c); }
+  }
+  // Files go even if a command failed: they are lean's own records, and the failed command stays recorded for a retry.
+  const keptFiles = [];
+  // One undo call over every record, as --uninstall does: it reads repeated records of one path together.
+  for (const [what, file] of undo(files, writeRoots(o))) {
+    console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+    if (what.startsWith('left')) keptFiles.push(...files.filter((f) => f.path === file));
+  }
+  writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify({
+    ...S,
+    updatedAt: new Date().toISOString(),
+    options: { ...S.options, agents: left },
+    files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
+    commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c) && !stale.includes(c)), ...keepCmds],
+  }, null, 2)}\n`);
+  if (keepCmds.length) {
+    console.log(`Not finished: ${keepCmds.length} undo command(s) failed; run --remove-agents again after fixing them.`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`Removed: ${gone.join(', ')}.`);
+}
+
 function checkNodeFloor(o) {
   const floor = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node;
   const fake = (process.env.LEAN_AGENTS_NODE ?? '').replace(/-.*/, '');
@@ -1178,7 +1289,9 @@ async function main() {
   if (o.command === 'help') return console.log(HELP);
   if (o.command === 'version') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
   if (o.command === 'doctor') {
-    return process.exit(doctor({ home: o.home, state: readState(o.home), exec: o.exec, nodeVersion: NODE_VERSION, json: o.json }) ? 0 : 1);
+    const state = readState(o.home);
+    const planned = state?.options ? new Set(planFor(o, state, state.options.agents ?? []).planned.map((f) => f.path)) : null;
+    return process.exit(doctor({ home: o.home, state, planned, exec: o.exec, nodeVersion: NODE_VERSION, json: o.json }) ? 0 : 1);
   }
   if (o.command === 'usage') {
     const network = { ...(o.networkPreset ? preset(o.networkPreset) : fromPrivacy(o.privacy) ?? readState(o.home)?.options.network ?? {}), ...o.networkFlags };
@@ -1186,6 +1299,7 @@ async function main() {
   }
   if (o.command === 'uninstall') return uninstall(o);
   if (o.command === 'remove-tools') return removeTools(o);
+  if (o.command === 'remove-agents') return removeAgents(o);
   return install(o);
 }
 
