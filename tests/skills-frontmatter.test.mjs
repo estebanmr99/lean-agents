@@ -37,7 +37,8 @@ for (const { folder, file } of SKILLS) {
       assert.doesNotMatch(raw, /^[\[\]{}&*!|>%@`#?'"-]/, 'an unquoted description does not open with a YAML indicator');
     }
     assert.ok(front.description.length <= LIMIT, `description is ${front.description.length} chars, over ${LIMIT}`);
-    assert.match(text.slice(m[0].length), /^## Examples$/m, 'body has an ## Examples heading');
+    // \r?: on a Windows checkout the file can be CRLF, and a plain $ would never match.
+    assert.match(text.slice(m[0].length).replaceAll('\r\n', '\n'), /^## Examples$/m, 'body has an ## Examples heading');
   });
 }
 

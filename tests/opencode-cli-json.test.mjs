@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { parse } from 'jsonc-parser';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { opencodeV2Adapter } from '../scripts/lib/adapters/opencode-v2.mjs';
@@ -16,7 +17,7 @@ import { plan, apply, undo } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CORE = loadCore(ROOT);
-const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR, LEAN_AGENTS_NODE: '24.22.2' };
+const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR, LEAN_AGENTS_NODE: TOOL_NODE };
 const lean = (home, args, expect = 0) => {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
   assert.equal(r.status, expect, r.stderr || r.stdout);

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -23,7 +24,7 @@ function fixture({ ps = PS } = {}) {
   for (const [name, body] of [['ps', ps], ['opencode', OPENCODE], ['npx', NPX], ['git', NPX]]) fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
-  const base = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: '24.22.2' };
+  const base = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
   const lean = (args, extra = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', env: { ...base, ...extra }, input: '' });
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   return { home, lean, state: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')), stateFile };

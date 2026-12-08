@@ -170,16 +170,18 @@ test('OpenCode undo allows an XDG_CONFIG_HOME root outside the isolated home', (
   });
   const undo = commands.find((c) => c.tool === 'i-have-adhd').undo[0];
   const script = undo[3];
+  // The undo lives in the spawned script and calls os.homedir() itself, so it gets the isolated home from the
+  // environment; overriding os.homedir() in the parent's wrapper could never reach it and just hid that the script has
+  // to read HOME by itself.
   const wrapper = [
     "import os from 'node:os';",
-    'os.homedir = () => process.env.TEST_HOME;',
     'const source = process.env.UNDO_SOURCE;',
     'process.argv[1] = process.argv[2];',
     "await import('data:text/javascript,' + encodeURIComponent(source));",
   ].join('\n');
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', wrapper, script, vendor], {
     encoding: 'utf8',
-    env: { HOME: home, USERPROFILE: home, TEST_HOME: home, UNDO_SOURCE: script, XDG_CONFIG_HOME: xdg },
+    env: { HOME: home, USERPROFILE: home, UNDO_SOURCE: script, XDG_CONFIG_HOME: xdg },
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.existsSync(vendor), false);

@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// PowerShell 7 (pwsh) runs the ci-downloads.json helper test; without it that test skips with the reason (#767).
+const noPwsh = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0']).error ? 'pwsh not on PATH' : false;
 
 // Job keys are the two-space keys under `jobs:`; a `strategy.matrix` on the job expands `<name>` as GitHub does:
 // `${{ matrix.os }}` becomes `test (macos-latest)`; a name without the interpolation gets GitHub's ` (<value>)` suffix.
@@ -73,7 +75,7 @@ test('branch-protection.md has no stale check list or filters', () => {
   assert.doesNotMatch(doc, /test \(ubuntu-latest, 22\)|"real-claude"|"real-opencode"|changes` in `\.github\/workflows\/ci\.yml`|check-name guard/);
 });
 
-test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries)', () => {
+test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries)', { skip: noPwsh }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-sha-'));
   try {
     const file = path.join(dir, 'rtk.zip');
@@ -89,9 +91,8 @@ test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file f
       `try { Assert-FileSha256 '${dir}' '${good}'; "folder-ok" } catch { "folder-fail" }`,
       `try { Assert-FileSha256 '${file}' ''; "nullpin-ok" } catch { "nullpin-fail" }`,
     ].join('; ');
-    // Only one pwsh start: the probe and the three assertions run in one process. A missing helper must stop the run.
+    // Only one pwsh start: the probe and the three assertions run in one process.
     const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${ps}`], { encoding: 'utf8' });
-    assert.ok(!r.error, 'pwsh not found on PATH');
     // Get-FileHash prints uppercase hex; ci-downloads.json stores the lowercase pin, so both compare case-insensitively.
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, '', r.stderr);
