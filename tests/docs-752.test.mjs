@@ -73,8 +73,9 @@ test('README EN and ES support tables match row for row', () => {
   const es = supportTable('README.es.md');
   assert.equal(en.length, es.length, 'row count differs');
   assert.equal(en[0].length, es[0].length, 'column count differs');
-  // Same agent per row (the name is language-free), and every feature cell (✅ / ⚠️ / ➖) in the same place.
-  const name = (rows) => rows.map((r) => [...r[0].matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]).join(''));
+  // Same agent per row (the product part is language-free; "CLI & IDE" vs "CLI e IDE" is not), and every
+  // feature cell (✅ / ⚠️ / ➖) in the same place.
+  const name = (rows) => rows.map((r) => [...r[0].matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1].replace(/\s*\(.*\)$/, '')).join(''));
   assert.deepEqual(name(es), name(en));
   const marks = (rows) => rows.map((r) => r.slice(1).filter((c) => /^[✅⚠️➖]/.test(c)).join(' '));
   assert.deepEqual(marks(es), marks(en));

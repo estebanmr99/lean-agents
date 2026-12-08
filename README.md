@@ -26,13 +26,13 @@ PowerShell takes the same command. No Node.js yet? See [Bootstraps](#bootstraps)
 
 ## Supported agents (macOS and Windows)
 
-| Agent | Tier | CLI tested | IDE/app tested | macOS | Windows | Rules | Subagents | MCP tools | Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + RTK hook + tiered subagents |
-| **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Direct `node.exe` Context Mode on Windows, Git Bash `shell`, RTK plugin, `copilot-usage` TUI meter |
-| **Antigravity (CLI)** | Tier 2 | ✅ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ | ✅ | CLI tested in CI; the IDE is written but its loading needs a signed-in app. Shared `~/.gemini/config` rules, subagents, MCP, RTK |
-| **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | User `mcp.json`, `~/.copilot` rules/subagents, `--project` team mode |
-| **Cursor** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagents, RTK hook |
+| Agent | Tier | macOS | Windows | Rules | Subagents | MCP tools | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + RTK hook + tiered subagents |
+| **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Direct `node.exe` Context Mode on Windows, Git Bash `shell`, RTK plugin, `copilot-usage` TUI meter |
+| **Antigravity (CLI & IDE)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Shared `~/.gemini/config` rules, subagents, MCP, RTK |
+| **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | User `mcp.json`, `~/.copilot` rules/subagents, `--project` team mode |
+| **Cursor** | Tier 2 | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagents, RTK hook |
 
 ✅ tested in CI or verified against real binaries · ⚠️ written, IDE loading not testable headlessly · ➖ not applicable. Details and verification dates: [docs/compatibility.md](docs/compatibility.md).
 
