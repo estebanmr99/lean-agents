@@ -12,18 +12,20 @@ import { staleLeftovers } from '../scripts/lib/leftovers.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const tempHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-759-'));
 
-test('duplicateMcp: two serena installs pinned to different commits are not duplicates (#759)', () => {
+test('duplicateMcp: a version or dist-tag suffix is ignored, a git ref is kept (#759)', () => {
   const home = tempHome();
   try {
     const file = clients(home)[0].file; // claude: ~/.claude.json, keyPath mcpServers
-    fs.writeFileSync(file, JSON.stringify({ mcpServers: {
-      serena: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena', '@aaaaaaaaaaaa'] },
-    } }));
-    // A commit is not a version: two different commits are two different installs.
-    fs.writeFileSync(file, JSON.stringify({ mcpServers: {
-      'serena-main': { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@0123abc'] },
-      'serena-fork': { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@4567def'] },
-    } }));
+    const write = (servers) => fs.writeFileSync(file, JSON.stringify({ mcpServers: servers }));
+    // A version or tag is not part of the server identity: two versions of one package are one server.
+    write({ one: { command: 'npx', args: ['-y', 'foo@1.2.3-rc.1'] }, two: { command: 'npx', args: ['-y', 'foo@1.2.4'] } });
+    assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['one', 'two']], 'prerelease and release are one package');
+    write({ one: { command: 'npx', args: ['-y', 'foo@stable'] }, two: { command: 'npx', args: ['-y', 'foo@1.0.0'] } });
+    assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['one', 'two']], 'a dist-tag is a version');
+    // A git ref (or bare URL) is part of the identity: the same URL twice is one server, different refs are not.
+    write({ a: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@0123abc'] }, b: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@0123abc'] } });
+    assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['a', 'b']], 'the same git URL is one server');
+    write({ main: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@0123abc'] }, fork: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@4567def'] } });
     assert.deepEqual(duplicateMcp(home), [], 'different commit pins are not duplicates');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
@@ -69,12 +71,17 @@ test('lean-team roster: install and uninstall resolve team.json in the same dir 
       env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, LEAN_AGENTS_NODE: process.execPath },
     });
     const base = ['--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--agents', 'claude', '--tools', 'lean-team'];
-    // Keep XDG_CONFIG_HOME outside `home`: envDir then refuses it for --home and the state dir stays home/.config.
+    // envDir accepts an outside XDG_CONFIG_HOME here (HOME=home makes it the real home), so configHome would put the
+    // roster outside `home`; the roster must use home/.config/lean-agents, the same base as stateDir.
     const r = run(base);
     assert.equal(r.status, 0, r.stderr || r.stdout);
     const stateTeam = path.join(home, '.config', 'lean-agents', 'team.json');
     assert.ok(fs.existsSync(stateTeam), 'the roster is written where state.json lives, next to it');
     assert.ok(!fs.existsSync(path.join(xdg, 'lean-agents', 'team.json')), 'not in an outside XDG_CONFIG_HOME');
+    const u = run(['--uninstall', '--yes']);
+    assert.equal(u.status, 0, u.stderr || u.stdout);
+    assert.ok(!fs.existsSync(stateTeam), '--uninstall removes the roster it wrote');
+    assert.ok(!fs.existsSync(path.join(xdg, 'lean-agents', 'team.json')), 'and leaves nothing in the outside XDG dir');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(xdg, { recursive: true, force: true });
