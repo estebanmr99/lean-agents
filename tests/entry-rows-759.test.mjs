@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { availableTools, judge, plan } from '../scripts/check.mjs';
-import { previousTag, SHALLOW_NOTE, notesMarkdown, SHALLOW_MARK, toolVersionsSection } from '../scripts/release.mjs';
+import { previousTag, SHALLOW_NOTE, notesMarkdown, SHALLOW_MARK, toolVersionsSection, pinsAtPreviousTag } from '../scripts/release.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -56,7 +56,7 @@ function seedFailedUndo(root) {
   const { bin, nvmDir } = fakeNvm(home);
   // The stub node reads LEAN_TEST_STEPS: the second run (--verbose) names the new copy without moving the old one, so
   // the old copy is still there to be undone.
-  const e = { PATH: bin, HOME: home, USER, NVM_DIR: nvmDir, LEAN_AGENTS_NODE: '22.20.0', LEAN_TEST_STEPS: 'context-mode' };
+  const e = { PATH: bin, HOME: home, USERPROFILE: home, USER, NVM_DIR: nvmDir, LEAN_AGENTS_NODE: '22.20.0', LEAN_TEST_STEPS: 'context-mode' };
   const lean = (...args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', '--network', 'on', ...args], { encoding: 'utf8', env: e });
   const init = lean('--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk,context-mode');
   assert.equal(init.status, 0, init.stderr);
@@ -64,8 +64,11 @@ function seedFailedUndo(root) {
   // The old copy is the fake Node 22.20.0 in this nvm, not the Node running the tests.
   s.leanNode = { version: '22.20.0', path: path.join(nvmDir, 'versions', 'node', 'v22.20.0', 'bin', 'node') };
   // The undo output carries both, and the desc names the user on its own (outside the home path): a fix that masks only
-  // the home path would still leak the name.
-  const script = `console.log('failed under ${home} for user ${USER}'); console.error('failed under ${home} for user ${USER}'); process.exit(1)`;
+  // the home path would still leak the name. MARKER is built inside the child, so it never appears in the argv.
+  const script = `console.log('failed under ${home} for user ${USER}'); console.error('failed under ${home} for user ${USER}');\n`
+    + `const m = ['child', 'marker', ${JSON.stringify(home)}].join('-');\n`
+    + `console.log('marker ' + m);\n`
+    + 'process.exit(1)';
   s.commands.push({ tool: 'context-mode', desc: `install context-mode on Node 22.20.0 for ${home} (user ${USER})`, run: [], undo: [[process.execPath, '-e', script]], ok: true });
   // The new copy is already there, so its install is skipped and the old copy is the one step this run undoes.
   const newPkg = path.join(nvmDir, 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'context-mode', 'package.json');
@@ -76,10 +79,10 @@ function seedFailedUndo(root) {
 }
 
 // Each run's first new install moves the old copy alone, so the three runs take a freshly seeded home each.
-function failedUndoRun(label) {
-  const root = fs.mkdtempSync(path.join(os.homedir(), '.lean759-'));
+function failedUndoRun() {
+  // Never under the real HOME: a throwaway root in the OS temp dir, which the child also gets as HOME and USERPROFILE.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lean759-'));
   const { home, lean } = seedFailedUndo(root);
-  // On macOS os.tmpdir() is /var/folders/..., which the redaction already masks, so a redaction test there would pass anyway.
   const leaks = (out) => out.includes(home) || out.includes(root) || new RegExp(`\\b${USER}\\b`).test(out);
   return { home, root, leaks, run: lean, done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
@@ -92,7 +95,11 @@ test('#759: a failed undo prints its output with the home path and user name red
     const r = t.run();
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /failed under/, r.stdout);
-    assert.ok(!t.leaks(r.stdout), `leaked the home path or user name:\\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stdout), `leaked the home path or user name:\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stderr), `stderr leaked the home path or user name:\n${r.stderr}`);
+    // The child printed a marker it built itself around the home path: it reaches the terminal, masked.
+    assert.match(r.stdout, /marker child-marker-~/i, r.stdout);
+    assert.ok(!t.leaks(r.stdout), `the child's own line leaked:\n${r.stdout}`);
   } finally { t.done(); }
 });
 
@@ -100,11 +107,11 @@ test('#759: --verbose shows a failed undo with the home path and user name redac
   const t = failedUndoRun();
   try {
     const r = t.run('--verbose');
-    fs.writeFileSync('/tmp/vout.txt', r.stdout + '\n@@STDERR@@\n' + r.stderr);
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /failed under/, r.stdout);
     assert.match(r.stdout, /could not remove the old/, r.stdout);
-    assert.ok(!t.leaks(r.stdout), `--verbose leaked:\\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stdout), `--verbose leaked:\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stderr), `--verbose stderr leaked:\n${r.stderr}`);
   } finally { t.done(); }
 });
 
@@ -116,12 +123,13 @@ test('#759: --json reports a failed undo with the home path and user name redact
     const out = JSON.parse(r.stdout);
     assert.ok(out.errors.some((x) => /could not remove the old/.test(x)), JSON.stringify(out.errors));
     for (const x of out.errors) assert.ok(!t.leaks(x), `--json error leaked: ${x}`);
-    assert.ok(!t.leaks(r.stdout), `--json leaked:\\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stdout), `--json leaked:\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stderr), `--json stderr leaked:\n${r.stderr}`);
   } finally { t.done(); }
 });
 
 // Extra case: the dry-run plan, where printJson writes the machine-readable one.
-test('#759: the --json plan of an old Node copy hides the home path and user name', { skip: `${POSIX_ONLY.skip}`.replace('false', '') || false }, () => {
+test('#759: the --json plan of an old Node copy hides the home path and user name', POSIX_ONLY, () => {
   const t = failedUndoRun();
   try {
     const dry = JSON.parse(t.run('--dry-run', '--json').stdout);
@@ -129,6 +137,26 @@ test('#759: the --json plan of an old Node copy hides the home path and user nam
     assert.ok(plan.length, JSON.stringify(dry.commands.map((c) => c.desc)));
     // The machine-readable plan masks home paths only: whole-word masking would mangle a runnable argv (item 3).
     assert.ok(!JSON.stringify(plan).includes(t.home), `--dry-run --json leaked the home path:\n${JSON.stringify(plan)}`);
+  } finally { t.done(); }
+});
+
+// The branch that runs an undo for a copy that is *already there* (`there`): its output must be masked too (item 4).
+test('#759: an undo of a copy that is already there masks the home path and user name', POSIX_ONLY, () => {
+  const t = failedUndoRun();
+  try {
+    const s = JSON.parse(fs.readFileSync(stateFile(t.home), 'utf8'));
+    const c = s.commands.find((x) => x.tool === 'context-mode' && x.undo?.length);
+    // Pretend the package is present under the old Node, so the run takes the `there` path instead of a plain step.
+    const present = path.join(t.home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'context-mode', 'package.json');
+    fs.mkdirSync(path.dirname(present), { recursive: true });
+    fs.writeFileSync(present, '{}');
+    fs.writeFileSync(stateFile(t.home), JSON.stringify(s, null, 2));
+    // The plan carries the old desc; the engine's own old-Node command is built from the saved record.
+    const r = t.run('--verbose');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /could not remove the old/, r.stdout);
+    assert.ok(!t.leaks(r.stdout), `the there-branch leaked:\n${r.stdout}`);
+    assert.ok(!t.leaks(r.stderr), `the there-branch leaked on stderr:\n${r.stderr}`);
   } finally { t.done(); }
 });
 
@@ -160,6 +188,20 @@ test('#759: a shallow clone says why the tool-version table is missing', () => {
   assert.equal(table(null), '');
   assert.doesNotMatch(notesMarkdown(`## [2.5.0] - 2026-12-09\n\n${notes}\n`, '2.5.0', null, next), /Tool versions/);
 });
+// A shallow checkout whose only tag is the one being released: `git show <tag>:core/pins.json` fails there, and the
+// run is still a shallow clone, so the notes must carry SHALLOW_NOTE instead of an empty table.
+test('#759: a shallow checkout of the released tag itself says why the tool-version table is missing', () => {
+  const git = (args) => {
+    if (args[0] === 'tag') return 'v2.5.0\n';
+    if (args[0] === 'rev-parse') return 'true\n';
+    throw new Error('fatal: path core/pins.json does not exist in v2.5.0');
+  };
+  assert.equal(pinsAtPreviousTag('2.5.0', git), SHALLOW_MARK);
+  // Not shallow: the same failure is a tag from before core/pins.json existed, and the table is simply skipped.
+  const old = (args) => (args[0] === 'rev-parse' ? 'false\n' : git(args));
+  assert.equal(pinsAtPreviousTag('2.5.0', old), null);
+});
+
 test('#759: judge fails when every check is skipping', () => {
   // main() judges only real results: on a machine without bash and shellcheck, plan(['node']) has two node steps.
   assert.equal(judge([]).ok, false, `all-skip run counted as ok: ${JSON.stringify(judge([]))}`);

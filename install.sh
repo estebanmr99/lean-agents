@@ -142,7 +142,7 @@ install_node_tarball() {
   say "Node.js installed in $NODE_DIR (remove that folder to undo)."
 }
 
-# Hands the engine a Node.js it may use but must not count as the user's own: the tools still get Node 24 under nvm.
+# Puts the private Node.js first on PATH and points npm's global prefix away from it when npm would install there.
 use_private_node() {
   export PATH="$NODE_DIR/bin:$PATH"
   # Global npm installs (agent CLIs, tools) must not land in the private folder, which `remove it to undo` deletes.

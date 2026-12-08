@@ -61,15 +61,17 @@ export function notesMarkdown(changelog, version, prev, nextPins) {
   return `${[releaseNotes(changelog, version), section].filter(Boolean).join('\n\n')}\n`;
 }
 
-function pinsAtPreviousTag(version) {
-  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+// A shallow checkout of the tag itself still lists that tag, so `git show <sha>:core/pins.json` can fail there while
+// `--is-shallow-repository` says true: both mean the same thing as no tags at all.
+export function pinsAtPreviousTag(version, git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) {
   let tags;
   try { tags = git(['tag', '--list', 'v*']).split('\n'); } catch (e) { console.log(`note: no tool-version table: git has no tags here (${e.code ?? e.message})`); return null; }
+  const shallow = () => { try { return git(['rev-parse', '--is-shallow-repository']).trim() === 'true'; } catch { return false; } };
   const tag = previousTag(tags, version);
   if (!tag && !tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) { console.log('note: no tool-version table: this checkout has no release tags (a shallow clone); the notes.md says so'); return SHALLOW_MARK; }
   try {
-    return tag ? JSON.parse(git(['show', `${tag}:core/pins.json`])) : null;
-  } catch { return null; } // a tag from before core/pins.json existed: the notes just skip the table
+    return tag ? JSON.parse(git(['show', `${tag}:core/pins.json`])) : shallow() ? SHALLOW_MARK : null;
+  } catch { return shallow() ? SHALLOW_MARK : null; } // shallow: the tag has no earlier pins here; otherwise a tag from before core/pins.json existed
 }
 
 // Needs `npm ci --omit=dev` first: the tarball bundles node_modules.

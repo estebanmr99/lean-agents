@@ -628,8 +628,7 @@ function jsonEdits(f, home) {
 function printJson(o, planned, commands, behind, retiring = []) {
   // Shared helpers: case-insensitive on Windows, so a `c:\` path cannot leak a `C:\` home (#717).
   const rel = (t) => homeRel(t, o.home);
-  // A desc or argv can carry the home path or the user name (an old Node copy's command): the JSON masks both.
-  // Paths only: the JSON is machine-read, so whole-word user/host masking would mangle argv a consumer runs.
+  // Paths only: the machine-readable plan is run by a consumer, so masking the user or host word would mangle argv.
   const inText = (t) => tilde(t, o.home);
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
@@ -926,6 +925,13 @@ async function install(o) {
     } finally { if (applied || files.length) save(); }
     const report = [];
     const errors = [];
+    // Buffers a command's own stdout and stderr for the old Node copy's undo, which prints the home and the user name.
+    const drainInto = (buf) => (stdout, stderr) => {
+      for (const s of [stdout, stderr]) {
+        const t = String(s ?? '');
+        if (t) buf.push(...t.split(/\r?\n/).filter(Boolean));
+      }
+    };
     if (o.exec) {
       for (const [i, c] of commands.entries()) {
         if (prereqSkip(c, behind) || pinSkip(c, behind, done)) continue;
@@ -944,7 +950,11 @@ async function install(o) {
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
           if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
-          if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(redactText(tilde(l, o.home), { home: o.home })), env: c.env, json: o.json, logFile, tail }))) {
+          // Same masking as a plain step: the undo's argv and its own output can carry the home path and the user name.
+          const undoBuf = [];
+          const undoOk = c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => undoBuf.push(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail, capture: drainInto(undoBuf) }));
+          if (undoBuf.length) console.log(redactText(undoBuf.join('\n'), { home: o.home }));
+          if (!undoOk) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
             const why = redactText(`could not remove the old ${c.desc}`, { home: o.home });
             console.log(`  ! ${why}; left as it is.`);
@@ -962,14 +972,12 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
-        // An old Node copy's undo argv can carry the home path and the user name (#759).
         // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
         const plain = (l) => console.log(redactText(tilde(l, o.home), { home: o.home }));
-        let logBuf = [];
-        const drain = (s2) => { const t = String(s2 ?? ''); if (t) logBuf.push(...t.split(/\r?\n/).filter(Boolean)); };
+        const logBuf = [];
         const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
-        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, ...(c.removeCmdDesc && { capture: drain }) }); });
+        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) }); });
         if (logBuf.length) console.log(redactText(logBuf.join('\n'), { home: o.home }));
         // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
         const newBin = !ok ? null

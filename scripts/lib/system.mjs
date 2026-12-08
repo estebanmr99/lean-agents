@@ -373,10 +373,11 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, captur
   log(`  $ ${argv.join(' ')}`);
   if (dryRun) return true;
   const isSkills = argv.some((a) => /^skills@/.test(a));
-  const r = isSkills
+  // `capture` gets the caller both streams as text, so it pipes them instead of inheriting either.
+  const piped = json || Boolean(capture) || isSkills;
+  const r = piped
     ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...allowedEnv(), ...env } })
-    // `capture` needs the child's output as text, so stderr is piped even in a mode that would inherit it.
-    : spawnFor(argv, { stdio: ['ignore', json || capture ? 2 : 'inherit', json || capture ? 2 : 'inherit'], env: { ...allowedEnv(), ...env } });
+    : spawnFor(argv, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...allowedEnv(), ...env } });
   if (capture) {
     capture(r.stdout, r.stderr);
   } else if (isSkills) {
