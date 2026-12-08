@@ -5,6 +5,12 @@ import { redactText } from './redact.mjs';
 const MAX_ITEMS = 8;
 const RUN = 'npx -y lean-agents@latest';
 
+// Profile `none`: shown after an install and on the page. A model: line in agents/*.md is lost on --update, opencode.jsonc keeps it.
+export const MANUAL_MODEL = {
+  en: 'OpenCode profile is none: subagents use your main model until you set `model` on each subagent. Use `agents.<name>.model` in `~/.config/opencode/opencode.jsonc`; a `model:` line in `~/.config/opencode/agents/*.md` also works, but `--update` rewrites those files.',
+  es: 'El perfil de OpenCode es none: los subagentes usan tu modelo principal hasta que pongas `model` en cada subagente. Usa `agents.<name>.model` en `~/.config/opencode/opencode.jsonc`; una línea `model:` en `~/.config/opencode/agents/*.md` también sirve, pero `--update` reescribe esos archivos.',
+};
+
 const TEXT = {
   en: {
     title: 'lean-agents install',
@@ -14,10 +20,11 @@ const TEXT = {
     next: 'Next steps',
     steps: ['Restart your agents.', 'Log in to your providers in each agent.', `Run \`${RUN} --doctor\` to check the install.`],
     how: 'How to use',
-    howIntro: `Your agent now has shared rules, cheap subagents and your tools. Run with \`${RUN}\`:`,
+    howIntro: (cheap) => `Your agent now has shared rules, ${cheap ? 'cheap ' : ''}subagents and your tools. Run with \`${RUN}\`:`,
     cmds: [['--doctor', 'check the install'], ['--update', 'update pinned tools'], ['--add-tools <list>', 'add tools'], ['--remove-tools <list>', 'remove tools'], ['--uninstall', 'undo everything']],
     updates: 'Updates',
-    updatesText: 'Auto-update is off for every pinned tool, so versions stay the ones CI tested. Update when you want with `--update`.',
+    updatesText: 'lean-agents turns auto-update off where a tool has a setting for it (unless you pass `--auto-update off`, a value you set yourself stays); some tools have none and can update themselves. Update when you want with `--update`.',
+    keptText: 'You kept auto-updates on, so versions can move on their own. `--update` applies the lean-agents pins.',
   },
   es: {
     title: 'Instalación de lean-agents',
@@ -27,10 +34,11 @@ const TEXT = {
     next: 'Próximos pasos',
     steps: ['Reinicia tus agentes.', 'Inicia sesión con tu proveedor en cada agente.', `Ejecuta \`${RUN} --doctor\` para revisar la instalación.`],
     how: 'Cómo usarlo',
-    howIntro: `Tu agente ya tiene reglas compartidas, subagentes baratos y tus herramientas. Ejecuta con \`${RUN}\`:`,
+    howIntro: (cheap) => `Tu agente ya tiene reglas compartidas, subagentes${cheap ? ' baratos' : ''} y tus herramientas. Ejecuta con \`${RUN}\`:`,
     cmds: [['--doctor', 'revisa la instalación'], ['--update', 'actualiza lo fijado'], ['--add-tools <lista>', 'añade herramientas'], ['--remove-tools <lista>', 'quita herramientas'], ['--uninstall', 'deshace todo']],
     updates: 'Actualizaciones',
-    updatesText: 'La actualización automática está apagada en cada herramienta fijada, así las versiones son las que probó CI. Actualiza cuando quieras con `--update`.',
+    updatesText: 'lean-agents apaga la actualización automática donde la herramienta tiene un ajuste para ello (salvo con `--auto-update off`, un valor que pusiste tú se conserva); algunas no lo tienen y pueden actualizarse solas. Actualiza cuando quieras con `--update`.',
+    keptText: 'Dejaste las actualizaciones automáticas encendidas, así que las versiones pueden cambiar solas. `--update` aplica las versiones fijadas por lean-agents.',
   },
 };
 
@@ -58,11 +66,16 @@ export function renderSummary({ state, version, home }) {
     return items.length > MAX_ITEMS ? `${shown} ${esc(x.more(items.length - MAX_ITEMS))}` : shown;
   };
   const cmds = state.commands ?? [];
+  const agents = state.options?.agents ?? [];
+  const manual = agents.includes('opencode-v2') && !state.options.profile;
+  // Cursor subagents inherit the chat model, and so do OpenCode ones without a profile.
+  const cheap = !manual && !agents.includes('cursor');
+  const steps = manual ? [...x.steps, MANUAL_MODEL[lang]] : x.steps;
   const rows = [
-    `<li>${esc(x.agents)}: ${list(state.options?.agents ?? [])}</li>`,
+    `<li>${esc(x.agents)}: ${list(agents)}</li>`,
     `<li>${esc(x.tools)}: ${list(state.options?.tools ?? [])}</li>`,
     `<li>${esc(x.commands)}: ${list(cmds.filter((c) => c.ok).map((c) => c.desc))}</li>`,
-    `<li>${esc(x.files((state.files ?? []).length))}</li>`,
+    `<li>${esc(x.files(new Set((state.files ?? []).map((f) => f.path)).size))}</li>`,
   ];
   const bad = cmds.filter((c) => !c.ok).map((c) => c.desc);
   if (bad.length) rows.push(`<li class="bad">${esc(x.failed)}: ${list(bad)}</li>`);
@@ -80,9 +93,9 @@ export function renderSummary({ state, version, home }) {
 <main>
 <h1>${esc(x.title)} ${esc(version)}</h1>
 <section><h2>${esc(x.summary)}</h2><ul>${rows.join('')}</ul></section>
-<section><h2>${esc(x.next)}</h2><ol>${x.steps.map((s) => `<li>${md(s)}</li>`).join('')}</ol></section>
-<section><h2>${esc(x.how)}</h2><p>${md(x.howIntro)}</p><ul>${x.cmds.map(([c, d]) => `<li><code>${esc(c)}</code> ${esc(d)}</li>`).join('')}</ul></section>
-<section><h2>${esc(x.updates)}</h2><p>${md(x.updatesText)}</p></section>
+<section><h2>${esc(x.next)}</h2><ol>${steps.map((s) => `<li>${md(s)}</li>`).join('')}</ol></section>
+<section><h2>${esc(x.how)}</h2><p>${md(x.howIntro(cheap))}</p><ul>${x.cmds.map(([c, d]) => `<li><code>${esc(c)}</code> ${esc(d)}</li>`).join('')}</ul></section>
+<section><h2>${esc(x.updates)}</h2><p>${md(state.options?.keepUpdater ? x.keptText : x.updatesText)}</p></section>
 </main>
 </body>
 </html>

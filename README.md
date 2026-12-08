@@ -130,7 +130,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--privacy standard\|strict` | Same as `--network on` (`standard`) or `--network off` (`strict`) |
 | `--network on\|off` | Preset for telemetry, auto-updates, and other outbound calls |
 | `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Override a single network category |
-| `--profile <name>` | Model profile for OpenCode 2 (`github-copilot`, `vertex-gemini`, `anthropic-api`, `opencode-go`, `openai-api`, `none`) |
+| `--profile <name>` | Model profile for OpenCode 2 (`github-copilot` or `none`). With `none`, set `model` on each subagent yourself (`agents.<name>.model` in `~/.config/opencode/opencode.jsonc`). Any other name, including a saved one on `--update`, stops with exit code 1 and changes nothing |
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
 | `--install-terminal warp\|orca\|both` | Experimental: also install the app (macOS and Windows; pinned, SHA256-checked, except Warp on macOS via the Homebrew cask) and keep it current on `--update` |
@@ -152,6 +152,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
+| `--no-mcp` | With `--doctor`: run no `mcp list` (it starts your MCP servers) and no `npx codeburn`; those rows say skipped |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |

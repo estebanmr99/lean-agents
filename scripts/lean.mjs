@@ -22,7 +22,7 @@ import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOp
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
-import { renderSummary, canOpen, openArgv } from './lib/summary-html.mjs';
+import { renderSummary, canOpen, openArgv, MANUAL_MODEL } from './lib/summary-html.mjs';
 import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld, rtkUpdateAdvice, isSameStep } from './lib/pins.mjs';
 import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
@@ -43,6 +43,7 @@ const ADAPTERS = {
   cursor: cursorAdapter,
 };
 const FIXED_PROFILE = { claude: 'claude-subscription', antigravity: 'antigravity', 'vscode-copilot': 'github-copilot' };
+const OPENCODE_PROFILES = ['github-copilot', 'none'];
 const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'cursor-agent', antigravity: 'agy' };
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
 
@@ -122,6 +123,7 @@ function parseArgs(argv) {
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
+      case '--no-mcp': o.noMcp = true; break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -147,7 +149,7 @@ const HELP = `Usage: lean-agents [options]
   --privacy standard|strict  Same as --network on / --network off
   --network on|off       Preset for telemetry, auto-updates and other outbound calls
   --telemetry on|off, --auto-update on|off, --outbound on|off
-  --profile <name>       Model profile for OpenCode 2 (see profiles/)
+  --profile github-copilot|none  Model profile for OpenCode 2 (none: set the subagent models yourself)
   --lang en|es           Language for rules and replies
   --terminal warp|orca|both|none
   --install-terminal warp|orca|both  Experimental, not CI-proven: also install the app (macOS/Windows) and keep it updated
@@ -171,6 +173,7 @@ const HELP = `Usage: lean-agents [options]
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
   --uninstall            Undo everything lean-agents changed
   --doctor               Check the install
+  --no-mcp               With --doctor: run no mcp list and no npx codeburn
   --usage                Print GitHub Copilot credits left (one gh call, no model request)
   --version              Print the lean-agents version
 `;
@@ -471,9 +474,11 @@ async function choose(o, saved) {
   if (o.tools.includes('context-mode') && !o.project) o.bun ??= saved?.bun ?? (bunPresent(o.home) || yesNo(await p.ask('Install Bun so Context Mode runs faster?', 'y')));
   o.lang ??= saved?.lang ?? (await p.select({ ask: 'Language for rules and replies (en/es)?', message: 'Language for rules and replies', options: [{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }], def: 'en' }));
   if (o.agents.includes('opencode-v2') && !o.profile) {
-    const profiles = ['github-copilot', 'vertex-gemini', 'anthropic-api', 'opencode-go', 'openai-api', 'none'];
+    const profiles = OPENCODE_PROFILES;
     o.profile = saved?.agents?.includes('opencode-v2') ? saved.profile ?? 'none' : (await p.select({ ask: `OpenCode model profile (${profiles.join(', ')})?`, message: 'OpenCode model profile', options: profiles.map((v) => ({ value: v })), def: 'none' }));
   }
+  // Passed, typed or saved by an older release: stop before anything is written, so no subagent silently loses its model.
+  if (o.profile && !OPENCODE_PROFILES.includes(o.profile)) throw new Error(`OpenCode profile "${o.profile}" is unknown or was removed: only github-copilot and none are offered. Nothing was changed. Run again with --profile github-copilot, or --profile none and set the models yourself.`);
   if (o.profile === 'none') o.profile = null;
   o.shell ??= saved?.shell ?? 'git-bash';
   return p;
@@ -583,13 +588,36 @@ function retiringPaths(state, o) {
     .map((f) => f.path);
 }
 
+// What a JSON file edit changes, for --dry-run --json. A user's old value can hold a secret, so it is redacted by key and by text.
+function jsonEdits(f, home) {
+  const secret = /key|token|secret|pass|pwd|auth|cookie|session|credential/i;
+  const secretFlag = /^--?[\w-]*(?:key|token|secret|pass|pwd|auth|cookie)[\w-]*$/i;
+  // `hidden`: inside a whole env or headers object, where any name can hold a secret.
+  const clean = (v, hidden = false) => {
+    if (Array.isArray(v)) return v.map((x, i) => (secretFlag.test(v[i - 1]) ? '[redacted]' : clean(x, hidden)));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [redactText(k, { home }), secret.test(k) ? '[redacted]' : clean(x, hidden || /^(env|environment|headers)$/i.test(k))]));
+    if (hidden) return '[redacted]';
+    return typeof v === 'string' ? redactText(v.replace(/(--?[\w-]*(?:key|token|secret|pass|pwd|auth|cookie)[\w-]*\s+)\S+/gi, '$1[redacted]'), { home }) : v ?? null;
+  };
+  return f.applied.map((e) => {
+    const key = e.path.join('.');
+    // plan() drops `previous` for a legacy entry it moves for good, so read that one from the file.
+    const previous = e.upgraded ? e.previous ?? e.path.reduce((v, k) => v?.[k], parse(f.before, [], { allowTrailingComma: true })) : e.previous;
+    const [old, next] = e.mode === 'arrayAdd' ? [e.replaced, e.value]
+      : e.mode === 'arrayRemove' ? [e.value]
+        : e.mode === 'remove' ? [previous] : [previous, e.value];
+    const safe = (v) => (secret.test(key) && v != null ? '[redacted]' : clean(v));
+    return { key: redactText(key, { home }), mode: e.mode ?? 'set', old: safe(old), new: safe(next) };
+  });
+}
+
 function printJson(o, planned, commands, behind, retiring = []) {
   const rel = (t) => (t.startsWith(o.home + path.sep) || t === o.home ? `~${t.slice(o.home.length)}` : t);
   const inText = (t) => t.split(o.home).join('~');
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
     gh: !!o.gh, bun: !!o.bun, network: o.network,
-    files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null })),
+    files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null, ...(f.applied && { edits: jsonEdits(f, o.home) }) })),
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
     commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
     ...(behind && { behind }),
@@ -943,6 +971,7 @@ async function install(o) {
     deferredLine();
     if (o.project) return console.log('Next: review and commit these files. Each teammate runs the installer once for the tools (rtk, context-mode, ...).');
     console.log('Next: restart your agents, log in to your providers, then run --doctor.');
+    if (o.agents.includes('opencode-v2') && !o.profile) console.log(MANUAL_MODEL.en);
     const shell = shellNotice();
     if (shell) console.log(shell.text);
     const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents });
@@ -963,7 +992,8 @@ function summaryPage(o) {
   if (!state) return;
   const file = path.join(stateDir(o.home), 'summary.html');
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-  writePrivate(file, renderSummary({ state, version, home: o.home }));
+  // o.tools, not the saved choice: a tool this run skipped is not on the page.
+  writePrivate(file, renderSummary({ state: { ...state, options: { ...state.options, tools: o.tools } }, version, home: o.home }));
   console.log(`Summary page: ${tilde(file, o.home)}`);
   if (canOpen({ json: o.json, dryRun: o.dryRun, tty: process.stdin.isTTY && process.stdout.isTTY })) quiet(openArgv(process.platform, file), 15000);
 }
@@ -1177,7 +1207,7 @@ async function main() {
   if (o.command === 'help') return console.log(HELP);
   if (o.command === 'version') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
   if (o.command === 'doctor') {
-    return process.exit(doctor({ home: o.home, state: readState(o.home), exec: o.exec, nodeVersion: NODE_VERSION, json: o.json }) ? 0 : 1);
+    return process.exit(doctor({ home: o.home, state: readState(o.home), exec: o.exec, nodeVersion: NODE_VERSION, json: o.json, noMcp: o.noMcp }) ? 0 : 1);
   }
   if (o.command === 'usage') {
     const network = { ...(o.networkPreset ? preset(o.networkPreset) : fromPrivacy(o.privacy) ?? readState(o.home)?.options.network ?? {}), ...o.networkFlags };

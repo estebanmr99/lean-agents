@@ -898,3 +898,13 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
 | OpenCode 2 (`opencode-v2`, pin `2.2.7`) | Download `opencode-{darwin-arm64,darwin-x64,windows-x64,windows-arm64}.zip` from `anomalyco/opencode` tag `v2.2.7`, verify SHA256, extract binary, write `.lean-owner` hash marker (+ HKCU `Path` edit on Windows). **VERIFY** in CI (`tests/real-native.sh`, `tests/real-native.ps1`) | Release `SHA256SUMS` / GitHub asset digests in `core/pins.json` | `~/.opencode/bin/opencode` (Windows `%USERPROFILE%\.opencode\bin\opencode.exe`) | Remove binary only if its SHA256 still matches `.lean-owner` (plus `.lean-path` on Windows) | `gh api repos/anomalyco/opencode/releases/tags/v2.2.7` | 2026-12-05 |
 
 On macOS, lean-agents also adds a reversible marked `PATH` block for `~/.local/bin` and `~/.opencode/bin` to `~/.zshrc` and `~/.bashrc` (removed by `--uninstall`).
+
+## OpenCode subagent models and profiles (#725)
+
+| Claim | Source | Date |
+|---|---|---|
+| A subagent with no configured model inherits the parent session's model; `model` is accepted in Markdown frontmatter and in `agents.<id>` in the config file; an `agents.<id>` entry merges with the Markdown agent of the same ID | [OpenCode agents docs](https://opencode.ai/docs/agents) | 2026-12-07 |
+| **VERIFY:** with a real OpenCode 2 binary, that `agents.<name>.model` in `opencode.jsonc` applies to a lean-agents Markdown subagent | not run | 2026-12-07 |
+
+- lean-agents offers only `github-copilot` and `none` for OpenCode 2. A removed or unknown name, passed with `--profile` or saved by an older release, stops with exit code 1 before any change.
+- `--update` rewrites the managed files in `~/.config/opencode/agents/`, so a `model:` line added there is lost; `agents.<name>.model` in the config file is kept.
