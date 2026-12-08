@@ -88,6 +88,7 @@ test('reports trust source and set / not set / file exists for env CA, PEM setti
   assert.match(byItem['network trust (antigravity extension)'].detail, /http\.proxy=set/);
 
   assert.match(byItem['network trust (antigravity background server)'].detail, /trust: system/);
+  assert.match(byItem['network trust (antigravity background server)'].detail, /reported: uses system trust, not the extension PEM setting \(VERIFY\)/);
   assert.match(byItem['network trust (antigravity background server)'].detail, /proxy env=set/);
 
   assert.match(byItem['network trust (vscode-copilot extension)'].detail, /trust: system \+ env CA/);
@@ -214,3 +215,45 @@ test('existing failed probe attaches only redacted failure class to the matching
   // No new network calls (e.g. curl/models/fetch) were added by trust rows.
   assert.equal(calls.some((argv) => argv.includes('models') || argv[0] === 'curl'), false);
 });
+
+test('reads antigravity.caCertificates from Antigravity user-data dir on macOS and win32 with APPDATA', (t) => {
+  const macHome = makeTempHome(t);
+  const macPem = path.join(macHome, 'ag-mac.pem');
+  fs.writeFileSync(macPem, 'FAKE');
+  writeVscodeSettings(macHome, 'darwin', { 'antigravity.caCertificates': macPem }, 'Antigravity');
+
+  const macRows = trustRows({ home: macHome, env: {}, platform: 'darwin' });
+  const macExt = macRows.find((r) => r.item === 'network trust (antigravity extension)');
+  assert.equal(macExt.status, 'ok');
+  assert.match(macExt.detail, /antigravity\.caCertificates=set \(file exists\)/);
+
+  const winHome = makeTempHome(t);
+  const appData = path.join(winHome, 'CustomAppData');
+  const winPem = path.join(winHome, 'ag-win.pem');
+  fs.writeFileSync(winPem, 'FAKE');
+  const agUserDir = path.join(appData, 'Antigravity', 'User');
+  fs.mkdirSync(agUserDir, { recursive: true });
+  fs.writeFileSync(path.join(agUserDir, 'settings.json'), JSON.stringify({ 'antigravity.caCertificates': winPem }));
+
+  const winRows = trustRows({ home: winHome, env: { APPDATA: appData }, platform: 'win32' });
+  const winExt = winRows.find((r) => r.item === 'network trust (antigravity extension)');
+  assert.equal(winExt.status, 'ok');
+  assert.match(winExt.detail, /antigravity\.caCertificates=set \(file exists\)/);
+  assert.equal(winExt.detail.includes('ag-win.pem'), false);
+});
+
+test('does not attribute bare agent binary failures to cursor CLI', (t) => {
+  const home = makeTempHome(t);
+  const rows = trustRows({
+    home,
+    env: {},
+    platform: 'darwin',
+    probes: [
+      { argv: ['agent', '--version'], result: { ok: false, out: 'Error: getaddrinfo ENOTFOUND example.invalid' } },
+    ],
+  });
+  const cursorRow = rows.find((r) => r.item === 'network trust (cursor CLI)');
+  assert.equal(cursorRow.status, 'ok');
+  assert.doesNotMatch(cursorRow.detail, /last probe failed/);
+});
+

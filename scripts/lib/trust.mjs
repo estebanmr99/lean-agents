@@ -37,28 +37,35 @@ function fileState(value, fsx) {
   return { state: exists ? 'set (file exists)' : 'set (file missing)', missing: !exists };
 }
 
-function vscodeSettingsPaths({ home, platform, env }) {
-  const editions = ['Code', 'Code - Insiders'];
+function winAppData({ home, env }) {
+  if (env.APPDATA) {
+    const resolvedHome = path.resolve(home);
+    const resolvedAppData = path.resolve(env.APPDATA);
+    if (home === os.homedir() || resolvedAppData === resolvedHome || resolvedAppData.startsWith(resolvedHome + path.sep)) {
+      return env.APPDATA;
+    }
+  }
+  return path.join(home, 'AppData', 'Roaming');
+}
+
+function editorSettingsPaths({ home, platform, env, editions }) {
   const baseFor = (edition) => {
     if (platform === 'darwin') return path.join(home, 'Library', 'Application Support', edition, 'User', 'settings.json');
-    if (platform === 'win32') {
-      const appData = home === os.homedir() && env.APPDATA ? env.APPDATA : path.join(home, 'AppData', 'Roaming');
-      return path.join(appData, edition, 'User', 'settings.json');
-    }
+    if (platform === 'win32') return path.join(winAppData({ home, env }), edition, 'User', 'settings.json');
     const cfg = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, '.config');
     return path.join(cfg, edition, 'User', 'settings.json');
   };
   return editions.map(baseFor);
 }
 
-function readVscodeSettings({ home, platform, env, fsx }) {
+function readEditorSettings({ home, platform, env, fsx, editions, keys }) {
   const merged = {};
-  for (const file of vscodeSettingsPaths({ home, platform, env })) {
-    if (!fsx.existsSync(file)) continue;
+  for (const file of editorSettingsPaths({ home, platform, env, editions })) {
     try {
+      if (!fsx.existsSync(file)) continue;
       const data = parse(fsx.readFileSync(file, 'utf8'), [], { allowTrailingComma: true });
       if (data && typeof data === 'object' && !Array.isArray(data)) {
-        for (const key of ['antigravity.caCertificates', 'http.proxy', 'http.systemCertificates']) {
+        for (const key of keys) {
           if (merged[key] === undefined && data[key] !== undefined) merged[key] = data[key];
         }
       }
@@ -72,7 +79,7 @@ function probeCliId(argv) {
   if (bin === 'claude') return 'claude';
   if (bin === 'opencode' || bin === 'opencode2') return 'opencode-v2';
   if (bin === 'agy') return 'antigravity';
-  if (bin === 'cursor-agent' || bin === 'agent') return 'cursor';
+  if (bin === 'cursor-agent') return 'cursor';
   return null;
 }
 
@@ -94,8 +101,24 @@ export function trustRows({ home, env = process.env, platform = process.platform
   const useSysCa = env.NODE_USE_SYSTEM_CA ? 'set' : 'not set';
   const proxyEnv = hasProxy(env) ? 'set' : 'not set';
   const failures = probeFailuresByCli(probes);
-  const vs = readVscodeSettings({ home, platform, env, fsx });
-  const agyPem = fileState(vs['antigravity.caCertificates'], fsx);
+  const agySettings = readEditorSettings({
+    home,
+    platform,
+    env,
+    fsx,
+    editions: ['Antigravity', 'Code', 'Code - Insiders'],
+    keys: ['antigravity.caCertificates', 'http.proxy'],
+  });
+  const vs = readEditorSettings({
+    home,
+    platform,
+    env,
+    fsx,
+    editions: ['Code', 'Code - Insiders'],
+    keys: ['http.systemCertificates', 'http.proxy'],
+  });
+  const agyPem = fileState(agySettings['antigravity.caCertificates'], fsx);
+  const agyProxy = typeof agySettings['http.proxy'] === 'string' && agySettings['http.proxy'].trim() ? 'set' : 'not set';
   const vsProxy = typeof vs['http.proxy'] === 'string' && vs['http.proxy'].trim() ? 'set' : 'not set';
   const vsSysCert = typeof vs['http.systemCertificates'] === 'boolean' ? 'set' : 'not set';
 
@@ -123,12 +146,12 @@ export function trustRows({ home, env = process.env, platform = process.platform
     {
       item: 'network trust (antigravity extension)',
       status: agyPem.missing ? 'note' : 'ok',
-      detail: `trust: PEM setting (antigravity.caCertificates=${agyPem.state}); http.proxy=${vsProxy}; ${MODEL_LIST_NOTE}`,
+      detail: `trust: PEM setting (antigravity.caCertificates=${agyPem.state}); http.proxy=${agyProxy}; ${MODEL_LIST_NOTE}`,
     },
     {
       item: 'network trust (antigravity background server)',
       status: 'ok',
-      detail: `trust: system (OS trust store; does not use extension PEM setting); proxy env=${proxyEnv}; ${MODEL_LIST_NOTE}`,
+      detail: `trust: system (reported: uses system trust, not the extension PEM setting (VERIFY)); proxy env=${proxyEnv}; ${MODEL_LIST_NOTE}`,
     },
     {
       item: 'network trust (vscode-copilot extension)',
