@@ -90,13 +90,15 @@ test('manual-install lean-update tag matches package.json', () => {
   assert.deepEqual([...new Set(tags)], [`v${pkg.version}`]);
 });
 
-// Nothing from before 2.0.0 is pinned in the rollout guide: `@latest` or the pinned version instead.
-test('no team-rollout command pins a pre-2.0.0 version', () => {
+// The rollout guide uses `@<version>`/`latest`, never a fixed release or a pre-2.0.0 one, and the commit message
+// names a placeholder, not a release.
+test('team-rollout never pins a fixed release', () => {
   const stale = [];
   for (const f of ['docs/team-rollout.md', 'docs/team-rollout.es.md']) {
-    for (const m of read(f).matchAll(/lean-agents@(\d+)\.\d+\.\d+/g)) if (Number.parseInt(m[1], 10) < 2) stale.push(`${f}: ${m[0]}`);
+    for (const m of read(f).matchAll(/lean-agents@\d+\.\d+\.\d+/g)) stale.push(`${f}: ${m[0]}`);
+    for (const m of read(f).matchAll(/lean-agents to \d+\.\d+\.\d+/g)) stale.push(`${f}: ${m[0]}`);
   }
-  assert.equal(stale.length, 0, stale.join('\n'));
+  assert.deepEqual(stale, []);
 });
 
 test('docs do not point at files removed in 2.0.0', () => {
@@ -120,8 +122,13 @@ test('privacy docs no longer list the removed agents', () => {
   assert.ok(!/\| Copilot CLI \|/.test(doc), 'Copilot CLI column');
 });
 
-test('pins notes do not claim a job CI runs is not green', () => {
+test('pins notes say a job CI runs is green, and name the job', () => {
   const pins = JSON.parse(read('core/pins.json')).pins;
-  const stale = Object.entries(pins).filter(([, p]) => /real-(restored|dcp-v2)/.test(p.note ?? '') && /not yet green|not unproven/.test(p.note)).map(([k]) => k);
+  const notes = Object.entries(pins).map(([k, p]) => [k, p.note ?? '']);
+  // The wording that went stale when these scripts started running in real-macos.
+  const stale = notes.filter(([, note]) => /real-(restored|dcp-v2)/.test(note) && /still unproven|not yet green|not unproven/.test(note)).map(([k]) => k);
   assert.deepEqual(stale, []);
+  // A note that cites one of those scripts says where CI runs it.
+  const unnamed = notes.filter(([, note]) => /tests\/real-(restored|dcp-v2)\.sh/.test(note) && !/real-macos/.test(note)).map(([k]) => k);
+  assert.deepEqual(unnamed, []);
 });

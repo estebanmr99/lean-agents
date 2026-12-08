@@ -99,7 +99,7 @@ Para actualizar al equipo a una versión más reciente de lean-agents:
    npx lean-agents@latest --project . --update --dry-run
    npx lean-agents@latest --project . --update
    git add AGENTS.md .github .cursor .vscode
-   git commit -m "chore: update lean-agents to 1.2.0"
+   git commit -m "chore: update lean-agents to <version>"
    git push
    ```
 

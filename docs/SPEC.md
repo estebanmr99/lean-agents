@@ -94,6 +94,7 @@ lean-agents/
 │  └─ antigravity/
 ├─ tools/                    # one recipe per third-party tool (section 7)
 │  └─ <tool>/{README.md, install.sh, install.ps1, uninstall.sh, uninstall.ps1}
+├─ profiles/                 # one <name>.json per subscription/provider (section 9)
 ├─ skills/                   # original skills (section 10); lean-team, lean-update and more
 ├─ scripts/
 │  ├─ doctor.sh / doctor.ps1
