@@ -42,7 +42,7 @@ Run the script with `npx -y lean-agents@<version> <flags>` (the latest release v
 
 ## Remove a tool
 
-"remove <tool>" maps to `--remove-tools <tool>`, not to `--uninstall`. Run `--remove-tools <tool> --dry-run --yes`, show its plan in plain words, and run `--remove-tools <tool> --yes` once the user's request or reply says to remove it. Add no new question. Exit 2 is a refusal the engine stops on: a core tool (`rtk`, `context-mode`), an unknown tool, or removing every agent. Relay that line. Exit 1 means the undo did not finish; retry after fixing what it names.
+`--remove-tools <tool>` is not `--uninstall`. Run it as `--remove-tools <tool> --dry-run --yes`, show its plan in plain words, and run `--remove-tools <tool> --yes` once the user's request or reply says to remove it. Add no new question. Exit 2 is a refusal the engine stops on: a core tool (`rtk`, `context-mode`), an unknown tool, or removing every agent. Relay that line. Exit 1 means the undo did not finish; retry after fixing what it names.
 
 ## Fallback: the script cannot run
 
