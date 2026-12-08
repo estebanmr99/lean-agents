@@ -940,3 +940,17 @@ What `--doctor` looks for (`scripts/lib/leftovers.mjs`). Read-only. Checked 2026
 | `command/` (singular) folders and a cached `@opengsd/gsd-core@*` package are also scanned | not seen in the run above (**VERIFY**) |
 | Windows uses the same relative layout under the user profile | **VERIFY** |
 | Not scanned: GSD entries inside `opencode.json(c)`, `settings.json`, `hooks.json`; Graphify rules in `AGENTS.md`; GSD's unprefixed `scripts/` and `hooks/lib` | the run above wrote them; edit by hand |
+## `--update` skips unchanged steps (#724)
+
+Checked 2026-12-07 on macOS with real binaries in a throwaway `HOME`: each command was run twice; the second run exited 0.
+
+| Command | Binary | Second run |
+|---|---|---|
+| `claude plugin marketplace add <repo>#<tag>` | Claude Code 2.1.339 | "already on disk"; no tracked file changed |
+| `claude plugin install <plugin>@<marketplace>` | Claude Code 2.1.339 | "already installed"; no tracked file changed |
+| `rtk init -g --auto-patch`, `rtk init -g --opencode` | rtk 1.2.1 (pin is v1.2.0) | no tracked file changed |
+| `npx -y skills@1.8.1 add <source> --skill <name> -a claude-code -g -y` | Skills CLI 1.8.1 | only `~/.agents/.skill-lock.json` changed |
+
+Tracked files: `~/.claude`, `~/.config/opencode` and `~/.agents`, without caches, backups and debug logs. Windows: **VERIFY**.
+
+There is no force flag. To repeat every step (for example after removing a plugin by hand, or after upgrading rtk yourself: its pin is not tracked in `state.json`), run the installer again without `--update`.

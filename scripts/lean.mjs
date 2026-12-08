@@ -522,6 +522,15 @@ function buildPlan(o) {
 // runner, so a moved pin needs no step of its own.
 const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool));
 
+// --update leaves a step that succeeded before and whose pin did not move (#724). Only these re-runnable steps: others are
+// planned only when something is missing or stale. `prior` is empty outside --update (a plain re-run repeats everything) and
+// after a lean-agents upgrade (a release can change a step's arguments without moving a pin).
+const REPEATABLE = (a) => (a[0] === 'claude' && a[1] === 'plugin' && (a[2] === 'install' || (a[2] === 'marketplace' && a[3] === 'add')))
+  || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a.some((x) => /^skills(@|$)/.test(x)) && a.includes('add'));
+const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.every(REPEATABLE)
+  && !behind.has(c.tool) && !behind.has(`${c.tool}-cli`) // the Orca skill's pin is orca-cli; pinTool() has no mapping for it
+  && prior?.some((r) => r.ok && r.desc === c.desc));
+
 function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   const out = [];
@@ -615,7 +624,7 @@ function printApplied(o, files, commands, errors, pending) {
   }, null, 2)}\n`);
 }
 
-function printPlan(o, planned, commands, behind = new Set(), retiring = []) {
+function printPlan(o, planned, commands, behind = new Set(), retiring = [], prior = []) {
   console.log(`\nlean-agents plan for ${o.agents.join(', ') || 'no agents'}`);
   if (o.project) console.log(`  project: ${o.project}`);
   console.log(`  tools: ${o.tools.join(', ') || 'none'} | privacy: ${o.privacy} | lang: ${o.lang} | profile: ${o.profile ?? 'none'}`);
@@ -635,7 +644,7 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = []) {
   if (commands.length) {
     console.log('\nCommands:');
     for (const c of commands) {
-      const there = !behind.has(c.tool) && ((c.skipIfExists && exists(c.skipIfExists)) || (o.exec && c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok));
+      const there = pinSkip(c, behind, prior) || (!behind.has(c.tool) && ((c.skipIfExists && exists(c.skipIfExists)) || (o.exec && c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)));
       console.log(`  - ${c.desc}${c.agent ? ` (${c.agent})` : ''}${there ? ': already there, skipped' : ''}`);
       if (there) continue;
       for (const argv of [...c.run, ...(c.always ?? [])]) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
@@ -700,6 +709,7 @@ async function install(o) {
   for (const note of harnessPlan.notes) (o.json ? console.error : console.log)(note);
   const behind = new Set((saved ? behindPins(saved) : []).map((b) => pinTool(b.tool)));
   const prereqs = o.exec ? prereqCommands(o, behind) : [];
+  const done = saved?.version === JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ? saved.commands : [];
   const installsAntigravity = harnessPlan.commands.some((c) => c.harness === 'antigravity' && !c.manual);
   const commands = [...prereqs.filter((c) => !c.removeCmdDesc && !(installsAntigravity && /^(?:install agy|agy is missing:)/.test(c.desc))), ...harnessPlan.commands, ...agentCommands, ...prereqs.filter((c) => c.removeCmdDesc)];
 
@@ -760,8 +770,8 @@ async function install(o) {
   const noGit = gitHint(packageManager());
   if (noGit) console.log(noGit);
   const retiring = retiringPaths(saved, o);
-  if (o.json && o.dryRun) { p.close(); return printJson(o, planned, commands, saved ? behindPins(saved) : undefined, retiring); }
-  printPlan(o, planned, commands, behind, o.dryRun ? retiring : []);
+  if (o.json && o.dryRun) { p.close(); return printJson(o, planned, commands.filter((c) => !pinSkip(c, behind, done)), saved ? behindPins(saved) : undefined, retiring); }
+  printPlan(o, planned, commands, behind, o.dryRun ? retiring : [], done);
   if (saved && behindPins(saved).length) {
     console.log('Pins that will change (old -> new):');
     for (const b of behindPins(saved)) console.log(`  ${b.tool}: ${b.installed} -> ${b.pinned}`);
@@ -793,7 +803,7 @@ async function install(o) {
   }
   const tail = [];
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${c.desc}. full output: ${tilde(logFile, o.home)}`);
-  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
+  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
   const previous = readState(o.home);
@@ -885,7 +895,7 @@ async function install(o) {
     const errors = [];
     if (o.exec) {
       for (const [i, c] of commands.entries()) {
-        if (prereqSkip(c, behind)) continue;
+        if (prereqSkip(c, behind) || pinSkip(c, behind, done)) continue;
         if (c.manual) { console.log(`! ${c.desc}`); if (!c.optional) { failed++; errors.push(c.desc); } continue; }
         if (c.migratedFromNpm && !ran.some((r) => r.harness === c.migratedFromNpm && r.ok)) {
           console.log(`  - kept the old npm ${c.migratedFromNpm}: the native install failed`);
