@@ -173,7 +173,7 @@ const HELP = `Usage: lean-agents [options]
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
   --uninstall            Undo everything lean-agents changed
   --doctor               Check the install
-  --no-mcp               With --doctor: run no mcp list and no npx codeburn
+  --no-mcp               With --doctor: start no MCP server (no mcp list, opencode debug config or npx codeburn)
   --usage                Print GitHub Copilot credits left (one gh call, no model request)
   --version              Print the lean-agents version
 `;
@@ -597,7 +597,7 @@ function jsonEdits(f, home) {
     if (Array.isArray(v)) return v.map((x, i) => (secretFlag.test(v[i - 1]) ? '[redacted]' : clean(x, hidden)));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [redactText(k, { home }), secret.test(k) ? '[redacted]' : clean(x, hidden || /^(env|environment|headers)$/i.test(k))]));
     if (hidden) return '[redacted]';
-    return typeof v === 'string' ? redactText(v.replace(/(--?[\w-]*(?:key|token|secret|pass|pwd|auth|cookie)[\w-]*\s+)\S+/gi, '$1[redacted]'), { home }) : v ?? null;
+    return typeof v === 'string' ? redactText(v.replace(/(--?[\w-]*(?:key|token|secret|pass|pwd|auth|cookie)[\w-]*(?:\s*=\s*|\s+))(?:"[^"]*"|'[^']*'|\S+)/gi, '$1[redacted]'), { home }) : v ?? null;
   };
   return f.applied.map((e) => {
     const key = e.path.join('.');
@@ -606,7 +606,8 @@ function jsonEdits(f, home) {
     const [old, next] = e.mode === 'arrayAdd' ? [e.replaced, e.value]
       : e.mode === 'arrayRemove' ? [e.value]
         : e.mode === 'remove' ? [previous] : [previous, e.value];
-    const safe = (v) => (secret.test(key) && v != null ? '[redacted]' : clean(v));
+    const hide = secret.test(key) || e.path.some((k) => /^(env|environment|headers)$/i.test(k));
+    const safe = (v) => (hide && v != null ? '[redacted]' : clean(v));
     return { key: redactText(key, { home }), mode: e.mode ?? 'set', old: safe(old), new: safe(next) };
   });
 }
@@ -1074,6 +1075,8 @@ async function removeTools(o) {
     process.exitCode = 2;
     return;
   }
+  const profile = S.options?.profile;
+  if (profile && S.options.agents?.includes('opencode-v2') && !OPENCODE_PROFILES.includes(profile)) console.log(`! your saved OpenCode profile "${profile}" is no longer offered: next time run --update --profile github-copilot or --update --profile none`);
   const saved = S.options?.tools ?? [];
   const present = req.filter((t) => saved.includes(t));
   const absent = req.filter((t) => !saved.includes(t));

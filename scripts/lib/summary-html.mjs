@@ -67,7 +67,7 @@ export function renderSummary({ state, version, home }) {
   };
   const cmds = state.commands ?? [];
   const agents = state.options?.agents ?? [];
-  const manual = agents.includes('opencode-v2') && !state.options.profile;
+  const manual = agents.includes('opencode-v2') && !state.options?.profile;
   // Cursor subagents inherit the chat model, and so do OpenCode ones without a profile.
   const cheap = !manual && !agents.includes('cursor');
   const steps = manual ? [...x.steps, MANUAL_MODEL[lang]] : x.steps;

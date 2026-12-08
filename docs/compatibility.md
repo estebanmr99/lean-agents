@@ -904,7 +904,9 @@ On macOS, lean-agents also adds a reversible marked `PATH` block for `~/.local/b
 | Claim | Source | Date |
 |---|---|---|
 | A subagent with no configured model inherits the parent session's model; `model` is accepted in Markdown frontmatter and in `agents.<id>` in the config file; an `agents.<id>` entry merges with the Markdown agent of the same ID | [OpenCode agents docs](https://opencode.ai/docs/agents) | 2026-12-07 |
-| **VERIFY:** with a real OpenCode 2 binary, that `agents.<name>.model` in `opencode.jsonc` applies to a lean-agents Markdown subagent | not run | 2026-12-07 |
+| `agents.explore.model` in `opencode.jsonc` applies to the lean-agents `explore` Markdown subagent (no `model:` line); the other subagents stay unset | Real binary, OpenCode 2.4.5 on macOS, temp HOME, no login: `opencode service set port <port>`, `opencode debug config`, `opencode debug agents`, `opencode service stop`. The pinned 2.2.7 was not run. `debug agents --standalone` listed only built-in agents, so it is not usable for this check | 2026-12-07 |
+| `opencode debug config` starts the configured local MCP servers (a probe server was launched), so `--doctor --no-mcp` does not run it | Same binary and temp HOME | 2026-12-07 |
+| **VERIFY:** whether `agy agents` or `agy plugin list`, which `--doctor --no-mcp` still runs, start MCP servers | not run | 2026-12-07 |
 
 - lean-agents offers only `github-copilot` and `none` for OpenCode 2. A removed or unknown name, passed with `--profile` or saved by an older release, stops with exit code 1 before any change.
 - `--update` rewrites the managed files in `~/.config/opencode/agents/`, so a `model:` line added there is lost; `agents.<name>.model` in the config file is kept.

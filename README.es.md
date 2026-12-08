@@ -144,7 +144,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--remove-tools a,b` | Deshace y quita herramientas opcionales específicas sin desinstalar todo |
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
-| `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` (arranca tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
+| `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |

@@ -350,7 +350,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
           add(`claude mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
       }
-      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx);
+      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
       // npx may have to download, which takes longer than a local check.
       if (o.tools.includes('codeburn')) {
@@ -424,7 +424,7 @@ export function staleMcpFields(cfg) {
   return out;
 }
 
-function checkOpenCode(o, add, q, home, fsx) {
+function checkOpenCode(o, add, q, home, fsx, noMcp) {
   let stale = [];
   try {
     for (const f of ['opencode.jsonc', 'opencode.json']) {
@@ -435,6 +435,8 @@ function checkOpenCode(o, add, q, home, fsx) {
     }
   } catch { /* unreadable config */ }
   if (stale.length) add('opencode mcp 1.x keys', 'changed', `${stale.join('; ')}. Fix: run lean-agents --update to rename them`);
+  // `debug config` starts the configured MCP servers (docs/compatibility.md, #725).
+  if (noMcp) return add('opencode resolved config', 'skipped', 'skipped (--no-mcp): `opencode debug config` not run');
   const r = q(['opencode', 'debug', 'config']);
   if (!r.ok) return add('opencode resolved config', 'error', '`opencode debug config` failed');
   let cfg;

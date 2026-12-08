@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 import { renderSummary } from '../scripts/lib/summary-html.mjs';
+import { PINS } from '../scripts/lib/pins.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -27,15 +28,17 @@ test('doctor with noMcp runs no `mcp list` and no npx codeburn, and says so', (t
   const home = tmp(t);
   const calls = [];
   const run = (argv) => { calls.push(argv); return { ok: false, out: '', status: 1 }; };
-  const state = { version: '0', commands: [], files: [], options: { agents: ['claude', 'cursor', 'antigravity'], tools: ['serena', 'codeburn'], privacy: 'standard', network: preset('on') } };
+  const state = { version: '0', commands: [], files: [], options: { agents: ['claude', 'cursor', 'antigravity', 'opencode-v2'], tools: ['serena', 'codeburn'], privacy: 'standard', network: preset('on') } };
   let out = '';
   const write = process.stdout.write;
   process.stdout.write = (s) => { out += s; return true; };
   try { doctor({ home, state, exec: true, json: true, run, noMcp: true }); } finally { process.stdout.write = write; }
   assert.ok(calls.length, 'the stub recorded the other checks');
   assert.deepEqual(calls.filter((a) => a.includes('mcp') || a[0] === 'npx'), []);
+  // `opencode debug config` starts the configured MCP servers (real binary, 2.4.5).
+  assert.deepEqual(calls.filter((a) => a[0] === 'opencode' && a[1] === 'debug'), []);
   const rows = JSON.parse(out).rows;
-  for (const item of ['mcp servers', 'codeburn runs']) {
+  for (const item of ['mcp servers', 'codeburn runs', 'opencode resolved config']) {
     const row = rows.find((r) => r.item === item);
     assert.equal(row?.status, 'skipped', item);
     assert.match(row.detail, /skipped \(--no-mcp\)/);
@@ -151,4 +154,72 @@ test('--dry-run --json redacts a user secret in an old value: key name, command 
   const old = JSON.parse(out).files.find((f) => f.path.endsWith('opencode.jsonc')).edits.find((e) => e.key === 'share').old;
   assert.deepEqual(old.command.slice(0, 2), ['db', '--password']);
   assert.doesNotMatch(out, /zzsecret/);
+});
+
+// A dry run over seeded files: returns the raw output and the edits of one file.
+function dryRun(home, seeds, args) {
+  for (const [rel, data] of Object.entries(seeds)) {
+    const file = path.join(home, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data));
+  }
+  const out = ok(lean(home, ['--dry-run', '--json', '--no-exec', '--lang', 'en', '--network', 'off', ...args]));
+  const edits = (name) => JSON.parse(out).files.filter((f) => f.path.endsWith(name)).flatMap((f) => f.edits ?? []);
+  return { out, edits };
+}
+const OC = ['--agents', 'opencode-v2', '--profile', 'none', '--no-tools'];
+
+test('--dry-run --json redacts --flag=value in strings and arrays, in old and new values', (t) => {
+  const flags = ['cmd --api-key=zzsecret1', ['cmd', '--token=zzsecret2'], 'cmd --auth=zzsecret3', ['cmd', '--cookie=zzsecret4'], 'cmd --pwd = "zzsecret5 zzsecret6"'];
+  const { out, edits } = dryRun(tmp(t), { '.config/opencode/opencode.jsonc': { share: flags, mcp: { servers: { x: { type: 'remote', url: 'https://example.invalid', oauth: { redirectUri: 'cmd --auth=zzsecret7' } } } } } }, OC);
+  const list = edits('opencode.jsonc');
+  assert.ok(list.find((e) => e.key === 'share').old, 'the old value is shown');
+  assert.ok(list.find((e) => e.key === 'mcp.servers.x.oauth.redirect_uri').new, 'the new value is shown');
+  assert.doesNotMatch(out, /zzsecret/);
+});
+
+test('--dry-run --json hides old and new of every key under env, environment or headers', (t) => {
+  const { out, edits } = dryRun(tmp(t), {
+    '.claude/settings.json': { env: { DISABLE_TELEMETRY: 'zzsecret1' } },
+    '.config/opencode/opencode.jsonc': { mcp: { servers: { headers: { type: 'remote', url: 'https://example.invalid', oauth: { clientId: 'zzsecret2' } } } } },
+  }, ['--agents', 'claude,opencode-v2', '--profile', 'none', '--no-tools']);
+  assert.doesNotMatch(out, /zzsecret/);
+  const env = edits('settings.json').filter((e) => e.key.startsWith('env.'));
+  assert.ok(env.length);
+  for (const e of env) for (const v of [e.old, e.new]) assert.ok(v === null || v === '[redacted]', `${e.key}: ${v}`);
+  assert.equal(edits('opencode.jsonc').find((e) => e.key === 'mcp.servers.headers.oauth.client_id').new, '[redacted]');
+});
+
+test('--dry-run --json reports arrayAdd, arrayRemove and remove edits', (t) => {
+  const pkg = PINS['opencode-dcp'].source;
+  const { edits } = dryRun(tmp(t), {
+    '.config/opencode/opencode.jsonc': { plugins: [pkg], mcp: { servers: { x: { type: 'remote', url: 'https://example.invalid', enabled: false } } } },
+    '.config/opencode/cli.json': { plugins: [`${pkg}@1.0.0`] },
+  }, ['--agents', 'opencode-v2', '--profile', 'none', '--tools', 'dcp']);
+  const main = edits('opencode.jsonc');
+  const rules = main.find((e) => e.key === 'instructions');
+  assert.deepEqual([rules.mode, rules.old], ['arrayAdd', null]);
+  assert.match(rules.new, /^~[\\/]/);
+  assert.deepEqual(main.find((e) => e.key === 'mcp.servers.x.enabled'), { key: 'mcp.servers.x.enabled', mode: 'remove', old: false, new: null });
+  assert.deepEqual(edits('cli.json').find((e) => e.mode === 'arrayRemove'), { key: 'plugins', mode: 'arrayRemove', old: `${pkg}@1.0.0`, new: null });
+});
+
+test('--add-tools and --remove-tools with a saved removed profile name say so and do not crash', (t) => {
+  const home = tmp(t);
+  ok(lean(home, ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--agents', 'opencode-v2', '--tools', 'codeburn', '--profile', 'github-copilot']));
+  const state = readJson(stateFile(home));
+  state.options.profile = 'openai-api';
+  fs.writeFileSync(stateFile(home), JSON.stringify(state));
+  const add = lean(home, ['--add-tools', 'serena', '--yes', '--no-exec']);
+  assert.equal(add.status, 1);
+  assert.match(add.stderr, /profile "openai-api".*--profile none/);
+  assert.doesNotMatch(add.stderr, /\n\s+at /);
+  assert.match(ok(lean(home, ['--remove-tools', 'codeburn', '--yes', '--no-exec'])), /profile "openai-api" is no longer offered.*--update --profile/);
+  assert.equal(readJson(stateFile(home)).options.tools.includes('codeburn'), false);
+});
+
+test('--lang es shows the manual model step in Spanish', (t) => {
+  const home = tmp(t);
+  ok(lean(home, ['--yes', '--no-exec', '--no-tools', '--lang', 'es', '--privacy', 'standard', '--agents', 'opencode-v2', '--profile', 'none']));
+  assert.match(summary(home), /en cada subagente/);
 });
