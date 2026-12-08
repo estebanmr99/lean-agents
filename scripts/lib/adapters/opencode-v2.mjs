@@ -11,6 +11,7 @@ import { gitBashPath } from '../terminals.mjs';
 import { PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
 import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
+import { winAppData } from '../trust.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -199,8 +200,9 @@ export function copilotMeterEntries(dir, { fsx = fs, home } = {}) {
     return (Array.isArray(cfg?.[c.key]) ? cfg[c.key] : []).flatMap((e) => {
       const raw = Array.isArray(e) ? e[0] : e;
       const hit = pluginFile(dir, raw, fsx, home);
+      // A stale entry whose file is gone is removed too; `file` stays null so callers never get a path that does not exist.
       const dead = (hit && copilotMeterShape(hit.text)) || (!hit && named(pluginPath(dir, raw, home)));
-      return dead ? [{ config: c.path, key: c.key, entry: raw, file: hit?.file ?? pluginPath(dir, raw, home) }] : [];
+      return dead ? [{ config: c.path, key: c.key, entry: raw, file: hit?.file ?? null }] : [];
     });
   });
 }
@@ -261,14 +263,9 @@ export function profileEdits(profile, agentsKey = 'agents') {
   return edits;
 }
 
-// Read at import, before isolate() points HOME and USERPROFILE at --home.
-const REAL_HOME = os.homedir();
-
 function ponytailConfig(home) {
   if (process.platform !== 'win32') return path.join(configHome(home), 'ponytail', 'config.json');
-  // Only the real home may use %APPDATA%: --home must keep every write inside the temp dir.
-  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
-  return path.join(appData, 'ponytail', 'config.json');
+  return path.join(winAppData({ home, env: process.env }), 'ponytail', 'config.json');
 }
 
 // state.json is editable, so the undo does not trust its path: it re-derives the vendor dir from HOME (the engine points it at --home)
