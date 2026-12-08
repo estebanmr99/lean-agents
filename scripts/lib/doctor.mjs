@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { sha, homeRel, userHash, hasMark } from './fsops.mjs';
-import { PINS, behindPins, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
@@ -127,6 +127,37 @@ function checkMcpPins({ home, env, platform, fsx }, add) {
       add(`${client} mcp ${s.name} pin`, 'note',
         `command differs from pinned launch (${actual}); expected: ${expected.join(' ')} (${homeRel(file, home, platform)})`);
     }
+  }
+}
+
+function hasClaudePlugin(home, id, reader) {
+  const file = path.join(home, '.claude', 'plugins', 'installed_plugins.json');
+  try {
+    const data = parse(reader.readFileSync(file, 'utf8'), [], { allowTrailingComma: true });
+    const plugins = data?.plugins && typeof data.plugins === 'object' ? data.plugins : data;
+    if (plugins && typeof plugins === 'object' && Object.prototype.hasOwnProperty.call(plugins, id)) {
+      const entry = plugins[id];
+      return Array.isArray(entry) ? entry.length > 0 : Boolean(entry);
+    }
+  } catch { /* missing or unreadable */ }
+  return false;
+}
+
+// #731: check EGM plugin files on disk when egm is in active tools (no CLI calls).
+function checkEgm({ home, o, platform, fsx }, add) {
+  if (!o.tools.includes('egm')) return;
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
+  if (o.agents.includes('claude')) {
+    const ok = hasClaudePlugin(home, 'egm@egm', reader);
+    const fix = `claude plugin marketplace add ${marketplaceSource('egm')} && claude plugin install egm@egm`;
+    add('claude plugin egm', ok ? 'ok' : 'missing', ok ? 'egm@egm' : `not installed; fix: ${fix}`);
+  }
+  if (o.agents.includes('antigravity')) {
+    const base = path.join(home, '.gemini', 'config', 'plugins');
+    const found = ['egm', 'elephant-goldfish-model'].map((d) => path.join(base, d, 'plugin.json')).find((p) => exists(p));
+    const fix = 'agy plugin install https://github.com/google/elephant-goldfish-model';
+    add('agy plugin egm', found ? 'ok' : 'missing', found ? homeRel(found, home, platform) : `not installed; fix: ${fix}`);
   }
 }
 
@@ -360,6 +391,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const reset = adhdSkillFiles(home).filter((f) => fs.readFileSync(f, 'utf8').includes('disable-model-invocation: true'));
       if (reset.length) add('i-have-adhd skill', 'changed', 'a plugin update reset it; run --update');
     }
+    checkEgm({ home, o, platform, fsx }, add);
     if (o.agents.includes('vscode-copilot')) add('Copilot extension', 'skipped', 'managed by VS Code, not lean-agents: install and update it from the Extensions view');
     if (exec) {
       for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
