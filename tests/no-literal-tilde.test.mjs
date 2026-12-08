@@ -12,7 +12,7 @@ const REGEX = /~(?:\\\/|\\\\)/;
 // A line ends with the escape hatch: // literal-tilde: <reason>
 const ALLOWED = /\/\/ literal-tilde: .+$/;
 
-test('test assertions build home-relative paths with tildePath, not a literal tilde', () => {
+test('test assertions build home-relative paths with path.join, not a literal tilde', () => {
   const hits = [];
   for (const name of fs.readdirSync(DIR).filter((f) => f.endsWith('.test.mjs')).sort()) {
     const lines = fs.readFileSync(path.join(DIR, name), 'utf8').split(/\r?\n/);
@@ -23,5 +23,5 @@ test('test assertions build home-relative paths with tildePath, not a literal ti
       hits.push(`${name}:${i + 1}`);
     });
   }
-  assert.deepEqual(hits, [], `literal tilde in an assertion; use tildePath(...) or end the line with // literal-tilde: <reason>:\n${hits.join('\n')}`);
+  assert.deepEqual(hits, [], `literal tilde in an assertion; use path.join(...) or end the line with // literal-tilde: <reason>:\n${hits.join('\n')}`);
 });

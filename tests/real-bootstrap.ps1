@@ -1,6 +1,6 @@
 # Runs install.ps1 piped into a scriptblock (the way `irm | iex` does) against a packed release folder
 # (dist\, built by scripts\release.mjs) in throwaway USERPROFILE folders, with no external commands (--no-exec).
-# Used by CI on PowerShell 5.1 and 7. Usage: pwsh tests\real-bootstrap.ps1 [dist-dir]
+# Manual check, not run in CI; targets PowerShell 5.1 and 7. Usage: pwsh tests\real-bootstrap.ps1 [dist-dir]
 param([string]$Dist)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot

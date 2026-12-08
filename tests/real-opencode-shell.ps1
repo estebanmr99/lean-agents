@@ -1,10 +1,12 @@
 # Spike for issue #124 follow-up: does OpenCode's `shell` config key govern the Windows bash/shell tool?
-# Real OpenCode binary (1.19.0 or 2.2.5, picked by -Major), throwaway USERPROFILE, no login and no paid
+# Real OpenCode 2 binary (v2.2.5 when this ran), throwaway USERPROFILE, no login and no paid
 # model: a local mock LLM (tests/fixtures/mock-llm.mjs) answers with one shell-tool call, OpenCode is
 # pointed at it through a custom OpenAI-compatible provider, and the tool's own output
 # ("MSYS=<value>", "SHELL0=<argv0>") says which binary actually ran the command.
 # This is exploratory: it prints the evidence for every case. Only case (b) is asserted, because that is
 # the one the follow-up needs proven before it can ship a default (opencode#57656 vs opencode#38799).
+# -Major stays a no-op with the one accepted value v2: .github/workflows/ci.yml calls `-Major v2`, and
+# OpenCode 1.x is not supported (2.x only), so there is no other major to pick.
 param(
   [ValidateSet('v2')] [string]$Major = 'v2',
   [string]$ToolName = 'shell'
@@ -22,47 +24,17 @@ function Initialize-CaseHome([string]$name) {
   return $dir
 }
 
-function Merge-MockProvider([string]$configPath, [int]$port) {
-  # Case (b) only: the real installer already wrote this file (with its own `shell` key); add the mock
-  # provider and model on top without touching anything the installer wrote.
-  $cfg = Get-Content $configPath -Raw | ConvertFrom-Json -AsHashtable
-  $cfg['model'] = 'mock/mock-model'
-  if ($Major -eq 'v1') {
-    $cfg['provider'] = @{ mock = @{ npm = '@ai-sdk/openai-compatible'; name = 'Mock'; options = @{ baseURL = "http://127.0.0.1:$port/v1" }; models = @{ 'mock-model' = @{ name = 'Mock Model' } } } }
-  } else {
-    $cfg['providers'] = @{ mock = @{ name = 'Mock'; package = '@opencode/ai/providers/openai-compatible'; settings = @{ baseURL = "http://127.0.0.1:$port/v1" }; models = @{ 'mock-model' = @{ name = 'Mock Model' } } } }
-  }
-  ($cfg | ConvertTo-Json -Depth 8) | Set-Content $configPath -Encoding utf8
-}
-
 function Write-MockConfig([string]$configPath, [int]$port, [string]$shellValue) {
-  # Schema differs by major: 1.19.0 uses the singular `provider` key with `npm` + `options`
-  # (opencode.ai/v1/docs/providers); 2.x uses plural `providers` with `package` + `settings`
-  # (opencode.ai/docs/providers). Confirmed against the current docs for each, 2026-11-12.
-  if ($Major -eq 'v1') {
-    $cfg = [ordered]@{
-      '$schema' = 'https://opencode.ai/config.json'
-      model     = 'mock/mock-model'
-      provider  = [ordered]@{
-        mock = [ordered]@{
-          npm     = '@ai-sdk/openai-compatible'
-          name    = 'Mock'
-          options = @{ baseURL = "http://127.0.0.1:$port/v1" }
-          models  = @{ 'mock-model' = @{ name = 'Mock Model' } }
-        }
-      }
-    }
-  } else {
-    $cfg = [ordered]@{
-      '$schema'  = 'https://opencode.ai/config.json'
-      model      = 'mock/mock-model'
-      providers  = [ordered]@{
-        mock = [ordered]@{
-          name     = 'Mock'
-          package  = '@opencode/ai/providers/openai-compatible'
-          settings = @{ baseURL = "http://127.0.0.1:$port/v1" }
-          models   = @{ 'mock-model' = @{ name = 'Mock Model' } }
-        }
+  # OpenCode 2 uses the plural `providers` key with `package` + `settings` (opencode.ai/docs/providers).
+  $cfg = [ordered]@{
+    '$schema'  = 'https://opencode.ai/config.json'
+    model      = 'mock/mock-model'
+    providers  = [ordered]@{
+      mock = [ordered]@{
+        name     = 'Mock'
+        package  = '@opencode/ai/providers/openai-compatible'
+        settings = @{ baseURL = "http://127.0.0.1:$port/v1" }
+        models   = @{ 'mock-model' = @{ name = 'Mock Model' } }
       }
     }
   }
@@ -105,34 +77,32 @@ foreach ($name in $cases.Keys) {
       # Step 2: run the real installer (not a hand-written config) and prove it wrote the Git Bash path itself.
       # -NoCore -NoTools: the shell edit is unconditional in the adapter, not gated by any tool, so skip every
       # prerequisite (rtk, Bun, gh) this probe does not need - keeps the job fast and winget-free.
-      $agent = if ($Major -eq 'v1') { 'opencode-v1' } else { 'opencode-v2' }
-      & "$repo\install.ps1" -Yes -Agents $agent -NoCore -NoTools -NoBun -NoGh -NoApp -Privacy strict -ModelProfile none -Lang en --no-exec
-      if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed for $Major" }
+      & "$repo\install.ps1" -Yes -Agents opencode-v2 -NoCore -NoTools -NoBun -NoGh -NoApp -Privacy strict -ModelProfile none -Lang en --no-exec
+      if ($LASTEXITCODE -ne 0) { throw 'install.ps1 failed for opencode-v2' }
       $installed = (Get-Content $configPath -Raw | ConvertFrom-Json).shell
       if ($installed -ne $gitBash) { throw "installer wrote shell='$installed', expected '$gitBash'" }
       Write-Output "ok    installer wrote shell=$installed"
-      Merge-MockProvider $configPath $port
+      # Add only the mock provider and model on top of the installer's config (its own `shell` key stays).
+      $cfg = Get-Content $configPath -Raw | ConvertFrom-Json -AsHashtable
+      $cfg['model'] = 'mock/mock-model'
+      $cfg['providers'] = @{ mock = @{ name = 'Mock'; package = '@opencode/ai/providers/openai-compatible'; settings = @{ baseURL = "http://127.0.0.1:$port/v1" }; models = @{ 'mock-model' = @{ name = 'Mock Model' } } } }
+      ($cfg | ConvertTo-Json -Depth 8) | Set-Content $configPath -Encoding utf8
       # Prove the absolute path still works with Git's own dirs off PATH, not found through PATH lookup.
       $env:Path = ($savedPath -split ';' | Where-Object { $_ -notmatch '(?i)\\git(\\|$)' }) -join ';'
     } else {
       Write-MockConfig $configPath $port $cases[$name]
     }
-    # 2.x: --standalone alone was not enough on a real Windows run (first real run of this job, PR #133) -
+    # --standalone alone was not enough on a real Windows run (first real run of this job, PR #133) -
     # a prior case's server was still bound to the shared default "managed service" port, even under
     # --standalone, and the runner had to reap an orphaned opencode process at cleanup. Give each case its
     # own port (scoped to that case's HOME: opencode service get/set write <HOME>/.config/opencode/service.json,
     # confirmed locally) and stop whatever is listening before moving to the next case.
-    # 1.19.0 has no managed service or either flag: each `opencode run` already starts its own server on a
-    # random port (opencode.ai/v1/docs/cli).
-    $standalone = if ($Major -eq 'v2') {
-      $servicePort = Get-Random -Minimum 20000 -Maximum 60000
-      & opencode service set port $servicePort | Out-Null
-      '--standalone'
-    } else { @() }
-    $out = & opencode run --format json @standalone 'say hi' 2>"$caseHome\err.txt"
+    $servicePort = Get-Random -Minimum 20000 -Maximum 60000
+    & opencode service set port $servicePort | Out-Null
+    $out = & opencode run --format json --standalone 'say hi' 2>"$caseHome\err.txt"
     $exit = $LASTEXITCODE
   } finally {
-    if ($Major -eq 'v2') { & opencode service stop 2>$null | Out-Null }
+    & opencode service stop 2>$null | Out-Null
     $env:HOME = $savedHome; $env:USERPROFILE = $savedProfile; $env:XDG_CONFIG_HOME = $savedXdg; $env:Path = $savedPath
     Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
   }
