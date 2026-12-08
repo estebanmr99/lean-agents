@@ -40,22 +40,26 @@ const OWNED_LINES = 10;
 export const hasMark = (text) => text.split('\n', OWNED_LINES).join('\n').includes(OWNED_MARK);
 
 // True when `child` is `root` or below it, after resolving symlinks. Fails closed: any realpath error other than a
-// missing path (EACCES, ELOOP, ...) means "not inside". Win32 paths are compared case-insensitively.
+// missing path (EACCES, ELOOP, ...) or a dangling symlink means "not inside". Win32 paths are compared case-insensitively.
 export function isInside(child, root, { platform = process.platform, realpath = fs.realpathSync.native } = {}) {
   const win = platform === 'win32';
   const P = win ? path.win32 : path.posix;
+  // \\?\UNC\server\share is \\server\share; any other \\?\ prefix is dropped.
+  const bare = (p) => p.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '');
   const canon = (p) => {
     try {
       let abs = P.resolve(p);
-      if (win) abs = abs.replace(/^\\\\\?\\/, '');
+      if (win) abs = bare(abs);
       const tail = [];
       for (;;) {
         try {
           const real = realpath(abs);
           const joined = tail.length ? P.join(real, ...tail.reverse()) : real;
-          return win ? joined.replace(/^\\\\\?\\/, '').toLowerCase() : joined;
+          return win ? bare(joined).toLowerCase() : joined;
         } catch (e) {
           if (!e || !['ENOENT', 'ENOTDIR'].includes(e.code)) throw e;
+          // "Missing" for a link that exists means it dangles: a write would follow it to an unknown place.
+          if (isLink(abs)) throw e;
           const up = P.dirname(abs);
           if (up === abs) throw e;
           tail.push(P.basename(abs));
@@ -64,6 +68,8 @@ export function isInside(child, root, { platform = process.platform, realpath = 
       }
     } catch { return null; }
   };
+  // `..` is collapsed here before symlinks are resolved, but after them by the OS: such a child cannot be checked.
+  if (child.split(win ? /[\\/]/ : '/').includes('..')) return false;
   const childCanon = canon(child);
   const rootCanon = canon(root);
   if (!childCanon || !rootCanon) return false;
