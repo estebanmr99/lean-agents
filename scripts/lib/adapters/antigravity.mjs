@@ -64,15 +64,18 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   const edits = [];
   // The CLI reads its fine-grained permissions from ~/.gemini/antigravity-cli/settings.json. The file is JSON; one
   // arrayAdd per rule keeps the user's own rules and adds only a missing one.
+  // The permissions file goes out after the MCP one, so the server edits stay the first `json` action (tests/opencode-rows-759).
   const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  const perms = [];
   if (opts.network?.outbound === 'off') {
-    actions.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
+    perms.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
   }
   for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
     const [command, ...args] = localServer(core, name).command;
     edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });
   }
   if (edits.length) actions.push({ kind: 'json', path: path.join(dir, 'mcp_config.json'), edits });
+  actions.push(...perms);
 
   if (tools.includes('rtk')) {
     commands.push({ tool: 'rtk', desc: 'RTK rules file for Antigravity', run: [['rtk', 'init', '-g', '--agent', 'antigravity']], undo: [['rtk', 'init', '-g', '--agent', 'antigravity', '--uninstall']] });
