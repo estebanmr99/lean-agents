@@ -1,6 +1,7 @@
 # Protect `main` with required checks
 
-CI never changes repository settings. The maintainer runs this once (needs admin rights on the repo):
+CI never changes repository settings. The maintainer runs this once (needs admin rights on the repo).
+`tests/branch-protection.test.mjs` fails if the check names below are not job names in `.github/workflows/ci.yml` or `secret-scan.yml`:
 
 ```bash
 gh api -X PUT repos/estebanmr99/lean-agents/branches/main/protection --input - <<'JSON'
@@ -10,10 +11,9 @@ gh api -X PUT repos/estebanmr99/lean-agents/branches/main/protection --input - <
     "checks": [
       { "context": "lint" },
       { "context": "scan" },
-      { "context": "test (ubuntu-latest, 22)" },
-      { "context": "test (windows-latest, 22)" },
-      { "context": "real-claude" },
-      { "context": "real-opencode" },
+      { "context": "test (macos-latest)" },
+      { "context": "test (windows-latest)" },
+      { "context": "real-macos" },
       { "context": "real-windows" },
       { "context": "release-build" }
     ]
@@ -25,11 +25,12 @@ gh api -X PUT repos/estebanmr99/lean-agents/branches/main/protection --input - <
 JSON
 ```
 
+To read the live list: `gh api repos/estebanmr99/lean-agents/branches/main/protection/required_status_checks -q .contexts` (checked 2026-12-08).
+
 - `scan` is the job of the **Secret scan** workflow (GitHub names a check after its job).
-- On a docs-only PR the `real-*` jobs and `release-build` are skipped (see `changes` in `.github/workflows/ci.yml`). GitHub counts a skipped job as passing for a required check, so docs PRs still merge.
-- This is the **required-check list from issue #42**. Add a check here only after the job has been stable for a week.
+- A conditional job that GitHub skips (`if:` false) counts as passing for its required check, so a skipped `real-*` job does not block a PR. (VERIFY against the current GitHub docs.)
+- Add a check here only after the job has been stable for a week.
 - Undo: `gh api -X DELETE repos/estebanmr99/lean-agents/branches/main/protection`.
-- `tests/ci-latest.test.mjs` fails if a name above stops matching a job.
 
 ## Require review from Code Owners (owner action)
 

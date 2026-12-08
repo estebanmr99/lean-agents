@@ -22,6 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 22
       - name: Shellcheck
         env:
@@ -49,6 +50,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 22
       - run: npm ci
       - run: npm test
@@ -63,6 +65,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 22
       - run: npm ci --omit=dev
       - name: Build release artifacts
@@ -85,6 +88,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 24
       - run: npm ci --omit=dev
       - name: Share one npm cache across the throwaway HOMEs
@@ -157,6 +161,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 24
       - run: npm ci --omit=dev
       - name: Share one npm cache across the throwaway USERPROFILEs
@@ -171,9 +176,15 @@ jobs:
         shell: pwsh
         run: |
           . tests/Invoke-RetryDownload.ps1
-          $v = (Get-Content core/pins.json -Raw | ConvertFrom-Json).pins.rtk.version
-          Invoke-RetryDownload "https://github.com/rtk-ai/rtk/releases/download/$v/rtk-x86_64-pc-windows-msvc.zip" "$env:RUNNER_TEMP\rtk.zip"
+          $pins = (Get-Content core/pins.json -Raw | ConvertFrom-Json).pins.rtk
+          $dl = (Get-Content tests/ci-downloads.json -Raw | ConvertFrom-Json).'rtk-windows-x64'
+          # The hash lives in ci-downloads.json; a ci-downloads version that differs from the pin is drift, not a silent update.
+          if ($dl.version -ne $pins.version) { Write-Error "rtk-windows-x64 is $($dl.version) but core/pins.json pins $($pins.version)"; exit 1 }
+          Invoke-RetryDownload $dl.url "$env:RUNNER_TEMP\rtk.zip"
+          # Get-FileHash prints uppercase hex; the helper compares both sides as lowercase.
+          Assert-FileSha256 "$env:RUNNER_TEMP\rtk.zip" $dl.sha256
           Expand-Archive "$env:RUNNER_TEMP\rtk.zip" "$env:RUNNER_TEMP\rtk-bin" -Force
+          if (-not (Test-Path "$env:RUNNER_TEMP\rtk-bin\rtk.exe")) { Write-Error "rtk.exe is missing from the zip"; exit 1 }
           "$env:RUNNER_TEMP\rtk-bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Real Windows install.ps1 + OpenCode 2 + Context Mode + copilot-usage + uninstall
         if: matrix.group == 'install'
