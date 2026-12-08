@@ -1,6 +1,6 @@
 ---
 name: lean-team
-description: Start as orchestrator or orchestrate this. Coordinate workers, collect command-and-result proof, and require fresh-context reviews before reporting.
+description: Run one session as the orchestrator that dispatches a roster of workers, auditors, security and PO reviewers, requires command-and-result proof, and asks for fresh-context reviews before reporting. Use when the user says "start as orchestrator", "orchestrate this", "coordinate workers" or "use lean-team".
 ---
 
 # lean-team
@@ -17,3 +17,8 @@ The agent the user started in is the orchestrator (the elephant). Keep the task 
 5. Turn each repeated correction into a deterministic lint/test/hook, or make the unsafe API/pattern hard to use. Report the proof and open items; never push or merge without the user's approval.
 
 The current session remains the orchestrator. To switch it, start a new session with the desired agent/model from the roster's `orchestratorAlternatives`; editing the roster does not switch an already-running session.
+
+## Examples
+
+- "Start as orchestrator: split this feature into tasks." → show the installed harnesses and the roster, get approval, then dispatch one worker per task with the changed paths and proof each returns.
+- "Orchestrate this fix." → dispatch the worker, then request one auditor/security and one PO review of the diff before reporting.

@@ -14,3 +14,8 @@ description: Find what is spending tokens and suggest concrete config changes, u
    - A session that grew too long: split the work and compact earlier.
 4. State the expected effect only if the data supports it. Otherwise say it is unmeasured.
 5. Ask before changing any config. Run the audit again a week later to compare.
+
+## Examples
+
+- "Why did this session burn so many tokens?" → run the Codeburn week report, list the drivers with real numbers, then one supported change per driver.
+- "What is my token spend this week?" → report the measured cost per model and session; never estimate a number the data lacks.

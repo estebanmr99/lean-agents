@@ -14,3 +14,8 @@ description: Check a lean-agents install and propose exact fixes. Use when the u
    - `error` on an MCP server or plugin: run the agent's own list command (`claude mcp list`, `copilot mcp list`, `agy mcp list`, `opencode debug config`) and quote the line that shows why.
 4. Ask before running any fix. Never edit a file marked `managed by lean-agents` by hand: `--update` rewrites it.
 5. Report what passed, what you fixed and what still needs the user, such as logging in.
+
+## Examples
+
+- "Does lean-agents work?" → run the doctor, then quote only the `error`, `missing` and `changed` lines with one fix each.
+- "Serena stopped loading after the update." → `error` on its MCP server: run the agent's own list command, quote the reason, propose `--update` on a yes.
