@@ -131,7 +131,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--no-core` | Omite `rtk` y `context-mode`; instala solo las `--tools` indicadas |
 | `--privacy standard\|strict` | Igual que `--network on` (`standard`) o `--network off` (`strict`) |
 | `--network on\|off` | Preajuste de telemetría, auto-updates y otras llamadas salientes |
-| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red |
+| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red. `--outbound off` también deniega las herramientas web de cada harness: Claude Code, OpenCode 2 y Antigravity CLI (denegación en la sesión principal de `read_url` y `execute_url`; su `search_web` no tiene denegación documentada y queda abierto), y el agente `debug` de VS Code Copilot, que lista sus herramientas sin web. Cursor no documenta una denegación web. Volver a activar outbound mantiene estas reglas de denegación hasta `--uninstall`. Algunos puntos solo están documentados, no probados en una sesión real: la denegación de OpenCode 2, la sesión principal de Antigravity y la lista del agente `debug` de VS Code Copilot (cada uno marcado **VERIFY** en `docs/compatibility.md`) |
 | `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot` o `none`). Con `none`, pon `model` en cada subagente (`agents.<name>.model` en `~/.config/opencode/opencode.jsonc`). Cualquier otro nombre, también uno guardado al usar `--update`, termina con código 1 sin cambiar nada |
 | `--lang en\|es` | Idioma de reglas y respuestas |
 | `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |

@@ -266,7 +266,7 @@ test('XDG_CONFIG_HOME outside --home is ignored, so a test run cannot escape', (
 test('a failed install command exits 1 and still records state', { skip: process.platform === 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.2.0" && exit 0\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\nexit 1\n', { mode: 0o755 });
   const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.equal(r.status, 1, r.stdout);
@@ -419,6 +419,19 @@ test('--update ignores plugin keys from an earlier install, even without --termi
   assert.doesNotMatch(row(), /edited since install/, 'the warp keys from the prior install clear to ok');
 });
 
+test('the Antigravity RTK step is described as a rules file (#784)', { skip: process.platform === 'win32' }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
+  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 1.2.1"\n', { mode: 0o755 });
+  const args = ['--yes', '--dry-run', '--json', '--agents', 'antigravity', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  assert.equal(r.status, 0, r.stderr);
+  const step = JSON.parse(r.stdout).commands.find((c) => c.run.some((a) => a[0] === 'rtk'));
+  assert.ok(step);
+  assert.equal(step.desc, 'RTK rules file for Antigravity');
+  assert.deepEqual(step.run, [['rtk', 'init', '-g', '--agent', 'antigravity']]);
+});
+
 test('an rtk older than the pinned min skips the rtk steps and says how to update (#467)', { skip: process.platform === 'win32' }, () => {
   const run = (v) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
@@ -511,7 +524,7 @@ test('--update --dry-run --no-exec runs no version probe and survives an unreada
 test('Context Mode v2: Antigravity skips with a note', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'antigravity', '--tools', 'context-mode', '--lang', 'en']);
-  assert.match(out, /no Antigravity agent id in v2\.1\.7/);
+  assert.match(out, /no Antigravity agent id in v2\.2\.11/);
   assert.ok(!/plugin install/.test(out));
 });
 
@@ -656,7 +669,7 @@ test('--home reaches child tools, and a failed undo exits 1', { skip: process.pl
   const real = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-real-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   const rtk = path.join(bin, 'rtk');
-  fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.2.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
+  fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
   const env = { ...process.env, HOME: real, XDG_CONFIG_HOME: path.join(real, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   const engine = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   const r = engine(['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);

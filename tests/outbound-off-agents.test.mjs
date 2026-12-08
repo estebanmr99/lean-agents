@@ -20,10 +20,11 @@ const frontMatter = (text) => {
   return m ? m[1].split(/\r?\n/).filter((l) => !l.startsWith('description:')).join('\n') : '';
 };
 
-// A tool name, a permission or a boolean key that grants the web. Matched whole; a `deny` line grants nothing.
+// A tool name, a permission or a boolean key that grants the web. Matched whole; a `deny` line grants nothing, and
+// neither does a name on a `disallowedTools:` line (#765): that field takes the tool away.
 const WEB = /\b(search_web|read_url_content|WebFetch|WebSearch|webfetch|websearch|web)\b/g;
 const grantsWeb = (text) => frontMatter(text).split('\n')
-  .filter((l) => !/^\s*[A-Za-z_]+:\s*deny\s*$/.test(l))
+  .filter((l) => !/^\s*[A-Za-z_]+:\s*deny\s*$/.test(l) && !/^\s*disallowedTools:/.test(l))
   .flatMap((l) => [...l.matchAll(WEB)].map((m) => m[0]));
 
 // The engine plans run against a throwaway HOME here; remove it when the test ends.
