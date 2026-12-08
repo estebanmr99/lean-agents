@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -13,9 +15,12 @@ permissions:
   contents: read
 
 jobs:
+  # Two tiers (#792): pushes, workflow_dispatch, PRs to main and PRs labeled `ci:full` run the real-macos/real-windows jobs;
+  # other PRs skip them. The free plan runs 5 macOS jobs at once, so a PR only spends those when it needs them.
+
   lint:
     name: lint
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,10 +30,9 @@ jobs:
           package-manager-cache: false
           node-version: 22
       - name: Shellcheck
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          command -v shellcheck >/dev/null || brew install shellcheck
+          command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
+          shellcheck --version
           shellcheck install.sh scripts/*.sh tests/*.sh
       - name: Workflow lint (no piped downloads)
         run: node scripts/lint-workflows.mjs
@@ -58,7 +62,7 @@ jobs:
 
   release-build:
     name: release-build
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,10 +76,14 @@ jobs:
       - name: Build release artifacts
         run: node scripts/release.mjs "$(node -p "require('./package.json').version")"
 
+  # A PR gets the real-binary jobs only when it targets main or carries the `ci:full` label.
+  # Outside that tier the parts and the aggregators are all skipped. Inside it, `always()` makes the aggregator run after a failed part, so the required check fails.
+  # `labeled` re-runs CI when any label is added, so adding `ci:full` starts these jobs; removing it does not cancel a run.
   real-macos-part:
     name: real-macos (${{ matrix.group }})
     runs-on: macos-latest
     timeout-minutes: 35
+    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
     strategy:
       fail-fast: false
       matrix:
@@ -139,7 +147,7 @@ jobs:
   real-macos:
     name: real-macos
     needs: real-macos-part
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -150,6 +158,7 @@ jobs:
     name: real-windows (${{ matrix.group }})
     runs-on: windows-latest
     timeout-minutes: 35
+    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
     strategy:
       fail-fast: false
       matrix:
@@ -216,7 +225,7 @@ jobs:
   real-windows:
     name: real-windows
     needs: real-windows-part
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
     runs-on: ubuntu-latest
     steps:
       - env:
