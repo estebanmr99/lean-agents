@@ -365,7 +365,7 @@ function runLogged(argv, env, logFile, tail) {
 // `codes` collects the exit status; `json` sends the child's stdout to stderr so stdout stays one JSON object.
 // `logFile` (quiet mode): stdout and stderr go to that file, never to the terminal; `tail` collects the last lines of this command for a failure report.
 // stdin is closed so a child that asks a question takes its default instead of waiting for an answer nobody can see (rtk init: N, #489).
-export function run(argv, { dryRun, log, env, json, codes, logFile, tail }) {
+export function run(argv, { dryRun, log, env, json, codes, logFile, tail, capture }) {
   if (logFile && !dryRun) {
     const q = runLogged(argv, env, logFile, tail);
     if (q) { codes?.push(q.status); return q.ok; }
@@ -375,8 +375,11 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail }) {
   const isSkills = argv.some((a) => /^skills@/.test(a));
   const r = isSkills
     ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...allowedEnv(), ...env } })
-    : spawnFor(argv, { stdio: ['ignore', json ? 2 : 'inherit', json ? 2 : 'inherit'], env: { ...allowedEnv(), ...env } });
-  if (isSkills) {
+    // `capture` needs the child's output as text, so stderr is piped even in a mode that would inherit it.
+    : spawnFor(argv, { stdio: ['ignore', json || capture ? 2 : 'inherit', json || capture ? 2 : 'inherit'], env: { ...allowedEnv(), ...env } });
+  if (capture) {
+    capture(r.stdout, r.stderr);
+  } else if (isSkills) {
     (json ? process.stderr : process.stdout).write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
   }

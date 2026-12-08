@@ -629,13 +629,14 @@ function printJson(o, planned, commands, behind, retiring = []) {
   // Shared helpers: case-insensitive on Windows, so a `c:\` path cannot leak a `C:\` home (#717).
   const rel = (t) => homeRel(t, o.home);
   // A desc or argv can carry the home path or the user name (an old Node copy's command): the JSON masks both.
-  const inText = (t) => redactText(tilde(t, o.home), { home: o.home });
+  // Paths only: the JSON is machine-read, so whole-word user/host masking would mangle argv a consumer runs.
+  const inText = (t) => tilde(t, o.home);
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
     gh: !!o.gh, bun: !!o.bun, network: o.network,
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null, ...(f.applied && { edits: jsonEdits(f, o.home) }) })),
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
-    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)), ...(c.undo?.length && { undo: c.undo.map((a) => a.map(inText)) }) })),
+    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
     ...(behind && { behind }),
     ...(o.appRows?.length && { apps: o.appRows }),
   };
@@ -676,9 +677,9 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
     console.log('\nCommands:');
     for (const c of commands) {
       const there = pinSkip(c, behind, prior) || (!behind.has(c.tool) && ((c.skipIfExists && exists(c.skipIfExists)) || (o.exec && c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)));
-      console.log(`  - ${c.desc}${c.agent ? ` (${c.agent})` : ''}${there ? ': already there, skipped' : ''}`);
+      console.log(redactText(`  - ${c.desc}${c.agent ? ` (${c.agent})` : ''}${there ? ': already there, skipped' : ''}`, { home: o.home }));
       if (there) continue;
-      for (const argv of [...c.run, ...(c.always ?? [])]) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
+      for (const argv of [...c.run, ...(c.always ?? [])]) console.log(`      $ ${redactText(tilde(argv.join(' '), o.home), { home: o.home })}`);
     }
   }
   console.log('');
@@ -833,7 +834,7 @@ async function install(o) {
     } catch (e) { console.log(`! cannot write the step log (${e.code ?? e.message}); showing every command's output instead.`); logFile = null; }
   }
   const tail = [];
-  const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${c.desc}. full output: ${tilde(logFile, o.home)}`);
+  const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
   const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
@@ -961,8 +962,15 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
-        const out = (l) => console.log(tilde(l, o.home));
-        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail }); });
+        // An old Node copy's undo argv can carry the home path and the user name (#759).
+        // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
+        // lines are buffered and masked as one block, since a path inside an argv does not end the line.
+        const plain = (l) => console.log(redactText(tilde(l, o.home), { home: o.home }));
+        let logBuf = [];
+        const drain = (s2) => { const t = String(s2 ?? ''); if (t) logBuf.push(...t.split(/\r?\n/).filter(Boolean)); };
+        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
+        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, ...(c.removeCmdDesc && { capture: drain }) }); });
+        if (logBuf.length) console.log(redactText(logBuf.join('\n'), { home: o.home }));
         // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
         const newBin = !ok ? null
           : c.harness === 'claude' && c.harnessSource === 'native' ? path.join(o.home, '.local', 'bin')
@@ -975,9 +983,11 @@ async function install(o) {
         else if (logFile && !ok) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
         refreshHashes(before);
         report.push({ desc: c.desc, ok, exit: codes.at(-1) ?? null });
-        if (!ok && !c.optional) errors.push(c.desc);
+        if (!ok && !c.optional) errors.push(c.removeCmdDesc ? `could not remove the old ${c.desc}` : c.desc);
         if (ui) ui.result(ok || c.optional, c.desc);
-        else if (!ok && !c.optional && !logFile) console.log(`  ! failed: ${c.desc}. Run the command above by hand, then --doctor.`);
+        else if (!ok && !c.optional && !logFile) console.log(c.removeCmdDesc
+          ? `  ! ${redactText(`could not remove the old ${c.desc}`, { home: o.home })}; left as it is.`
+          : `  ! failed: ${redactText(c.desc, { home: o.home })}. Run the command above by hand, then --doctor.`);
         if (!ok && c.optional) {
           console.log(c.tool === 'gh' ? '! gh install failed; install it yourself (--no-gh skips it).'
             : c.tool === 'lean-update' ? '! lean-update skill failed to install; it is retried on the next --update.'

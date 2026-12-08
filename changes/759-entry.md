@@ -1,5 +1,5 @@
 ### Fixed
-- A failed undo during `--update --node` (removing the copy under the old Node) prints its output with the home path and user name masked, in the terminal, `--verbose` and `--json`; the closing `Backups:` line and the `--json` command list are masked the same way (#759)
+- A failed undo during `--update --node` (removing the copy under the old Node) prints its argv and the command's own output with the home path and user name masked, in the terminal, `--verbose` and `--json`, and says `could not remove the old …`; the `--dry-run` plan and its `$` lines are masked the same way, and the closing `Backups:` line is masked while the machine-readable `--json` plan masks home paths only, so a consumer can still run its argv (#759)
 - `scripts/check.mjs` fails when every check was skipped (nothing ran is not green), treats Node as always present since its steps run through `process.execPath` (`availableTools`), and its success line names how many checks were skipped (#759)
 
 ### Docs
