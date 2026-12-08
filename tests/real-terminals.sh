@@ -18,7 +18,7 @@ target="${1:?usage: real-terminals.sh <claude|opencode-v2>}"
 if [ "$target" = opencode-v2 ]; then trap 'opencode service stop >/dev/null 2>&1 || true' EXIT; fi
 
 node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$target" --no-tools --terminal both \
-  --privacy standard --lang en --profile anthropic-api </dev/null 2>&1 | tee "$HOME/install.txt"
+  --privacy standard --lang en --profile github-copilot </dev/null 2>&1 | tee "$HOME/install.txt"
 refute grep -qE '^ *! ' "$HOME/install.txt"
 
 case "$target" in

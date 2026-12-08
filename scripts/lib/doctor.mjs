@@ -274,7 +274,7 @@ export function doctor(opts) {
   try { return doctorChecks(opts); } finally { guard.stop(opts.run ?? quiet, opts.json ? console.error : console.log); }
 }
 
-function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null }) {
+function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null, noMcp = false }) {
   const rows = [];
   const probes = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
@@ -307,7 +307,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       probes.push({ argv, result: r });
       return r;
     };
-    const withMcp = network.outbound !== 'off';
+    const withMcp = !noMcp && network.outbound !== 'off';
+    const skipped = (what) => (noMcp ? `skipped (--no-mcp): ${what} not run` : `network off (outbound off): ${what} not run`);
     const harnessState = { ...(state.harnesses ?? {}) };
     for (const id of ['warp', 'orca']) {
       // Only an app lean installed (--install-terminal) is lean's; the Orca skill or Warp plugin alone is not (#718).
@@ -467,7 +468,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
-      if (!withMcp && ['claude', 'cursor', 'antigravity'].some((a) => o.agents.includes(a))) add('mcp servers', 'skipped', 'network off (outbound off): `mcp list` not run');
+      if (!withMcp && ['claude', 'cursor', 'antigravity'].some((a) => o.agents.includes(a))) add('mcp servers', 'skipped', skipped('`mcp list`'));
       if (o.agents.includes('cursor') && withMcp) checkCursor(o, add, q);
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
@@ -475,11 +476,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
           add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
       }
-      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx);
+      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
       // npx may have to download, which takes longer than a local check.
       if (o.tools.includes('codeburn')) {
-        if (!withMcp) add('codeburn runs', 'skipped', 'network off (outbound off): npx not run');
+        if (!withMcp) add('codeburn runs', 'skipped', skipped('npx'));
         else {
           const r = q(['npx', '-y', npmSpec('codeburn'), '--version'], 120000);
           add('codeburn runs', r.ok ? 'ok' : 'error', r.ok ? '' : npxFailDetail(r.out, { home, env }));
@@ -557,7 +558,7 @@ export function staleMcpFields(cfg) {
   return out;
 }
 
-function checkOpenCode(o, add, q, home, fsx) {
+function checkOpenCode(o, add, q, home, fsx, noMcp) {
   let stale = [];
   try {
     for (const f of ['opencode.jsonc', 'opencode.json']) {
@@ -568,6 +569,8 @@ function checkOpenCode(o, add, q, home, fsx) {
     }
   } catch { /* unreadable config */ }
   if (stale.length) add('opencode mcp 1.x keys', 'changed', `${stale.join('; ')}. Fix: run lean-agents --update to rename them`);
+  // `debug config` starts the configured MCP servers (docs/compatibility.md, #725).
+  if (noMcp) return add('opencode resolved config', 'skipped', 'skipped (--no-mcp): `opencode debug config` not run');
   const r = q(['opencode', 'debug', 'config']);
   if (!r.ok) return add('opencode resolved config', 'error', '`opencode debug config` failed');
   let cfg;

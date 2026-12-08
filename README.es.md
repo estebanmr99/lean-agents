@@ -132,7 +132,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--privacy standard\|strict` | Igual que `--network on` (`standard`) o `--network off` (`strict`) |
 | `--network on\|off` | Preajuste de telemetría, auto-updates y otras llamadas salientes |
 | `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red |
-| `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot`, `vertex-gemini`, `anthropic-api`, `opencode-go`, `openai-api`, `none`) |
+| `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot` o `none`). Con `none`, pon `model` en cada subagente (`agents.<name>.model` en `~/.config/opencode/opencode.jsonc`). Cualquier otro nombre, también uno guardado al usar `--update`, termina con código 1 sin cambiar nada |
 | `--lang en\|es` | Idioma de reglas y respuestas |
 | `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |
 | `--install-terminal warp\|orca\|both` | Experimental: además instala la app (macOS y Windows; versión fijada y SHA256 verificado, salvo Warp en macOS con el cask de Homebrew) y la mantiene al día con `--update` |
@@ -155,6 +155,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--remove-agents a,b` | Deshace y quita los archivos y comandos de agentes específicos; lo que otro agente aún usa se queda |
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
+| `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
