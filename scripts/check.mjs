@@ -2,17 +2,30 @@
 //   node scripts/check.mjs
 // Steps that need a missing tool (bash, shellcheck) are skipped with a note, so this works on Windows.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// Node steps run through process.execPath (no .cmd shims on Windows); a step's args holding '*' get those globs expanded.
 export const STEPS = [
-  { name: 'lint-workflows', cmd: 'node', args: ['scripts/lint-workflows.mjs'], needs: 'node' },
+  { name: 'lint-workflows', cmd: null, args: ['scripts/lint-workflows.mjs'], needs: 'node' },
   { name: 'check-private', cmd: 'bash', args: ['scripts/check-private.sh'], needs: 'bash', posixOnly: true },
-  { name: 'shellcheck', cmd: 'shellcheck', args: null, needs: 'shellcheck' },
-  { name: 'test', cmd: 'node', args: ['scripts/run-tests.mjs'], needs: 'node' },
+  { name: 'shellcheck', cmd: 'shellcheck', args: ['install.sh', 'scripts/*.sh', 'tests/*.sh'], needs: 'shellcheck' },
+  { name: 'test', cmd: null, args: ['scripts/run-tests.mjs'], needs: 'node' },
 ];
 
-export const SHELLCHECK_FILES = ['install.sh', 'scripts/*.sh', 'tests/*.sh'];
+// fs.globSync arrives after Node 22.20: readdir fallback for the pinned engines.
+const glob = (pattern) => (fs.globSync ? fs.globSync(pattern) : fs.readdirSync(path.dirname(pattern)).filter((f) => f.endsWith(pattern.slice(pattern.lastIndexOf('*') + 1))).map((f) => path.join(path.dirname(pattern), f)));
+
+export function stepArgs(step) {
+  return step.args.flatMap((arg) => (arg.includes('*') ? glob(arg).sort() : [arg]));
+}
+
+// A tool is available when probing it succeeds, not merely when it can be spawned.
+export function isAvailable(tool, probe = spawnSync) {
+  const r = probe(tool, ['--version'], { stdio: 'ignore' });
+  return !r.error && r.status === 0;
+}
 
 export function plan(available, platform = process.platform) {
   // bash on Windows may be WSL, whose HOME is not the project's: skip the privacy check there.
@@ -25,13 +38,18 @@ export function skipNote(step, missing) {
   return `skip ${step.name}: ${missing} not installed`;
 }
 
+// No shell: the tools spawn directly (on win32 bash.exe and shellcheck.exe resolve through PATHEXT).
+function spawnStep(step) {
+  return spawnSync(step.cmd || process.execPath, stepArgs(step), { stdio: 'inherit' });
+}
+
 function main() {
-  const available = ['node', 'bash', 'shellcheck'].filter((tool) => !spawnSync(tool, ['--version'], { stdio: 'ignore' }).error);
+  const available = ['node', 'bash', 'shellcheck'].filter((tool) => isAvailable(tool));
   const { run, skipped } = plan(available);
   for (const step of skipped) console.log(skipNote(step, available.includes(step.needs) ? '' : step.needs));
   for (const step of run) {
     console.log(`\n> ${step.name}`);
-    const r = spawnSync([step.cmd, step.args ?? SHELLCHECK_FILES].flat().join(' '), { stdio: 'inherit', shell: true });
+    const r = spawnStep(step);
     if (r.error || r.status !== 0) {
       console.error(`\n${step.name} failed`);
       return 1;

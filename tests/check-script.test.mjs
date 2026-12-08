@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plan, skipNote, STEPS } from '../scripts/check.mjs';
+import { isAvailable, plan, skipNote, STEPS, stepArgs } from '../scripts/check.mjs';
 
 test('check-script: every tool present runs every step in order', () => {
   const { run, skipped } = plan(['node', 'bash', 'shellcheck'], 'linux');
@@ -31,4 +31,19 @@ test('check-script: with neither bash nor shellcheck the node steps still run', 
   const { run } = plan(['node'], 'linux');
   assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'test']);
   assert.equal(STEPS.length, 4);
+});
+
+test('check-script: a tool whose probe exits non-zero is not available', () => {
+  const probe = () => ({ status: 1 });
+  assert.equal(isAvailable('bash', probe), false);
+  assert.equal(isAvailable('bash', () => ({ status: 0 })), true);
+  assert.equal(isAvailable('bash', () => ({ error: new Error('ENOENT') })), false);
+});
+
+test('check-script: shellcheck gets the expanded list of shell files, no globs left', () => {
+  const args = stepArgs(STEPS.find((s) => s.name === 'shellcheck'));
+  assert.ok(args.includes('install.sh'));
+  assert.ok(args.some((f) => /scripts[\\/].+\.sh$/.test(f)), args.join(' '));
+  assert.ok(args.some((f) => /tests[\\/].+\.sh$/.test(f)), args.join(' '));
+  assert.ok(!args.some((f) => f.includes('*')));
 });
