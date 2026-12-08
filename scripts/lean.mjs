@@ -1085,7 +1085,7 @@ async function removeTools(o) {
   for (const t of absent) console.log(`! ${t} is not in your installed tools`);
   if (!present.length) return console.log('Nothing to remove.');
 
-  const matchCmd = (c, t) => c.tool === t || (!c.tool && new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(c.desc ?? ''));
+  const matchCmd = (c, t) => c.tool === t || (!c.tool && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
   const filesFor = (t) => (S.files ?? []).filter((f) => f.tool === t);
   const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && c.undo?.length);
   // Edits a tool made inside a JSON file it shares with others (opencode.jsonc plugins): reverted one by one.
@@ -1094,10 +1094,10 @@ async function removeTools(o) {
   const removable = [];
   for (const t of present) {
     if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !STATELESS_TOOLS.includes(t)) {
-      console.log(`! ${t}: files from an earlier install stay until --uninstall (no per-tool record)`);
+      console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
     } else removable.push(t);
   }
-  if (!removable.length) return;
+  if (!removable.length) return console.log('Nothing to remove.');
 
   const files = (S.files ?? []).filter((f) => removable.includes(f.tool));
   const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(e.tool)));
