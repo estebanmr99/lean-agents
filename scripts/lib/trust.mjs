@@ -37,12 +37,15 @@ function fileState(value, fsx) {
   return { state: exists ? 'set (file exists)' : 'set (file missing)', missing: !exists };
 }
 
+// Read at import, before isolate() points HOME and USERPROFILE at --home: os.homedir() at call time would be the temp home.
+const REAL_HOME = os.homedir();
+
 // %APPDATA% is only used for the real home or a directory inside it, so --home never writes outside the temp dir.
 export function winAppData({ home, env }) {
   if (env.APPDATA) {
     const resolvedHome = path.resolve(home);
     const resolvedAppData = path.resolve(env.APPDATA);
-    if (home === os.homedir() || resolvedAppData === resolvedHome || resolvedAppData.startsWith(resolvedHome + path.sep)) {
+    if (home === REAL_HOME || resolvedAppData === resolvedHome || resolvedAppData.startsWith(resolvedHome + path.sep)) {
       return env.APPDATA;
     }
   }

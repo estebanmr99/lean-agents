@@ -35,10 +35,9 @@ export function renderOpenCodeAgent(agent, profile, web = true) {
   return lines.join('\n');
 }
 
-export function configPath(dir, fsx = fs) {
+export function configPath(dir) {
   for (const f of ['opencode.jsonc', 'opencode.json']) {
-    const p = path.join(dir, f);
-    if (fsx.existsSync(p)) return p;
+    if (fs.existsSync(path.join(dir, f))) return path.join(dir, f);
   }
   return path.join(dir, 'opencode.jsonc');
 }
@@ -47,10 +46,7 @@ export function configPath(dir, fsx = fs) {
 export function localServer(core, name, client) {
   const server = core.mcp[name];
   let command = [...server.command];
-  if (name === 'serena') {
-    const at = command.indexOf('--context');
-    command.splice(at >= 0 ? at : command.indexOf('start-mcp-server') + 1, at >= 0 ? 2 : 0, '--context', server.context.default);
-  }
+  if (name === 'serena') command.splice(command.indexOf('start-mcp-server') + 1, 0, '--context', server.context.default);
   if (name === 'context-mode') command = contextModeCommand(command, client);
   return { type: 'local', command };
 }
@@ -389,7 +385,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   }
   const stale = staleMcpEdits(existing);
   edits.push(...stale.edits);
-  actions.push({ kind: 'json', path: configPath(dir, fs), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }) });
+  actions.push({ kind: 'json', path: configPath(dir), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }) });
   return { actions: mergeJsonActions(actions), commands };
 }
 
