@@ -13,6 +13,9 @@ const TOOLS = {
 };
 const WEB = ['search_web', 'read_url_content'];
 
+// Documented CLI denies (antigravity.google/docs/permissions): read_url covers web page reads, execute_url browser opens.
+const DENY = ['read_url(*)', 'execute_url(*)'];
+
 // Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
 export function renderAntigravityAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
@@ -59,6 +62,12 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
     actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderAntigravityAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   const edits = [];
+  // The CLI reads its fine-grained permissions from ~/.gemini/antigravity-cli/settings.json. The file is JSON; one
+  // arrayAdd per rule keeps the user's own rules and adds only a missing one.
+  const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  if (opts.network?.outbound === 'off') {
+    actions.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
+  }
   for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
     const [command, ...args] = localServer(core, name).command;
     edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });

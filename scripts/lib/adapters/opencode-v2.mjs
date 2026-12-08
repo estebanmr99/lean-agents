@@ -382,6 +382,11 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   actions.push(...dcpTuiActions(dir));
   if (opts.terminals?.includes('warp')) edits.push({ path: ['plugins'], value: npmSpec('warp-opencode'), mode: 'arrayAdd', legacy: ['@warp-dot-dev/opencode-warp'] });
   if (opts.network.outbound === 'off') edits.push({ path: ['share'], value: 'disabled', mode: 'set' });
+  // Documented V2 `permissions` rules (opencode.ai/v2/docs/permissions): the last matching rule wins, so ours sit last.
+  // One rule per edit: the engine stores each value as one element, so a rule added only when absent stays one rule.
+  if (opts.network.outbound === 'off') {
+    for (const action of ['webfetch', 'websearch']) edits.push({ path: ['permissions'], value: { action, resource: '*', effect: 'deny' }, mode: 'arrayAdd' });
+  }
   if (updaterMode(opts)) edits.push({ path: ['update'], value: 'disable', mode: updaterMode(opts) });
   if (opts.network.outbound === 'off' && profile?.provider !== 'opencode') {
     edits.push({ path: ['policies'], value: { effect: 'deny', action: 'provider.use', resource: 'opencode' }, mode: 'arrayAdd' });
