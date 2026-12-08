@@ -13,6 +13,7 @@ import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFrom
 import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
+import { trustRows } from './trust.mjs';
 import { leftovers } from './parallel.mjs';
 import { staleLeftovers } from './leftovers.mjs';
 import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotMeterShape, dcpTuiActions, serverDcpSpecs } from './adapters/opencode-v2.mjs';
@@ -275,6 +276,7 @@ export function doctor(opts) {
 
 function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null }) {
   const rows = [];
+  const probes = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
   const harnesses = { ...(state?.harnesses ?? {}) };
   const harnessesRequired = new Set();
@@ -300,7 +302,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   } else {
     const o = { ...state.options };
     const network = o.network ?? fromPrivacy(o.privacy) ?? {};
-    const q = (argv, timeout) => run(argv, timeout, childEnv(network));
+    const q = (argv, timeout) => {
+      const r = run(argv, timeout, childEnv(network));
+      probes.push({ argv, result: r });
+      return r;
+    };
     const withMcp = network.outbound !== 'off';
     const harnessState = { ...(state.harnesses ?? {}) };
     for (const id of ['warp', 'orca']) {
@@ -495,9 +501,10 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   staleLeftoverRows({ home, platform, fsx, rows }, add);
   const left = leftovers(process.cwd());
   if (left.length) add('parallel workers', 'changed', `left in this repo: ${left.join(', ')} (merge them, then run scripts/parallel.mjs clean)`);
-  const netRows = proxyReport();
+  const netRows = proxyReport(env);
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'NODE_USE_SYSTEM_CA']) if (!netRows.some((l) => l.startsWith(`${name}=`))) netRows.push(`${name}=not set`);
   for (const line of netRows) add('network env', 'ok', line);
+  for (const row of trustRows({ home, env, platform, fsx, probes })) add(row.item, row.status, row.detail);
   const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing');
   const behind = state ? behindPins(state) : [];
   if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows }, null, 2)}\n`);
