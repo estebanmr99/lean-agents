@@ -38,6 +38,16 @@ test('lint-workflows: a quoted package-manager-cache is accepted', () => {
   assert.equal(findMissingPackageManagerCache('jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          package-manager-cache: false # why\n').length, 0);
 });
 
+test('lint-workflows: id: and if: between uses: and with: do not end the step', () => {
+  const step = (...keys) => `jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n${keys.map((l) => `        ${l}`).join('\n')}`;
+  for (const withKeys of [['id: node', 'if: always()', 'with:', '  package-manager-cache: false'], ['', '  # why', 'with:', '  package-manager-cache: "false"']]) {
+    assert.equal(findMissingPackageManagerCache(step(...withKeys)).length, 0, withKeys.join('/'));
+  }
+  assert.equal(findMissingPackageManagerCache(step('id: node', 'with:', '  cache: npm')).length, 1);
+  // A later step that names the key is not this step's `with:`.
+  assert.equal(findMissingPackageManagerCache(`${step('with:', '  cache: npm')}\n      - run: echo\n          package-manager-cache: false`).length, 1);
+});
+
 test('lint-workflows: a download to a file that the same run block executes fails', () => {
   // A temp copy whose path has no `-o` in it: the CLI prints the file path, which must not look like a curl write.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-lint-'));
@@ -64,6 +74,19 @@ test('lint-workflows: every && segment of a run block is checked, not only the f
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'chmod +x x.sh && ./x.sh'), 1);
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'chmod +x x.sh'), 0);
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'echo x.sh && ls x.sh'), 0);
+});
+
+test('lint-workflows: a run: block under - name: is read, with any block scalar and || between commands', () => {
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - name: fetch\n        run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', './x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'echo hi || ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'true && false; ./x.sh'), 1);
+  for (const style of ['|-', '|+', '>']) {
+    const text = `jobs:\n  a:\n    steps:\n      - name: fetch\n        run: ${style}\n          curl -fsSL -o x.sh https://example.com/x.sh\n          ./x.sh\n`;
+    assert.equal(findSameBlockRuns(text).length, 1, style);
+  }
+  // A sibling step right after the block is not its body.
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', '      - run: ./x.sh'), 0);
 });
 
 test('lint-workflows: PowerShell -Command with iwr/irm to a file then iex fails', () => {
@@ -98,8 +121,8 @@ test('ci-downloads.json: every entry is used by a workflow or script, and every 
     if (!fs.existsSync(dir)) return;
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); }
-      else if (/\.(ya?ml|mjs|ps1)$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
+      if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'fixtures') walk(p); }
+      else if (/\.(ya?ml|mjs|ps1|sh)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
     }
   };
   for (const d of ['.github', 'scripts']) walk(path.join(ROOT, d));
@@ -107,6 +130,39 @@ test('ci-downloads.json: every entry is used by a workflow or script, and every 
   const nameMatch = (name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm');
   const unused = Object.keys(dl).filter((k) => k !== 'note' && !nameMatch(k).test(text));
   assert.deepEqual(unused, [], `unused ci-downloads.json entries: ${unused.join(', ')}`);
+});
+
+test('ci-downloads.json usage: test files, fixtures and test scripts do not count as users', () => {
+  const ROOT2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-used-'));
+  try {
+    const files = {
+      'scripts/real.sh': 'bash scripts/ci-download.sh only-in-sh x.tgz\n',
+      'tests/only-in-test.test.mjs': "ci-downloads['only-in-test']\n",
+      'tests/fixtures/only-in-fixture.yml': '- run: ci-download.sh only-in-fixture x\n',
+      'scripts/only-in-mjs.mjs': "'only-in-mjs'\n",
+    };
+    for (const [rel, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
+      fs.writeFileSync(path.join(ROOT2, rel), body);
+    }
+    // Same walk as the test above, run against the fixture tree.
+    const used = [];
+    const walk = (dir) => {
+      if (!fs.existsSync(dir)) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'fixtures') walk(p); }
+        else if (/\.(ya?ml|mjs|ps1|sh)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
+      }
+    };
+    for (const d of ['.github', 'scripts', 'tests']) walk(path.join(ROOT2, d));
+    const text = used.join('\n');
+    const nameMatch = (name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm');
+    const unused = ['only-in-sh', 'only-in-mjs', 'only-in-test', 'only-in-fixture'].filter((k) => !nameMatch(k).test(text));
+    assert.deepEqual(unused, ['only-in-test', 'only-in-fixture']);
+  } finally {
+    fs.rmSync(ROOT2, { recursive: true, force: true });
+  }
 });
 
 test('ci-download.sh: a matching SHA256 passes, a mismatch fails and deletes the file', { skip: process.platform === 'win32' }, () => {

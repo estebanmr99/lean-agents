@@ -104,7 +104,7 @@ jobs:
       - name: Install Claude Code
         if: matrix.group != 'native'
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude-install.sh" https://claude.ai/install.sh
+          bash scripts/ci-download.sh claude-installer "$RUNNER_TEMP/claude-install.sh"
           bash "$RUNNER_TEMP/claude-install.sh" "$(node -p "require('./core/pins.json').pins['claude-code'].version")"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Real OpenCode 2 config, Context Mode, and RTK rewrite

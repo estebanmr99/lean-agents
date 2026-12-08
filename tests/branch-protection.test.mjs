@@ -11,14 +11,19 @@ import { createHash } from 'node:crypto';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Job keys are the two-space keys under `jobs:`; a `strategy.matrix` on the job expands `<name>` as GitHub does:
-// `${{ matrix.os }}` becomes `test (macos-latest)` and `test (windows-latest)`.
+// `${{ matrix.os }}` becomes `test (macos-latest)`; a name without the interpolation gets GitHub's ` (<value>)` suffix.
 export function jobCheckNames(text) {
   const out = [];
-  for (const m of text.matchAll(/^ {2}([A-Za-z0-9_-]+):\n((?: {4}[^\n]*\n)*)/gm)) {
-    const [, key, head] = m;
-    const name = head.match(/^ {4}name: (.+)$/m)?.[1] ?? key;
-    const matrix = head.match(/^ {4}strategy:\n(?: {6}[^\n]*\n)*? {6}matrix:\n {8}([A-Za-z0-9_]+): \[([^\]]+)\]/m);
-    if (matrix) for (const v of matrix[2].split(',').map((s) => s.trim())) out.push(name.replaceAll(`\${{ matrix.${matrix[1]} }}`, v));
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const key = lines[i].match(/^ {2}([A-Za-z0-9_-]+):\s*$/)?.[1];
+    if (!key) continue;
+    // The job's own keys: 4 spaces, blank lines and comments included; the next 2-space key ends it.
+    const head = [];
+    for (let j = i + 1; j < lines.length && !/^ {2}[A-Za-z0-9_-]+:\s*$/.test(lines[j]); j++) head.push(lines[j]);
+    const name = head.join('\n').match(/^ {4}name: (.+)$/m)?.[1] ?? key;
+    const matrix = head.join('\n').match(/^ {4}strategy:\n(?: {4,}[^\n]*\n)*? {6}matrix:\n {8}([A-Za-z0-9_]+): \[([^\]]+)\]/m);
+    if (matrix) for (const v of matrix[2].split(',').map((s) => s.trim())) out.push(name.includes(`\${{ matrix.${matrix[1].trim()} }}`) ? name.replaceAll(`\${{ matrix.${matrix[1].trim()} }}`, v) : `${name} (${v})`);
     else out.push(name);
   }
   return out;
@@ -30,6 +35,13 @@ test('jobCheckNames reads job keys, names and matrix values', () => {
   const names = jobCheckNames('jobs:\n  real-claude:\n    runs-on: macos-latest\n    steps: []\n');
   assert.deepEqual(names, ['real-claude']);
   assert.ok(!names.includes('lint'));
+});
+
+test('jobCheckNames keeps a matrix name without interpolation, the GitHub suffix, and ignores blanks and comments', () => {
+  const text = 'jobs:\n  build:\n    # a comment\n\n    name: package\n    strategy:\n      matrix:\n        os: [linux, mac]\n  other:\n    runs-on: x\n';
+  assert.deepEqual(jobCheckNames(text), ['package (linux)', 'package (mac)', 'other']);
+  const interp = 'jobs:\n  test:\n    name: test (${{ matrix.os }})\n    strategy:\n      matrix:\n        os: [macos-latest]\n';
+  assert.deepEqual(jobCheckNames(interp), ['test (macos-latest)']);
 });
 
 test('branch-protection.md lists exactly the live required checks', () => {
@@ -65,6 +77,8 @@ test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file f
       `Assert-FileSha256 '${file}' '${good.toUpperCase()}'; "match-ok"`,
       `try { Assert-FileSha256 '${file}' '${dl['rtk-windows-x64'].sha256}'; "pin-ok" } catch { "pin-fail" }`,
       `try { Assert-FileSha256 '${path.join(dir, 'missing.zip')}' '${good}'; "missing-ok" } catch { "missing-fail" }`,
+      `try { Assert-FileSha256 '${dir}' '${good}'; "folder-ok" } catch { "folder-fail" }`,
+      `try { Assert-FileSha256 '${file}' ''; "nullpin-ok" } catch { "nullpin-fail" }`,
     ].join('; ');
     // Only one pwsh start: the probe and the three assertions run in one process. A missing helper must stop the run.
     const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${ps}`], { encoding: 'utf8' });
@@ -72,7 +86,7 @@ test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file f
     // Get-FileHash prints uppercase hex; ci-downloads.json stores the lowercase pin, so both compare case-insensitively.
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, '', r.stderr);
-    assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['match-ok', 'pin-fail', 'missing-fail']);
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['match-ok', 'pin-fail', 'missing-fail', 'folder-fail', 'nullpin-fail']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

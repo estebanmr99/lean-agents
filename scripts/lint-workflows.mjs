@@ -22,7 +22,7 @@ const urlish = (t) => /^["']?\w{2,}:\/\//.test(t);
 const fileLike = (t) => /[\\/]|\.(?:ps1|sh)$/.test(t);
 export function runsPath(line) {
   for (const m of line.matchAll(EXEC_ARG)) if (fileLike(m[1]) && !urlish(m[1])) return path.posix.basename(m[1].replace(/\\/g, '/'));
-  for (const seg of line.split(/&&|;/)) {
+  for (const seg of line.split(/&&|\|\||;/)) {
     const bare = seg.trim().replace(/^&\s*/, '').split(/\s+/)[0].replace(/^["']|["']$/g, '');
     if (fileLike(bare) && !urlish(bare)) return path.posix.basename(bare.replace(/\\/g, '/'));
   }
@@ -40,14 +40,15 @@ export function findSameBlockRuns(text) {
   const out = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const opened = lines[i].match(/^(\s*)-?\s*run:\s*(\|)?(.*)$/);
+    const opened = lines[i].match(/^(\s*)(- )?run:\s*(?:([|>])[-+]?\s*)?(.*)$/);
     if (!opened) continue;
+    // The body is indented at least `run:`'s column + 2; a body line at exactly that column is still the block.
     const ind = opened[1].length + 2;
     const first = i + 1;
     const body = [];
-    if (opened[2]) {
-      for (let j = first; j < lines.length && (lines[j].trim() === '' || lines[j].match(/^\s*/)[0].length > ind); j++) body.push(lines[j]);
-    } else if (opened[3].trim()) body.push(opened[3].trimStart());
+    if (opened[3]) {
+      for (let j = first; j < lines.length && (lines[j].trim() === '' || lines[j].match(/^\s*/)[0].length >= ind); j++) body.push(lines[j]);
+    } else if (opened[4].trim()) body.push(opened[4].trimStart());
     // One file per download verdict; `curl ... && curl ...` is not the shape CI uses.
     const written = new Set();
     for (const line of body) {
@@ -57,12 +58,12 @@ export function findSameBlockRuns(text) {
     }
     if (!written.size) continue;
     // A `|` line can download and run (`curl -o x && ./x`); a `run:` line can just run what an earlier
-    // line downloaded (`chmod +x x && ./x`). Both are the same run block.
+    // line downloaded (`chmod +x x && ./x`). Both are the same run block; `;`, `&&` and `||` all run the next.
     for (let k = 0; k < body.length; k++) {
-      const ran = body[k].split(/&&|;/).map((s) => runsPath(s)).find(Boolean);
+      const ran = body[k].split(/&&|\|\||;/).map((s) => runsPath(s)).find(Boolean);
       if (!ran || !written.has(ran)) continue;
-      // Single-line `run:` keeps the `run:` prefix; a `|` block does not.
-      out.push(`${first + k}: ${opened[2] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block`);
+      // Single-line `run:` keeps the `run:` prefix; a `|`/`>` block does not.
+      out.push(`${first + k}: ${opened[3] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block`);
       break;
     }
   }
@@ -76,11 +77,17 @@ export function findMissingPackageManagerCache(text) {
   for (let i = 0; i < lines.length; i++) {
     if (!/^\s*-?\s*uses: actions\/setup-node@/.test(lines[i])) continue;
     const ind = lines[i].match(/^\s*/)[0].length;
+    // Model the step: sibling keys (`id:`, `if:`) continue it; the next `- ` item or a smaller indent ends it.
     let ok = false;
+    let inWith = false;
     for (let j = i + 1; j < lines.length; j++) {
       const line = lines[j];
       if (line.trim() === '' || line.trim().startsWith('#')) continue;
-      if (line.match(/^\s*/)[0].length <= ind && !/^\s*with:\s*$/.test(line)) break;
+      const col = line.match(/^\s*/)[0].length;
+      if (col < ind || (col === ind && /^\s*- /.test(line))) break;
+      if (/^\s*with:\s*(#.*)?$/.test(line)) inWith = true;
+      if (!inWith) continue;
+      if (col <= ind && !/^\s*with:/.test(line)) break;
       if (/^\s*package-manager-cache:\s*["']?false["']?\s*(#.*)?$/.test(line)) { ok = true; break; }
     }
     if (!ok) out.push(`${i + 1}: ${lines[i].trim()}`);

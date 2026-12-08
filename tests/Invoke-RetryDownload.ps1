@@ -16,7 +16,9 @@ function Invoke-RetryDownload($Uri, $Out) {
 # Verifies a downloaded file against a pinned SHA256 (#748): Get-FileHash prints uppercase hex, the pin is lowercase,
 # so both sides are lowercased before comparing (a 5.1 -eq string compare is already case-insensitive).
 function Assert-FileSha256($Path, $Expected) {
-  if (-not (Test-Path $Path)) { throw "$Path is missing" }
+  # A folder, a missing path, a null argument or a non-hash pin must throw before Get-FileHash sees it (5.1 has no -LiteralPath on it).
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "$Path is missing or not a file" }
+  if ($Expected -notmatch '^[0-9a-fA-F]{64}$') { throw "expected sha256 is not 64 hex chars: '$Expected'" }
   $actual = (Get-FileHash $Path -Algorithm SHA256).Hash
   if ($actual.ToLowerInvariant() -ne $Expected.ToLowerInvariant()) { throw "$Path sha256 $actual does not match $Expected" }
 }
