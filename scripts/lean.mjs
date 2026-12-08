@@ -589,9 +589,7 @@ function prereqCommands(o, behind = new Set()) {
 }
 
 function retiringNames(o) {
-  // The coordinate skill is retired (#749). Only the names no other tool ships; its coord-watch.sh may be the user's own copy.
-  const coordinate = ['SKILL.md', 'session-prompt.md'];
-  return ['lean-copilot-usage-statusline.mjs', ...coordinate, ...(o.adhdAlways === false ? ['.i-have-adhd-always'] : [])];
+  return ['lean-copilot-usage-statusline.mjs', ...(o.adhdAlways === false ? ['.i-have-adhd-always'] : [])];
 }
 
 function retiringPaths(state, o) {
