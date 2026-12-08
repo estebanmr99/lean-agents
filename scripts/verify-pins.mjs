@@ -27,8 +27,13 @@ export async function verify(pins, get) {
         if (meta.engines?.node !== p.node) bad.push(`${key}: engines.node ${meta.engines?.node} != pinned ${p.node}`);
       }
       if (p.sha) {
-        const got = await tagSha(p.source, p.version, get);
-        if (got !== p.sha) bad.push(`${key}: ${p.version} is ${got}, pinned ${p.sha}`);
+        if (p.ref === 'commit') {
+          const got = (await get(`https://api.github.com/repos/${p.source}/commits/${p.sha}`))?.sha;
+          if (got !== p.sha) bad.push(`${key}: commit ${p.sha} resolved to ${got}`);
+        } else {
+          const got = await tagSha(p.source, p.version, get);
+          if (got !== p.sha) bad.push(`${key}: ${p.version} is ${got}, pinned ${p.sha}`);
+        }
       }
     } catch (e) { bad.push(`${key}: ${e.message}`); }
   }

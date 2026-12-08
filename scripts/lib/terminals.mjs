@@ -244,14 +244,6 @@ mv "$TARGET.new" "$TARGET"
     }
   }
 
-  if (terminals.includes('warp') && agents.includes('claude')) {
-    commands.push({
-      tool: 'warp',
-      desc: 'Warp plugin for Claude Code (needs jq)',
-      run: [['claude', 'plugin', 'marketplace', 'add', 'warpdotdev/claude-code-warp'], ['claude', 'plugin', 'install', 'warp@claude-code-warp']],
-      undo: [['claude', 'plugin', 'uninstall', 'warp@claude-code-warp']],
-    });
-  }
   if (terminals.includes('orca')) {
     const as = [...new Set(agents.map((a) => ORCA_SKILL_AGENT[a]).filter(Boolean))];
     if (as.length) {

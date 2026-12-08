@@ -83,6 +83,7 @@ Separate from the install-time commands above: code the agents download every ti
 | `npx -y skills@<pin>` and the skill sources `owner/repo#<commit>` (the tag while a commit is not recorded) | `skills-cli`, `caveman`, `i-have-adhd`, `lean-update`, `lean-team`, `orca-cli` | |
 | `curl` for the terminal app installers | `orca-app`, `warp-app` | |
 | `@dietrichgebert/ponytail@<pin>` (npm) and the Ponytail plugin (tag), `warp-opencode` | `ponytail`, `ponytail-plugin`, `warp-opencode` | |
+| Warp Claude Code plugin marketplace (`warpdotdev/claude-code-warp#<commit>`) | `warp-claude-plugin` | |
 | Google EGM plugin marketplace | `egm` (`v0.1.1`, pinned source commit) | prompt-only skills; manifests show no hooks or MCP servers. Network behavior and Claude uninstall/marketplace removal are **VERIFY**. Antigravity is manual-only because lean-agents cannot pin it. |
 | Serena (`uvx --from git+https://github.com/oraios/serena@<commit>`) | `serena` | |
 | Bun zip, the Antigravity CLI Windows zip and the agent installers (claude.ai, opencode.ai, antigravity.google, cursor.com, also its Windows script), the Homebrew installer (pinned by commit, run only on a Mac without Homebrew), checked by SHA256. Cursor's installer downloads a tarball that is not checked (#206) | `bun`, `antigravity-cli-win`, `claude-installer`, `claude-installer-win`, `opencode-installer`, `antigravity-installer`, `cursor-installer`, `cursor-installer-win`, `homebrew-installer` | |
