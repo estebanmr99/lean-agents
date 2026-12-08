@@ -57,8 +57,9 @@ function marketplaceMove(dir, name, repo) {
     return { warning: `! ${name} marketplace entry in ${file} points at ${shown ?? 'another source'}, not ${pluginRepo(repo)}: left as it is; change it or remove it by hand.` };
   }
   const ref = repo.slice(repo.indexOf('#') + 1);
-  // Only a recorded ref moves (a marketplace add without a ref, or a user's own edit, keeps its shape).
-  if (typeof src.ref !== 'string' || src.ref === ref) return {};
+  // Move our own repo entry when its ref is missing/null (e.g. an older unpinned install) or points at another ref.
+  if (src.ref === ref) return {};
+  if (src.ref != null && typeof src.ref !== 'string') return {};
   return { edit: { path: ['extraKnownMarketplaces', name, 'source', 'ref'], value: ref, mode: 'set', marketplace: name, keepIfChanged: true } };
 }
 
@@ -179,7 +180,11 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-a', 'claude-code', '-g', '-y']],
     });
   }
-  if (opts.terminals?.includes('warp')) pluginWrites.push(...pluginKeys('warp@claude-code-warp', marketplaceSource('warp-claude-plugin')));
+  if (opts.terminals?.includes('warp')) {
+    const repo = marketplaceSource('warp-claude-plugin');
+    addPlugin('warp', 'Warp plugin for Claude Code (needs jq)', repo, 'warp@claude-code-warp');
+    pluginWrites.push(...pluginKeys('warp@claude-code-warp', repo));
+  }
   // An earlier install's plugin commands also wrote keys (for example warp when this --update has no --terminal).
   for (const c of opts.prior ?? []) {
     const add = c.run?.find((a) => a[0] === 'claude' && a[1] === 'plugin' && a[2] === 'marketplace' && a[3] === 'add');

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { which, quiet } from './system.mjs';
 import { hasProxy } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
-import { marketplaceSource, skillSource, skillsCli, PINS } from './pins.mjs';
+import { skillSource, skillsCli, PINS } from './pins.mjs';
 import { fileURLToPath } from 'node:url';
 
 const VERIFY = fileURLToPath(new URL('./verify-sha256.mjs', import.meta.url));
@@ -244,14 +244,6 @@ mv "$TARGET.new" "$TARGET"
     }
   }
 
-  if (terminals.includes('warp') && agents.includes('claude')) {
-    commands.push({
-      tool: 'warp',
-      desc: 'Warp plugin for Claude Code (needs jq)',
-      run: [['claude', 'plugin', 'marketplace', 'add', marketplaceSource('warp-claude-plugin')], ['claude', 'plugin', 'install', 'warp@claude-code-warp']],
-      undo: [['claude', 'plugin', 'uninstall', 'warp@claude-code-warp'], ['claude', 'plugin', 'marketplace', 'remove', 'claude-code-warp']],
-    });
-  }
   if (terminals.includes('orca')) {
     const as = [...new Set(agents.map((a) => ORCA_SKILL_AGENT[a]).filter(Boolean))];
     if (as.length) {

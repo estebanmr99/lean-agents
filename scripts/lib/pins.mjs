@@ -65,9 +65,35 @@ export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-
       : key === 'warp-claude-plugin' ? (options.terminals ?? []).includes('warp') && (options.agents ?? []).includes('claude')
         : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
 
-// [{ tool, installed, pinned }] for pins in use whose saved version differs from core/pins.json now.
-export function behindPins(saved) {
-  return Object.entries(saved.pins ?? {})
-    .filter(([k, v]) => PINS[k] && tracked(PINS[k]) && PINS[k].version !== v && pinInUse(k, saved.options))
-    .map(([tool, installed]) => ({ tool, installed, pinned: PINS[tool].version }));
+function savedCommitSha(saved, key, p) {
+  if (typeof saved.pinShas?.[key] === 'string') return saved.pinShas[key];
+  const files = saved.files ?? [];
+  for (let i = files.length - 1; i >= 0; i--) {
+    const hit = (files[i]?.ignore ?? []).find((e) => e?.repo === p.source && typeof e.ref === 'string');
+    if (hit) return hit.ref;
+  }
+  const prefix = `${p.source}#`;
+  for (const c of saved.commands ?? []) {
+    const add = (c?.run ?? []).find((a) => a[0] === 'claude' && a[1] === 'plugin' && a[2] === 'marketplace' && a[3] === 'add' && a[4]?.startsWith(prefix));
+    if (add) return add[4].slice(prefix.length);
+  }
+  return null;
+}
+
+// [{ tool, installed, pinned }] for pins in use whose saved version (or commit sha for ref: 'commit' pins) differs from core/pins.json now.
+export function behindPins(saved, pins = PINS) {
+  const out = [];
+  for (const [k, v] of Object.entries(saved.pins ?? {})) {
+    const p = pins[k];
+    if (!p || !tracked(p) || !pinInUse(k, saved.options)) continue;
+    if (p.version !== v) {
+      out.push({ tool: k, installed: v, pinned: p.version });
+    } else if (p.ref === 'commit' && p.sha) {
+      const have = savedCommitSha(saved, k, p);
+      if (have && have !== p.sha) {
+        out.push({ tool: k, installed: `${v}@${have.slice(0, 7)}`, pinned: `${p.version}@${p.sha.slice(0, 7)}` });
+      }
+    }
+  }
+  return out;
 }
