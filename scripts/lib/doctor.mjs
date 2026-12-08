@@ -241,8 +241,8 @@ export function projectNode({ cwd, home, nodeVersion, fsx = fs }) {
       let range;
       try { range = JSON.parse(fsx.readFileSync(pkg, 'utf8')).engines?.node; } catch { return null; }
       if (typeof range !== 'string' || !range.trim()) return null;
-      const shown = homeRel(pkg, path.resolve(home));
-      const rel = shown === pkg ? pkg : shown.replaceAll('\\', '/');
+      const short = homeRel(pkg, home);
+      const rel = short === pkg ? pkg : short.replaceAll('\\', '/');
       const gui = '; VS Code or Cursor started outside this shell can resolve another Node';
       let fits;
       try { fits = /^\d+\.\d+\.\d+$/.test(range.trim()) ? compare(nodeVersion, range.trim()) === 0 : satisfies(nodeVersion, range); } catch {
