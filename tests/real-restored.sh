@@ -37,18 +37,30 @@ grep -q 'managed by lean-agents' "$XDG_CONFIG_HOME/opencode/commands/lean-update
 node "$repo/scripts/lean.mjs" --home "$HOME" --doctor --json </dev/null 2>/dev/null > "$HOME/doctor.json" || true
 # shellcheck disable=SC2016 # node script: $ and backticks are JavaScript.
 node -e '
-const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").replace(/^[^{]*/, "")).rows;
+const data = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").replace(/^[^{]*/, ""));
 for (const a of ["claude", "opencode-v2"]) {
-  const r = rows.find((x) => x.item === `lean-update command (${a})`);
+  const r = data.rows.find((x) => x.item === `lean-update command (${a})`);
   if (!r || r.status !== "ok") { console.log(`FAIL  doctor lean-update (${a}): ${JSON.stringify(r)}`); process.exit(1); }
   console.log(`ok    doctor lean-update (${a})`);
-}' "$HOME/doctor.json"
+}
+const sd = data.rows.find((x) => x.item === "setup-doctor");
+const drift = data.behind.filter((b) => b.tool === "setup-doctor");
+if (!sd || sd.status !== "ok" || drift.length) { console.log(`FAIL  doctor setup-doctor: ${JSON.stringify([sd, ...drift])}`); process.exit(1); }
+console.log("ok    doctor setup-doctor");
+' "$HOME/doctor.json"
+# setup-doctor ships with the same run (#781): installed for both agents, a clean doctor row, gone after --uninstall.
+test -f "$HOME/.claude/skills/setup-doctor/SKILL.md"
+test -f "$HOME/.agents/skills/setup-doctor/SKILL.md"
+refute grep -q 'setup-doctor skill failed' "$HOME/lean.txt"
 lean --uninstall --yes
 refute test -e "$HOME/.claude/skills/lean-update"
 refute test -e "$HOME/.agents/skills/lean-update"
 refute test -e "$XDG_CONFIG_HOME/opencode/commands/lean-update.md"
+refute test -e "$HOME/.claude/skills/setup-doctor"
+refute test -e "$HOME/.agents/skills/setup-doctor"
 unset LEAN_AGENTS_SKILL_SOURCE
 echo "ok    lean-update install, doctor and undo"
+echo "ok    setup-doctor install, doctor and undo"
 
 # 2. DCP + Ponytail on OpenCode 2, over a user config that must come back unchanged.
 opencode service stop >/dev/null 2>&1 || true
