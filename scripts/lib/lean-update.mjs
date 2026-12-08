@@ -24,5 +24,4 @@ export const leanUpdateCommands = (agents, skills = ['lean-update']) => [...new 
     undo: [['npx', '-y', skillsCli(), 'remove', name, '-g', '-y']],
   })));
 
-export const leanUpdateSkillCommands = (agents) => leanUpdateCommands(agents);
 export const setupDoctorCommands = (agents) => leanUpdateCommands(agents, ['setup-doctor']);

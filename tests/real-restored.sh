@@ -47,8 +47,16 @@ lean --uninstall --yes
 refute test -e "$HOME/.claude/skills/lean-update"
 refute test -e "$HOME/.agents/skills/lean-update"
 refute test -e "$XDG_CONFIG_HOME/opencode/commands/lean-update.md"
+# setup-doctor ships with the same run (#781): installed for both agents, no failure line, gone after --uninstall.
+refute grep -q 'setup-doctor skill failed' "$HOME/lean.txt"
+test -f "$HOME/.claude/skills/setup-doctor/SKILL.md"
+test -f "$HOME/.agents/skills/setup-doctor/SKILL.md"
+lean --uninstall --yes
+refute test -e "$HOME/.claude/skills/setup-doctor"
+refute test -e "$HOME/.agents/skills/setup-doctor"
 unset LEAN_AGENTS_SKILL_SOURCE
 echo "ok    lean-update install, doctor and undo"
+echo "ok    setup-doctor install and undo"
 
 # 2. DCP + Ponytail on OpenCode 2, over a user config that must come back unchanged.
 opencode service stop >/dev/null 2>&1 || true

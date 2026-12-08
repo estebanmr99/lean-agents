@@ -13,11 +13,11 @@ Run `npx -y lean-agents@<version> --doctor --json` (the latest release tag, like
 2. What each status means:
    - `error`: broken now (a missing file, a binary not found, an MCP server that does not load). It makes `ok` false.
    - `missing`: not installed at all (no `state.json`).
-   - `changed`: something differs from the install record, such as an edited managed file, an old pin, or a 1.x setting. Fix: `lean-agents --update`.
+   - `changed`: something differs from the install record, such as an edited managed file, an old pin, or a 1.x setting. Fix: `npx -y lean-agents@<version> --update`.
    - `note`: informational (a skipped probe, an app the user owns). Quote it, propose nothing.
    - `skipped`: not checked (`--no-mcp`, network off). Say so.
 3. The safe fixes, always the script and never a hand edit:
-   - Drift, a reset file, an old pin, a stale 1.x setting: `--update`. Show `--update --dry-run --yes --json` first and run `--update --yes` on a yes.
+   - Drift, a reset file, an old pin, a stale 1.x setting: `npx -y lean-agents@<version> --update`. Show `npx -y lean-agents@<version> --update --dry-run --yes --json` first and run `npx -y lean-agents@<version> --update --yes` on a yes.
    - A missing tool: `--add-tools <tool> --dry-run --yes`, then `--add-tools <tool> --yes`.
    - A tool the user does not want: `--remove-tools <tool> --dry-run --yes`, then `--remove-tools <tool> --yes` (never `--uninstall`, which removes everything).
    - Regular use of the `lean-update` skill: its step 3 to 7 covers the dry run, the table, the backup and the read-back.

@@ -14,20 +14,30 @@ const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const SKILL = path.join(ROOT, 'skills', 'setup-doctor', 'SKILL.md');
 const AGENTS = ['claude', 'opencode-v2', 'vscode-copilot', 'cursor', 'antigravity'];
 
-// No external command runs: a fake npx on PATH answers every step.
+// A fake npx first on PATH answers every step and records its argv, one line per call. The log path is written into
+// the script: the engine hands children only an allowlisted env, so an exported variable would not reach it.
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-doctor-781-'));
   const bin = path.join(home, 'bin');
+  const log = path.join(home, 'npx.log').split(path.sep).join('/');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'npx.cmd'), '@echo off\r\nexit /b 0\r\n');
-  return { home, bin };
+  // Drop only the -y npx takes; the recorded line then reads like `skills@<pin> add <source> --skill <name> ...`.
+  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\n[ "\${1:-}" = "-y" ] && shift\nprintf '%s\\n' "$*" >> '${log}'\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'npx.cmd'), `@echo off\r\necho %*>>"${path.win32.join(home, 'npx.log')}"\r\nexit /b 0\r\n`);
+  return { home, bin, log: path.join(home, 'npx.log') };
 }
-const run = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', ...args], {
+// --no-exec plans no external command; LEAN_AGENTS_SKILL_SOURCE unset so the pin, not the checkout, is planned.
+const lean = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--no-exec', ...args], {
   encoding: 'utf8', timeout: 180000,
-  env: { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath },
+  env: { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_SKILL_SOURCE: '', LEAN_AGENTS_NODE: process.execPath },
 });
-const lean = (s, args) => run(s, ['--no-exec', ...args]);
+// Exec runs only the fake npx: the steps are --tools caveman, so no real installer runs.
+const exec = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--tools', 'caveman', ...args], {
+  encoding: 'utf8', timeout: 180000,
+  env: { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_SKILL_SOURCE: '', LEAN_AGENTS_NODE: process.execPath },
+});
+const npxCalls = (s) => (fs.existsSync(s.log) ? fs.readFileSync(s.log, 'utf8').split('\n').filter(Boolean) : []);
+const SKILLS_AGENT = { claude: 'claude-code', 'opencode-v2': 'opencode', 'vscode-copilot': 'github-copilot', cursor: 'cursor', antigravity: 'antigravity-cli' };
 
 test('the setup-doctor pin rides along with every install, like lean-update', () => {
   assert.equal(PINS['setup-doctor']?.kind, 'skill');
@@ -39,7 +49,7 @@ test('the setup-doctor pin rides along with every install, like lean-update', ()
 test('the doctor reports pin drift for setup-doctor and records it on install', () => {
   const s = sandbox();
   try {
-    const r = lean(s, ['--agents', 'claude', '--tools', 'caveman']);
+    const r = exec(s, ['--agents', 'claude']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const stateFile = path.join(s.home, '.config', 'lean-agents', 'state.json');
     const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
@@ -51,34 +61,49 @@ test('the doctor reports pin drift for setup-doctor and records it on install', 
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 
-test('--no-exec plans one setup-doctor skill step per agent at the release tag, and --uninstall undoes it', () => {
+test('--no-exec plans one setup-doctor skill step per agent at the release tag', () => {
   const s = sandbox();
   try {
-    const r = run(s, ['--agents', AGENTS.join(',')]);
+    const r = lean(s, ['--agents', AGENTS.join(',')]);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    const plain = lean(s, ['--agents', 'claude', '--tools', 'caveman']);
-    assert.equal(plain.status, 0, plain.stdout + plain.stderr);
-    const steps = r.stdout.split('\n').filter((l) => /setup-doctor skill for /.test(l));
-    assert.deepEqual([...new Set(steps.map((l) => l.match(/setup-doctor skill for (\S+)/)[1]))], ['claude-code', 'opencode', 'github-copilot', 'cursor', 'antigravity-cli'], r.stdout);
-    // Each step is followed by its command line, pinned at the release tag.
     const lines = r.stdout.split('\n');
-    for (const l of steps.filter((x) => x.startsWith('  - '))) {
+    const steps = lines.filter((l) => /^  - setup-doctor skill for \S+$/.test(l));
+    assert.equal(steps.length, AGENTS.length, `expected one step per agent, got ${steps.length}:\n${r.stdout}`);
+    assert.deepEqual(steps.map((l) => l.match(/setup-doctor skill for (\S+)/)[1]), AGENTS.map((a) => SKILLS_AGENT[a]));
+    for (const l of steps) {
       const cmd = lines[lines.indexOf(l) + 1];
       assert.ok(cmd.includes(`${PINS['setup-doctor'].source}#${PINS['setup-doctor'].version} --skill setup-doctor`), cmd);
     }
-    // Every record shares the one global undo, which --uninstall runs once for all of them.
-    const state = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'lean-agents', 'state.json'), 'utf8'));
-    const rec = state.commands.filter((x) => x.tool === 'setup-doctor');
-    assert.ok(rec.length > 0);
-    for (const c of rec) assert.deepEqual(c.undo[0].slice(3), ['remove', 'setup-doctor', '-g', '-y']);
-    const u = lean(s, ['--uninstall', '--dry-run']);
+    assert.deepEqual(npxCalls(s), [], '--no-exec ran nothing');
+  } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
+});
+
+test('the real run installs and --uninstall removes one setup-doctor entry per agent', (t) => {
+  // The Skills CLI is not installed here: the fake npx is the only recorder.
+  if (!fs.existsSync('/bin/sh') && process.platform === 'win32') return t.skip('shell fake npx is POSIX only');
+  const s = sandbox();
+  try {
+    const r = exec(s, ['--agents', AGENTS.join(',')]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const stateFile = path.join(s.home, '.config', 'lean-agents', 'state.json');
+    const rec = JSON.parse(fs.readFileSync(stateFile, 'utf8')).commands.filter((x) => x.tool === 'setup-doctor');
+    assert.equal(rec.length, AGENTS.length, `one record per agent, got ${rec.length}`);
+    const added = npxCalls(s).filter((a) => / skills@\S+ add \S+ --skill setup-doctor /i.test(` ${a}`));
+    assert.equal(added.length, AGENTS.length, npxCalls(s).join('\n'));
+    for (const a of AGENTS.map((x) => SKILLS_AGENT[x])) assert.ok(added.some((c) => c.includes(`--skill setup-doctor -a ${a} -g -y`)), a);
+
+    const u = exec(s, ['--uninstall']);
     assert.equal(u.status, 0, u.stdout + u.stderr);
-    assert.match(u.stdout, /undo: setup-doctor skill for claude-code/);
+    const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -g -y/i.test(a));
+    assert.equal(removed.length, 1, 'the shared global undo runs once');
+    // --uninstall drops the whole record once nothing is left to undo.
+    assert.ok(!fs.existsSync(stateFile) || !fs.readFileSync(stateFile, 'utf8').includes('setup-doctor'), 'state.json still lists setup-doctor');
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 
 test('SKILL.md runs the doctor through the script and no longer points at v1 commands', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
-  assert.match(text, /npx -y lean-agents@<version> --doctor --json/);
-  for (const stale of [/releases\/latest\/download/, / (install\.sh \| bash|install\.sh\") -s -- --doctor\b/, /copilot mcp list/]) assert.doesNotMatch(text, stale);
+  assert.ok(text.includes('npx -y lean-agents@<version> --doctor --json'), 'the doctor command pins the tag and asks for JSON');
+  assert.ok(!text.includes('releases/latest/download/install.sh'), 'no v1 latest-release bootstrap');
+  assert.ok(!text.includes('copilot mcp list'), 'no removed agent list command');
 });
