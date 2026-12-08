@@ -69,7 +69,7 @@ const TOOL_INFO = {
 // Tools that only apply to one agent: dropped (with a note) when that agent is not configured.
 const AGENT_ONLY = { dcp: 'opencode-v2' };
 const AGENT_SUPPORT = { egm: ['claude', 'antigravity'] };
-// Tools that write no files, edits or commands (run on demand): --remove-tools only drops them from the saved setup.
+// Stateless tools write no files, edits or commands (run on demand), so --remove-tools only drops them from the saved setup.
 const STATELESS_TOOLS = ['codeburn', 'egm'];
 
 const REAL_HOME = os.homedir();
@@ -165,7 +165,8 @@ const HELP = `Usage: lean-agents [options]
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
   --ponytail-mode lite|full|ultra|off  With ponytail: its default mode (default: lite)
-  --project <dir>        Write shared team files into one repository (AGENTS.md, .github/, .vscode/, .cursor/)
+  --project <dir>        Write shared team files into one repository (AGENTS.md, .github/, .vscode/, .cursor/);
+                         no --agents, no Node moves, no terminal apps, no commands run
   --node <version>       Use this installed Node version for Node-based tools (moves existing tools)
   --no-exec              Run no external commands
   --verbose              Print every command's output (default: one line per step, log under state dir)
@@ -526,9 +527,10 @@ function buildPlan(o) {
 // runner, so a moved pin needs no step of its own.
 const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool));
 
-// --update leaves a step that succeeded before and whose pin did not move (#724). Only these re-runnable steps: others are
-// planned only when something is missing or stale. `prior` is empty outside --update (a plain re-run repeats everything) and
-// after a lean-agents upgrade (a release can change a step's arguments without moving a pin).
+// --update leaves a step that succeeded before and whose pin did not move (#724). Only the steps below keep their record when
+// something is already there (skipIfExists or skipIfOutput); every other step, and every REPEATABLE one with nothing there,
+// runs again. `prior` is empty outside --update (a plain re-run repeats everything) and after a lean-agents upgrade (a release
+// can change a step's arguments without moving a pin).
 const REPEATABLE = (a) => (a[0] === 'claude' && a[1] === 'plugin' && (a[2] === 'install' || (a[2] === 'marketplace' && a[3] === 'add')))
   || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a.some((x) => /^skills(@|$)/.test(x)) && a.includes('add'));
 const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.every(REPEATABLE)
@@ -942,7 +944,7 @@ async function install(o) {
           tail.length = 0;
           if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
-            console.log(`  ! could not remove the old ${c.desc}; left as it is.`);
+            console.log(redactText(`  ! could not remove the old ${c.desc}; left as it is.`, { home: o.home }));
             failed++;
             errors.push(`could not remove the old ${c.desc}`);
             continue;
@@ -987,8 +989,8 @@ async function install(o) {
       }
     }
     if (failed) {
-      console.log(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`);
-      ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, `Backups: ${backupDir}`], false);
+      console.log(redactText(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`, { home: o.home }));
+      ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, redactText(`Backups: ${backupDir}`, { home: o.home })], false);
       deferredLine();
       process.exitCode = 1;
       return o.json && printApplied(o, files, report, errors, pendingJson());
@@ -996,7 +998,7 @@ async function install(o) {
     finished = true;
     save();
     if (o.json) printApplied(o, files, report, errors, pendingJson());
-    console.log(`\nDone. Backups: ${backupDir}`);
+    console.log(redactText(`\nDone. Backups: ${backupDir}`, { home: o.home }));
     deferredLine();
     if (o.project) return console.log('Next: review and commit these files. Each teammate runs the installer once for the tools (rtk, context-mode, ...).');
     console.log('Next: restart your agents, log in to your providers, then run --doctor.');
@@ -1011,7 +1013,7 @@ async function install(o) {
     if (o.network.telemetry === 'off' && o.agents.includes('cursor')) console.log('Strict privacy: turn on Privacy Mode in Cursor settings. It is stored on your account.');
     if (o.network.telemetry === 'off' && o.agents.includes('antigravity')) console.log('Strict privacy: turn off "Enable Telemetry" in Antigravity settings. It is stored on your account.');
     summaryPage(o);
-    ui?.summary('Summary', [`${files.length} files written, ${ran.length} commands run`, `Backups: ${backupDir}`], true);
+    ui?.summary('Summary', [`${files.length} files written, ${ran.length} commands run`, redactText(`Backups: ${backupDir}`, { home: o.home })], true);
   } finally { stopOnce(); }
 }
 
@@ -1087,7 +1089,7 @@ async function uninstall(o) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   fs.renameSync(path.join(dir, 'state.json'), path.join(dir, `state.uninstalled-${stamp}.json`));
   const backups = path.join(dir, 'backups');
-  if (fs.existsSync(backups)) console.log(`Backups are kept in ${tilde(backups, o.home)}.`);
+  if (fs.existsSync(backups)) console.log(redactText(`Backups are kept in ${tilde(backups, o.home)}.`, { home: o.home }));
   console.log('Uninstalled.');
 }
 
@@ -1127,9 +1129,9 @@ async function removeTools(o) {
 
   const removable = [];
   for (const t of present) {
-    if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !STATELESS_TOOLS.includes(t)) {
-      console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
-    } else removable.push(t);
+    // A stateless tool writes no file or command: with no record there is nothing to undo, so it is dropped from the setup.
+    if (STATELESS_TOOLS.includes(t) || filesFor(t).length || cmdsFor(t).length || editsFor(t).length) removable.push(t);
+    else console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
   }
   if (!removable.length) return console.log('Nothing to remove.');
 

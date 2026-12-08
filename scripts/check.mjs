@@ -38,6 +38,15 @@ export function skipNote(step, missing) {
   return `skip ${step.name}: ${missing} not installed`;
 }
 
+// The verdict for one run: a step that did not run cleanly fails it, and a run where every step was skipped fails it too
+// (nothing was checked, which is not the same as green).
+export function judge(steps) {
+  const failed = steps.filter((s) => s.status !== 'ok' && s.status !== 'skipping');
+  if (failed.length) return { ok: false, reason: `${failed.length} step(s) did not pass: ${failed.map((s) => s.name).join(', ')}` };
+  if (steps.every((s) => s.status === 'skipping')) return { ok: false, reason: 'every step was skipped: nothing ran' };
+  return { ok: true, reason: '' };
+}
+
 // No shell: the tools spawn directly (on win32 bash.exe and shellcheck.exe resolve through PATHEXT).
 function spawnStep(step) {
   return spawnSync(step.cmd || process.execPath, stepArgs(step), { stdio: 'inherit' });
@@ -47,6 +56,11 @@ function main() {
   const available = ['node', 'bash', 'shellcheck'].filter((tool) => isAvailable(tool));
   const { run, skipped } = plan(available);
   for (const step of skipped) console.log(skipNote(step, available.includes(step.needs) ? '' : step.needs));
+  const verdict = judge(run.map((s) => ({ name: s.name, status: 'ok' })));
+  if (!verdict.ok) {
+    console.error(`\n${verdict.reason}`);
+    return 1;
+  }
   for (const step of run) {
     console.log(`\n> ${step.name}`);
     const r = spawnStep(step);
@@ -55,7 +69,8 @@ function main() {
       return 1;
     }
   }
-  console.log('\nall checks passed');
+  const count = `all ${run.length} check${run.length === 1 ? '' : 's'} passed`;
+  console.log(`\n${skipped.length ? `${count}, ${skipped.length} skipped` : count}`);
   return 0;
 }
 

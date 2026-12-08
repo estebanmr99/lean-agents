@@ -41,18 +41,24 @@ export function previousTag(tags, version) {
   return tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t) && cmp(t, version) < 0).sort(cmp).pop() ?? null;
 }
 
-// "Tool versions" section from the pins at the previous tag; '' when there is no earlier pins file or nothing changed.
+// "Tool versions" section from the pins at the previous tag: '' when there is no earlier pins file or nothing changed.
 export function toolVersionsSection(prevPins, nextPins) {
   const table = toolVersionsTable(diffPins(prevPins, nextPins));
   return table ? `## Tool versions\n\n${table}` : '';
 }
 
+// A shallow checkout has no tags, so the table cannot be built: notes.md says so instead of dropping it silently.
+export const SHALLOW_NOTE = 'Tool versions are not listed: this checkout has no release tags (a shallow clone), so there is no earlier core/pins.json to compare.';
+
 function pinsAtPreviousTag(version) {
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  let tags;
+  try { tags = git(['tag', '--list', 'v*']).split('\n'); } catch (e) { console.log(`note: no tool-version table: git has no tags here (${e.code ?? e.message})`); return null; }
+  const tag = previousTag(tags, version);
+  if (!tag && !tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) { console.log('note: no tool-version table: this checkout has no release tags (a shallow clone); the notes.md says so'); return 'shallow'; }
   try {
-    const tag = previousTag(git(['tag', '--list', 'v*']).split('\n'), version);
     return tag ? JSON.parse(git(['show', `${tag}:core/pins.json`])) : null;
-  } catch { return null; } // a tag from before core/pins.json existed, or no git: the notes just skip the table
+  } catch { return null; } // a tag from before core/pins.json existed: the notes just skip the table
 }
 
 // Needs `npm ci --omit=dev` first: the tarball bundles node_modules.
@@ -81,7 +87,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   fs.mkdirSync(dist, { recursive: true });
   const nextPins = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'pins.json'), 'utf8'));
   const versions = toolVersionsSection(pinsAtPreviousTag(version), nextPins);
-  fs.writeFileSync(path.join(dist, 'notes.md'), `${[notes, versions].filter(Boolean).join('\n\n')}\n`);
+  const text = [notes, versions === 'shallow' ? `## Tool versions\n\n${SHALLOW_NOTE}` : versions].filter(Boolean).join('\n\n');
+  fs.writeFileSync(path.join(dist, 'notes.md'), `${text}\n`);
   const name = `lean-agents-${version}`;
   for (const ext of ['tar.gz', 'zip']) {
     execFileSync('git', ['archive', '--format', ext, '--prefix', `${name}/`, '-o', path.join(dist, `${name}.${ext}`), 'HEAD'], { cwd: ROOT });

@@ -9,8 +9,10 @@
 # Env: LEAN_AGENTS_VERSION=0.7.0 pins a release; LEAN_AGENTS_DIST=<dir or https url> reads the release
 # files from there instead (CI and mirrors; prints a warning); LEAN_AGENTS_SRC moves the install folder.
 # Without Node.js: LEAN_AGENTS_NODE_DIR moves the private Node folder; LEAN_AGENTS_NODE_DIST=<dir or https url> replaces
-# https://nodejs.org/dist (CI and mirrors; prints a warning). Downloads read HTTPS_PROXY/https_proxy and NO_PROXY through
-# curl, and curl trusts the CA file named by NODE_EXTRA_CA_CERTS (a path only; nothing is written to disk).
+# https://nodejs.org/dist (CI and mirrors; prints a warning).
+# Downloads read HTTPS_PROXY/https_proxy and NO_PROXY through curl. Without a proxy nothing extra is passed, so curl uses
+# its own roots; with one, the CA file named by NODE_EXTRA_CA_CERTS is passed to curl as --cacert (path only, never written
+# to disk) unless CURL_CA_BUNDLE or SSL_CERT_FILE names one.
 set -euo pipefail
 
 REPO="estebanmr99/lean-agents"
@@ -143,7 +145,6 @@ install_node_tarball() {
 # Hands the engine a Node.js it may use but must not count as the user's own: the tools still get Node 24 under nvm.
 use_private_node() {
   export PATH="$NODE_DIR/bin:$PATH"
-  export LEAN_AGENTS_BOOTSTRAP_NODE="$NODE_DIR"
   # Global npm installs (agent CLIs, tools) must not land in the private folder, which `remove it to undo` deletes.
   # Only when npm would use the private folder as its prefix: a prefix the user set in .npmrc stays theirs.
   if [[ -z "${NPM_CONFIG_PREFIX:-}${npm_config_prefix:-}" ]]; then

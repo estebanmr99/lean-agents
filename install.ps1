@@ -3,7 +3,8 @@
 # release, checks it against the release's SHA256SUMS, then hands over to the Node engine (scripts/lean.mjs),
 # which shows the full plan before changing anything. Node users can skip this: npx lean-agents@latest
 # No Node yet: winget (user scope), or without winget the nodejs.org zip (SHA-256 checked) in
-# %USERPROFILE%\tools\node. Never needs admin. A -DryRun without Node uses a temporary copy and keeps your profile clean.
+# %USERPROFILE%\tools\node. Never needs admin. A -DryRun without Node uses a temporary copy and keeps your profile clean;
+# it prints the folder that copy runs from, so a failing engine can be traced there.
 #
 #   & ([scriptblock]::Create((irm https://github.com/estebanmr99/lean-agents/releases/latest/download/install.ps1))) -DryRun
 #
@@ -119,7 +120,8 @@ function Get-UserPath {
 function Write-UserPath($Value) {
   $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
   try { $key.SetValue('Path', $Value, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
-  # Registry writes do not notify other programs; setting and clearing a user variable makes Windows broadcast the change. VERIFY
+  # Registry writes do not notify other programs; setting and clearing a user variable makes Windows broadcast the change.
+  # VERIFY: no test proves another program sees the new PATH (tests/real-windows.ps1 reads the registry value only).
   [Environment]::SetEnvironmentVariable('LEAN_AGENTS_PATH_REFRESH', '1', 'User')
   [Environment]::SetEnvironmentVariable('LEAN_AGENTS_PATH_REFRESH', $null, 'User')
 }
@@ -133,9 +135,10 @@ function Write-UserPathWith($Dir) {
 }
 function Write-UserPathWithout($Dir) {
   $raw = Get-UserPath
-  # Present when adding it would change nothing; otherwise leave the PATH alone (even if it has empty segments).
-  if ((Get-PathWith $raw $Dir) -ne $raw) { return $false }
-  Write-UserPath (Get-PathWithout $raw $Dir)
+  $new = Get-PathWithout $raw $Dir
+  if ($new -eq $raw) { return $false }
+  # A previous run may have added this folder through another segment (e.g. a variable): remove every match.
+  Write-UserPath $new
   $true
 }
 
@@ -306,6 +309,8 @@ if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'scripts\lean.mjs')))
         New-Item -ItemType Directory -Path $Src | Out-Null
         tar -xzf (Join-Path $tmp $name) -C $Src --strip-components 1
         Assert-Success 'tar extract'
+        # A failing engine exits with one line only: name the folder it ran from so it can be inspected before the temp copy goes.
+        Write-Output "Dry run: the engine runs from a temporary copy in $Src (removed after this run)."
       } else {
         New-Item -ItemType Directory -Force -Path (Split-Path $Src) | Out-Null
         if (Test-Path "$Src.new") { Remove-Item -Recurse -Force "$Src.new" }
