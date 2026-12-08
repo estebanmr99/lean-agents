@@ -52,8 +52,9 @@ function updated(edit, check) {
     check({ s, plan, out, log: calls(s), state: readState(s) });
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 }
-const ranCaveman = /npx .*skills@\S+ add .*caveman/;
-const ranPonytail = /claude plugin install ponytail@ponytail/;
+// Windows stubs log each argument quoted ("add"), so quotes are optional; doesNotMatch then holds on Windows too.
+const ranCaveman = /npx .*"?skills@[^\s"]+"? "?add"? .*caveman/;
+const ranPonytail = /claude "?plugin"? "?install"? "?ponytail@ponytail/;
 
 test('unchanged pins and an ok record: not run, not planned, record kept', () => {
   updated(null, ({ s, plan, log, state }) => {

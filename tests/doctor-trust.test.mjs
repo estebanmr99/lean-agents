@@ -113,7 +113,7 @@ test('marks missing PEM file as note without printing its path', (t) => {
 
 test('never prints env or settings values (secrets absent from doctor output)', (t) => {
   const home = makeTempHome(t);
-  const secretToken = 's3cr3t-p4ssw0rd-val-98765';
+  const secretToken = 's3cr3t-p4ssw0rd-val-98765'; // gitleaks:allow (fake fixture: the test asserts it is never printed)
   const secretHost = 'corp-proxy-secret-host.internal';
   const secretPemName = 'ultra-secret-ca-bundle-555.pem';
   const pemPath = path.join(home, secretPemName);
