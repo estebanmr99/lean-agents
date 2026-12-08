@@ -10,9 +10,9 @@ import { terminalCommands, installedAppVersions, appUpdateTarget, gitBashPath } 
 // users run it through Git Bash (the engine's gitBashPresent row). These tests swap only the interpreter for the same
 // script and stubs on PATH, so they no longer skip on Windows; without Git Bash they skip with that reason. args[0] stays
 // as the script's $0 (it is not the program name).
-const POSIX_SHELL = process.platform === 'win32'
-  ? (process.env.MSYSTEM ? true : gitBashPath()) || (spawnSync('bash', ['-c', 'exit 0']).status === 0 ? 'bash' : null)
-  : 'bash';
+const POSIX_SHELL = process.platform !== 'win32'
+  ? 'bash'
+  : (process.env.MSYSTEM ? 'bash' : gitBashPath() ?? (spawnSync('bash', ['-c', 'exit 0']).status === 0 ? 'bash' : null));
 const posixSkip = POSIX_SHELL ? false : 'needs bash on PATH (Git Bash on Windows)';
 const runScript = (args, opts) => spawnSync(POSIX_SHELL, ['-c', ...args.slice(1)], opts);
 
@@ -168,7 +168,7 @@ test('terminalCommands: the Orca update script keeps the old app when the copy f
     stub('hdiutil', 'while [ $# -gt 0 ]; do if [ "$1" = "-mountpoint" ]; then shift; mkdir -p "$1/Orca.app"; echo new > "$1/Orca.app/marker"; fi; shift; done');
     stub('ditto', ditto);
     const [, ...args] = terminalCommands({ home: root, terminals: [], installTerminals: ['orca'], updateApps: ['orca'], agents: [], platform: 'darwin', system: true }).find((c) => c.tool === 'orca').run[0];
-    const result = runScript(args, { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root }, encoding: 'utf8' });
+    const result = runScript(args, { cwd: root, env: { PATH: [bin, process.env.PATH].join(path.delimiter), HOME: root }, encoding: 'utf8' });
     return { root, target, result };
   };
 
@@ -203,7 +203,7 @@ test('terminalCommands: a failed fresh Orca install leaves no partial .new, a fa
     if (move) stub('mv', move);
     const opts = { home: root, terminals: [], installTerminals: ['orca'], agents: [], platform: 'darwin', system: true };
     const [, ...args] = terminalCommands(fresh ? opts : { ...opts, updateApps: ['orca'] }).find((c) => c.tool === 'orca').run[0];
-    const result = runScript(args, { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root }, encoding: 'utf8' });
+    const result = runScript(args, { cwd: root, env: { PATH: [bin, process.env.PATH].join(path.delimiter), HOME: root }, encoding: 'utf8' });
     return { target, result };
   };
 
@@ -241,7 +241,7 @@ test('terminalCommands: Orca update cleans up on every failure and detaches the 
     stub('ditto', ditto);
     const opts = { home: root, terminals: [], installTerminals: ['orca'], updateApps: ['orca'], agents: [], platform: 'darwin', system: true };
     const [, ...args] = terminalCommands(opts).find((c) => c.tool === 'orca').run[0];
-    const result = runScript(args, { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root }, encoding: 'utf8' });
+    const result = runScript(args, { cwd: root, env: { PATH: [bin, process.env.PATH].join(path.delimiter), HOME: root }, encoding: 'utf8' });
     return { target, result, hdiutil: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
   };
   const assertCleanFailure = (c, label) => {

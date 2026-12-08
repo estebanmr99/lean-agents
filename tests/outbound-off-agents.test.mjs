@@ -70,6 +70,8 @@ test('outbound off: no subagent file lean-agents writes grants a web tool', (t) 
   for (const flags of [['--network', 'off'], ['--privacy', 'strict'], ['--outbound', 'off']]) {
     const files = plan(t, flags);
     for (const [file, text] of Object.entries(files)) {
+      // A file without front matter would make grantsWeb return [] for the wrong reason.
+      assert.match(text, /^---\r?\n/, `${file} has no front matter`);
       assert.deepEqual(grantsWeb(text), [], `${file} keeps a web tool with ${flags.join(' ')}`);
     }
   }

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -174,18 +175,57 @@ test('OpenCode undo allows an XDG_CONFIG_HOME root outside the isolated home', (
   // environment; overriding os.homedir() in the parent's wrapper could never reach it and just hid that the script has
   // to read HOME by itself.
   const wrapper = [
-    "import os from 'node:os';",
     'const source = process.env.UNDO_SOURCE;',
     'process.argv[1] = process.argv[2];',
     "await import('data:text/javascript,' + encodeURIComponent(source));",
   ].join('\n');
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', wrapper, script, vendor], {
+  // The real HOME is a sentinel here: it must stay untouched, and every path the script touches must sit under home/xdg.
+  const realHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-real-home-')));
+  t.after(() => fs.rmSync(realHome, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(realHome, '.config', 'opencode'), { recursive: true });
+  fs.writeFileSync(path.join(realHome, '.config', 'opencode', 'sentinel'), 'untouched');
+  const trace = TOUCH_TRACER(realHome);
+  const child = ['--input-type=module', '-e', wrapper, script, vendor];
+  const result = spawnSync(trace.command, [...trace.prefix, ...(trace.command === 'strace' ? [process.execPath] : []), ...child], {
     encoding: 'utf8',
-    env: { HOME: home, USERPROFILE: home, UNDO_SOURCE: script, XDG_CONFIG_HOME: xdg },
+    env: { HOME: realHome, USERPROFILE: realHome, UNDO_SOURCE: script, XDG_CONFIG_HOME: xdg },
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(fs.readFileSync(path.join(realHome, '.config', 'opencode', 'sentinel'), 'utf8'), 'untouched', 'the undo wrote under the real HOME');
+  assert.deepEqual(fs.readdirSync(realHome), ['.config'], 'the undo created something in the real HOME');
   assert.equal(fs.existsSync(vendor), false);
+  // The script itself names no absolute path beyond its argv and the stated homes, so a literal or a user dir cannot be written.
+  const literals = [...script.matchAll(/(['"`])((?:\/(?:[\w.-]+\/)*)[\w.-]*)\1/g)].map((m) => m[2]);
+  const derived = (p) => p === '/' || p.startsWith(ROOT) || p.startsWith(path.dirname(realHome)) || p.startsWith(xdg) || p.startsWith(home);
+  assert.deepEqual(literals.filter((p) => !derived(p)), [], 'the undo script names an absolute path outside home and xdg');
+  if (trace.ok) {
+    // A relative path is resolved against the child's cwd / the tracer's, both temp dirs; only absolute paths matter.
+    const foreign = trace.touched()
+      .filter((p) => p.startsWith('/') && !trace.bases.some((b) => p === b || p.startsWith(`${b}${path.sep}`)))
+      .filter((p) => ![home, xdg, realHome].some((root) => p === root || p.startsWith(`${root}${path.sep}`)));
+    assert.deepEqual(foreign, [], `the undo touched paths outside home, xdg and the real HOME: ${foreign.join(', ')}`);
+  }
 });
+
+// Reads the paths the child touched with strace; ok=false where strace is not there (macOS, minimal images), and the
+// sentinel and static checks above still run.
+function TOUCH_TRACER(realHome) {
+  const dir = path.dirname(realHome);
+  const off = { ok: false, command: process.execPath, prefix: [], touched: () => [], bases: [] };
+  if (process.platform !== 'linux' || spawnSync('strace', ['-V']).status !== 0) return off;
+  const log = path.join(dir, 'touched.strace');
+  // The engine and Node open their own program files and caches (the engine, node_modules, the Node install); these are
+  // not the undo's doing, so the allow list is every folder the child runs from plus the user's own home.
+  const bases = [ROOT, path.dirname(process.execPath), path.resolve(path.dirname(process.execPath), '..'), path.dirname(process.execPath), os.homedir()];
+  return {
+    ok: true,
+    command: 'strace',
+    prefix: ['-f', '-qq', '-e', 'trace=%file', '-o', log],
+    touched: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n')
+      .map((l) => /^[a-z_0-9]+\((?:"|.*?", )"((?:[^"\\]|\\.)*)"/.exec(l)?.[1])
+      .filter(Boolean).map((p) => p.replace(/\\(.)/g, '$1')) : []),
+  };
+}
 
 test('doctor reports DCP health only for the OpenCode 2 cache layout', (t) => {
   const { home, clean } = scratch();

@@ -20,8 +20,14 @@ const NEW_REF = PINS[PLUGIN].version;
 // would never be exercised. The engine moves any differing ref, so any earlier vX.Y.Z does.
 const OLD_REF = (() => {
   const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(NEW_REF);
-  return m ? `v${m[1]}.${m[2]}.${Math.max(0, Number(m[3]) - 1)}` : 'v0.0.1';
+  if (!m) return 'v0.0.1';
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // a .0 patch has no earlier patch: step the minor down, or the major when that is 0 too.
+  if (patch > 0) return `v${major}.${minor}.${patch - 1}`;
+  if (minor > 0) return `v${major}.${minor - 1}.999`;
+  return `v${Math.max(0, major - 1)}.999.999`;
 })();
+assert.notEqual(OLD_REF, NEW_REF, 'the old ref must differ from the pin or the move is never exercised');
 
 function seed(entryRepo = REPO, { ref = OLD_REF, run, ok = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-plugin-move-'));

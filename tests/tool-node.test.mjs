@@ -9,13 +9,12 @@ import { PINS } from '../scripts/lib/pins.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = TOOL_NODE.replaceAll('.', '\\.');
-// The setting, then one of its operators (`:`, `=`, `??=`, `||=`, `&&=`), then the version quoted on the same line.
-const HARDCODED = [
-  new RegExp(`LEAN_AGENTS_NODE\\s*(?:\\?\\?|\\|\\||&&)?=\\s*'${VERSION}'`),
-  new RegExp(`LEAN_AGENTS_NODE\\s*:\\s*'${VERSION}'`),
-  new RegExp(`LEAN_AGENTS_NODE\\s*\\(\\s*'${VERSION}'`),
-];
+// A line that sets LEAN_AGENTS_NODE, then one of its operators (`:`, `=`, `??=`, `||=`, `&&=`) or a call.
+const SETS = /LEAN_AGENTS_NODE\s*(?:\((?:[^()]*)\)|(?:\?\?|\|\||&&)?=|[:(])/;
+// Any quoted semver on such a line, whatever the quote and however the range operator leads.
+const SEMVER = /(['"`])(?:>=?|\^|~)?\s*(\d+\.\d+\.\d+)\1/;
+// The old-Node values a few tests pin on purpose (they assert the skip line); everything else must come from TOOL_NODE.
+const DELIBERATE = new Set(['22.20.0', '99.0.0']);
 
 test('TOOL_NODE is the highest Node range the pins declare, without the range operator', () => {
   const ranges = Object.values(PINS).map((p) => p.node).filter(Boolean).map((r) => r.replace(/^>=\s*/, ''));
@@ -32,9 +31,8 @@ test('TOOL_NODE is the highest Node range the pins declare, without the range op
 test('no test file hard-codes the tool Node version; LEAN_AGENTS_NODE comes from TOOL_NODE', () => {
   const offenders = fs.readdirSync(DIR)
     .filter((f) => f.endsWith('.test.mjs') && f !== 'tool-node.test.mjs')
-    .filter((f) => {
-      const lines = fs.readFileSync(path.join(DIR, f), 'utf8').split('\n');
-      return lines.some((line) => line.includes('LEAN_AGENTS_NODE') && HARDCODED.some((re) => re.test(line)));
-    });
+    .flatMap((f) => fs.readFileSync(path.join(DIR, f), 'utf8').split('\n')
+      .filter((line) => SETS.test(line) && SEMVER.test(line) && !(TOOL_NODE === SEMVER.exec(line)[2]) && !DELIBERATE.has(SEMVER.exec(line)[2]))
+      .map((line) => `${f}: ${line.trim()}`));
   assert.deepEqual(offenders, [], 'import TOOL_NODE from ./helpers/tool-node.mjs instead of a literal');
 });

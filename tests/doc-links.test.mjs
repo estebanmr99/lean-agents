@@ -30,7 +30,8 @@ test('relativeLinks skips URLs, mailto, anchors and code', () => {
 });
 
 test('every relative link in tracked Markdown resolves', () => {
-  const files = execFileSync('git', ['ls-files', '*.md'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const files = execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\0').filter((f) => f && existsSync(join(ROOT, f)));
   const broken = [];
   for (const f of files) {
     for (const target of relativeLinks(readFileSync(join(ROOT, f), 'utf8'))) {
