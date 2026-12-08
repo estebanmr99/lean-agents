@@ -75,7 +75,7 @@ test('branch-protection.md has no stale check list or filters', () => {
   assert.doesNotMatch(doc, /test \(ubuntu-latest, 22\)|"real-claude"|"real-opencode"|changes` in `\.github\/workflows\/ci\.yml`|check-name guard/);
 });
 
-test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries)', { skip: noPwsh && !process.env.CI }, () => {
+test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries)', { skip: process.env.CI ? false : noPwsh }, () => {
   assert.ok(!noPwsh, 'pwsh not found on PATH');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-sha-'));
   try {
@@ -92,8 +92,9 @@ test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file f
       `try { Assert-FileSha256 '${dir}' '${good}'; "folder-ok" } catch { "folder-fail" }`,
       `try { Assert-FileSha256 '${file}' ''; "nullpin-ok" } catch { "nullpin-fail" }`,
     ].join('; ');
-    // Only one pwsh start: the probe and the three assertions run in one process.
+    // One pwsh start for the three assertions (after the module's PATH probe). A missing helper must stop the run.
     const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${ps}`], { encoding: 'utf8' });
+    assert.ok(!r.error, 'pwsh not found on PATH');
     // Get-FileHash prints uppercase hex; ci-downloads.json stores the lowercase pin, so both compare case-insensitively.
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, '', r.stderr);
