@@ -24,7 +24,8 @@
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "check-private": "bash scripts/check-private.sh",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "release-check": "node scripts/release-check.mjs"
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",
