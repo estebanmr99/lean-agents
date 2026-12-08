@@ -50,14 +50,37 @@ test('--remove-agents cursor: dry run changes nothing; apply removes only cursor
   assert.doesNotMatch(doc.stdout, /\.cursor.*missing/);
 });
 
-test('--remove-agents refuses to remove every agent and ignores unknown ones', () => {
+test('--remove-agents refuses to remove every agent, skips agents without records, rejects unknown names', () => {
   const home = setup();
   const all = run(home, ['--remove-agents', 'claude,cursor', '--yes', '--no-exec']);
   assert.equal(all.status, 2);
   assert.match(all.stderr, /use --uninstall/);
   const none = run(home, ['--remove-agents', 'antigravity', '--yes', '--no-exec']);
   assert.equal(none.status, 0);
-  assert.match(none.stdout, /not in your configured agents/);
+  assert.match(none.stdout, /not in your configured agents\n/);
+  assert.match(none.stdout, /Nothing to remove/);
+  const typo = run(home, ['--remove-agents', 'cursr', '--yes', '--no-exec']);
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /unknown agent: cursr/);
+});
+
+test('the printed --remove-agents hint works after --agents dropped the agent; --json output stays JSON', () => {
+  const home = setup();
+  const mine = cursorFiles(home);
+  const j = run(home, ['--no-exec', '--yes', '--json', '--agents', 'claude']);
+  assert.equal(j.status, 0, j.stderr);
+  assert.doesNotMatch(j.stdout, /no longer configured/);
+  assert.deepEqual(readState(home).options.agents, ['claude']);
+  const doc = JSON.parse(run(home, ['--doctor', '--no-exec', '--json']).stdout).rows;
+  fs.rmSync(mine[0]);
+  const row = JSON.parse(run(home, ['--doctor', '--no-exec', '--json']).stdout).rows.find((x) => x.item.includes('.cursor') && x.status !== 'ok');
+  assert.ok(doc.length);
+  assert.equal(row?.status, 'note', JSON.stringify(row)); // unplanned missing file: note, not error
+  const r = run(home, ['--remove-agents', 'cursor', '--yes', '--no-exec']);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /removing its leftover records/);
+  assert.ok(mine.every((f) => !fs.existsSync(f)), 'cursor files removed');
+  assert.equal(cursorFiles(home).length, 0, 'cursor records dropped');
 });
 
 test('--update drops records of deleted files no agent plans any more, and keeps planned ones', () => {

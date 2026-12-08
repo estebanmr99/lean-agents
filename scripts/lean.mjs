@@ -667,7 +667,7 @@ async function install(o) {
 
   const prior = o.command !== 'update' && !o.json && !o.project ? readState(o.home)?.options : null;
   const dropped = (prior ?? saved?.options)?.agents?.filter((a) => ADAPTERS[a] && !o.agents.includes(a)) ?? [];
-  if (dropped.length && !o.project) console.log(`${dropped.join(', ')}: no longer configured; its files stay. \`--remove-agents ${dropped.join(',')}\` removes them (#719)`);
+  if (dropped.length && !o.project && !o.json) console.log(`${dropped.join(', ')}: no longer configured; its files stay. \`--remove-agents ${dropped.join(',')}\` removes them`);
   const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   const profile = (v) => (v === 'none' ? null : v ?? null);
   if (prior?.agents?.length && (!same(prior.agents, o.agents) || profile(prior.profile) !== profile(o.profile))) {
@@ -1122,6 +1122,7 @@ async function removeTools(o) {
   const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
   for (const f of [...fileUndo].reverse()) {
     const [res] = undo([f], writeRoots(o));
+    if (!res) continue; // already deleted: only the record goes
     console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
     if (res[0].startsWith('left')) keptFiles.push(f);
   }
@@ -1159,32 +1160,48 @@ async function removeTools(o) {
   console.log(`Removed: ${[...removed].join(', ')}.`);
 }
 
+// The plan the saved options would produce for these agents; used to tell which records an agent owns.
+function planFor(o, S, agents) {
+  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents, tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]) });
+}
+
 // --remove-agents (#719): undo the files and commands only the named agents plan; what a remaining agent also plans stays.
 async function removeAgents(o) {
   const S = readState(o.home);
   if (!S) throw new Error('nothing installed (no state.json found)');
   const req = [...new Set(o.removeAgents ?? [])];
   if (!req.length) throw new Error('--remove-agents needs at least one agent name');
+  const unknown = req.filter((a) => !ADAPTERS[a]);
+  if (unknown.length) {
+    console.error(`lean-agents: unknown agent: ${unknown.join(', ')} (available: ${Object.keys(ADAPTERS).join(', ')})`);
+    process.exitCode = 2;
+    return;
+  }
   const saved = S.options?.agents ?? [];
-  for (const a of req.filter((x) => !saved.includes(x))) console.log(`! ${a} is not in your configured agents`);
-  const gone = req.filter((a) => saved.includes(a));
-  if (!gone.length) return console.log('Nothing to remove.');
-  const left = saved.filter((a) => !gone.includes(a));
-  if (!left.length) {
+  const left = saved.filter((a) => !req.includes(a));
+  if (saved.length && !left.length) {
     console.error('lean-agents: that would remove every agent; use --uninstall instead');
     process.exitCode = 2;
     return;
   }
-  const base = { ...o, ...S.options, home: o.home, json: false, tools: (S.options.tools ?? []).filter((t) => TOOL_INFO[t]) };
-  const keep = buildPlan({ ...base, agents: left });
-  const mine = buildPlan({ ...base, agents: gone });
+  // An agent already dropped with --agents (or left after a failed undo) is still removable while it has records.
+  const keep = planFor(o, S, left);
+  const mine = planFor(o, S, req);
   const keepPaths = new Set(keep.planned.map((f) => f.path));
   const keepDescs = new Set(keep.commands.map((c) => c.desc));
   const minePaths = new Set(mine.planned.map((f) => f.path).filter((p) => !keepPaths.has(p)));
   const mineDescs = new Set(mine.commands.map((c) => c.desc).filter((d) => !keepDescs.has(d)));
   const files = (S.files ?? []).filter((f) => minePaths.has(f.path));
-  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && (gone.includes(c.agent) || mineDescs.has(c.desc)) && !keepDescs.has(c.desc));
-  const filePaths = [...new Set(files.map((f) => f.path))];
+  const owned = (c) => (req.includes(c.agent) || mineDescs.has(c.desc)) && !keepDescs.has(c.desc);
+  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c));
+  const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
+  const recorded = new Set((S.files ?? []).map((f) => f.path));
+  const leftover = (a) => cmds.some((c) => c.agent === a) || planFor(o, S, [a]).planned.some((f) => minePaths.has(f.path) && recorded.has(f.path));
+  const gone = req.filter((a) => saved.includes(a) || leftover(a));
+  for (const a of req.filter((x) => !saved.includes(x))) console.log(`! ${a} is not in your configured agents${gone.includes(a) ? '; removing its leftover records' : ''}`);
+  if (!gone.length) return console.log('Nothing to remove.');
+  const latest = [...new Map(files.map((f) => [f.path, f])).values()]; // repeated --update runs can record one path twice
+  const filePaths = latest.map((f) => f.path);
   console.log(`Removing agents: ${gone.join(', ')} (${filePaths.length} files, ${cmds.length} commands)`);
   for (const fp of filePaths) console.log(`  - file: ${tilde(fp, o.home)}`);
   for (const c of cmds) {
@@ -1213,8 +1230,9 @@ async function removeAgents(o) {
   }
   // Files go even if a command failed: they are lean's own records, and the failed command stays recorded for a retry.
   const keptFiles = [];
-  for (const f of [...files].reverse()) {
+  for (const f of [...latest].reverse()) {
     const [res] = undo([f], writeRoots(o));
+    if (!res) continue; // already deleted: only the record goes
     console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
     if (res[0].startsWith('left')) keptFiles.push(f);
   }
@@ -1223,7 +1241,7 @@ async function removeAgents(o) {
     updatedAt: new Date().toISOString(),
     options: { ...S.options, agents: left },
     files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c) && !stale.includes(c)), ...keepCmds],
   }, null, 2)}\n`);
   if (keepCmds.length) {
     console.log(`Not finished: ${keepCmds.length} undo command(s) failed; run --remove-agents again after fixing them.`);
@@ -1258,7 +1276,9 @@ async function main() {
   if (o.command === 'help') return console.log(HELP);
   if (o.command === 'version') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
   if (o.command === 'doctor') {
-    return process.exit(doctor({ home: o.home, state: readState(o.home), exec: o.exec, nodeVersion: NODE_VERSION, json: o.json }) ? 0 : 1);
+    const state = readState(o.home);
+    const planned = state?.options ? new Set(planFor(o, state, state.options.agents ?? []).planned.map((f) => f.path)) : null;
+    return process.exit(doctor({ home: o.home, state, planned, exec: o.exec, nodeVersion: NODE_VERSION, json: o.json }) ? 0 : 1);
   }
   if (o.command === 'usage') {
     const network = { ...(o.networkPreset ? preset(o.networkPreset) : fromPrivacy(o.privacy) ?? readState(o.home)?.options.network ?? {}), ...o.networkFlags };

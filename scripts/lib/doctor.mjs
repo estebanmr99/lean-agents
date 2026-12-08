@@ -164,7 +164,7 @@ export function doctor(opts) {
   try { return doctorChecks(opts); } finally { guard.stop(opts.run ?? quiet, opts.json ? console.error : console.log); }
 }
 
-function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null }) {
+function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null }) {
   const rows = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
   const harnesses = { ...(state?.harnesses ?? {}) };
@@ -253,8 +253,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const rel = homeRel(f.path, home, platform);
       if (!fs.existsSync(f.path)) {
         // #719: a tui.json doctor itself calls stale (OpenCode 2 reads cli.json) is fine once deleted; --update drops its record.
+        // A file no configured agent plans any more (dropped agent or tool) is not restorable either.
         const staleTui = /[\\/]opencode[\\/]tui\.jsonc?$/.test(f.path) && fs.existsSync(path.join(path.dirname(f.path), 'cli.json'));
-        add(rel, staleTui ? 'note' : 'error', staleTui ? 'deleted (stale for OpenCode 2); run lean-agents --update to drop its record' : 'missing. Fix: run lean-agents again to restore it');
+        const unplanned = planned && !planned.has(f.path);
+        if (staleTui || unplanned) add(rel, 'note', `deleted (${staleTui ? 'stale for OpenCode 2' : 'no configured agent uses it'}); run lean-agents --update to drop its record`);
+        else add(rel, 'error', 'missing. Fix: run lean-agents again to restore it');
         continue;
       }
       const text = fs.readFileSync(f.path, 'utf8');
