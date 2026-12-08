@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { parse } from 'jsonc-parser';
 import { renderRules } from '../scripts/lib/render.mjs';
 import { preset, updaterMode } from '../scripts/lib/network.mjs';
+import { sha } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--no-core', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'anthropic-api'];
@@ -57,38 +58,82 @@ test('--network off and --auto-update off still disable updaters and --uninstall
   for (const flags of [['--network', 'off'], ['--auto-update', 'off']]) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-726-off-'));
     t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const claudePath = path.join(home, '.claude', 'settings.json');
+    const ocPath = path.join(home, '.config', 'opencode', 'opencode.jsonc');
     runLean(home, [...NET_BASE, '--agents', 'claude,opencode-v2', ...flags]);
-    const claudeSettings = parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
-    assert.equal(claudeSettings.env?.DISABLE_AUTOUPDATER, '1');
-    const ocConfig = parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8'));
-    assert.equal(ocConfig.update, 'disable');
+    assert.equal(parse(fs.readFileSync(claudePath, 'utf8')).env?.DISABLE_AUTOUPDATER, '1');
+    assert.equal(parse(fs.readFileSync(ocPath, 'utf8')).update, 'disable');
     runLean(home, ['--uninstall', '--yes', '--no-exec']);
-    const afterClaude = path.join(home, '.claude', 'settings.json');
-    if (fs.existsSync(afterClaude)) assert.equal(parse(fs.readFileSync(afterClaude, 'utf8')).env?.DISABLE_AUTOUPDATER, undefined);
-    const afterOc = path.join(home, '.config', 'opencode', 'opencode.jsonc');
-    if (fs.existsSync(afterOc)) assert.equal(parse(fs.readFileSync(afterOc, 'utf8')).update, undefined);
+    assert.equal(fs.existsSync(claudePath), false);
+    assert.equal(fs.existsSync(ocPath), false);
   }
 });
 
-test('existing machine with prior recorded DISABLE_AUTOUPDATER: --update leaves it in place, --uninstall removes it (#726)', (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-726-existing-'));
+test('switching from --network off to --network on removes lean-written updater keys and keeps user-set ones (#726)', (t) => {
+  // 1) Lean-written keys are removed when switching to --network on.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-726-switch-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  // Seed a machine that previously had DISABLE_AUTOUPDATER=1 and update: "disable" written by an older "All on" run.
-  runLean(home, [...NET_BASE, '--agents', 'claude,opencode-v2', '--auto-update', 'off']);
+  const claudePath = path.join(home, '.claude', 'settings.json');
+  const ocPath = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  runLean(home, [...NET_BASE, '--agents', 'claude,opencode-v2', '--network', 'off']);
+  assert.equal(parse(fs.readFileSync(claudePath, 'utf8')).env?.DISABLE_AUTOUPDATER, '1');
+  assert.equal(parse(fs.readFileSync(ocPath, 'utf8')).update, 'disable');
+  runLean(home, [...NET_BASE, '--agents', 'claude,opencode-v2', '--network', 'on']);
+  assert.equal(parse(fs.readFileSync(claudePath, 'utf8')).env?.DISABLE_AUTOUPDATER, undefined);
+  assert.equal(parse(fs.readFileSync(ocPath, 'utf8')).update, undefined);
+
+  // 2) User-set values (never written by lean-agents) stay untouched under --network on.
+  const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-726-user-'));
+  t.after(() => fs.rmSync(userHome, { recursive: true, force: true }));
+  const userClaude = path.join(userHome, '.claude', 'settings.json');
+  const userOc = path.join(userHome, '.config', 'opencode', 'opencode.jsonc');
+  fs.mkdirSync(path.dirname(userClaude), { recursive: true });
+  fs.mkdirSync(path.dirname(userOc), { recursive: true });
+  fs.writeFileSync(userClaude, JSON.stringify({ env: { DISABLE_AUTOUPDATER: '1' } }, null, 2) + '\n');
+  fs.writeFileSync(userOc, JSON.stringify({ update: 'disable' }, null, 2) + '\n');
+  runLean(userHome, [...NET_BASE, '--agents', 'claude,opencode-v2', '--network', 'on']);
+  assert.equal(parse(fs.readFileSync(userClaude, 'utf8')).env?.DISABLE_AUTOUPDATER, '1');
+  assert.equal(parse(fs.readFileSync(userOc, 'utf8')).update, 'disable');
+});
+
+test('seeded older All on state with recorded updater keys: --update removes them (#726)', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-726-seeded-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const claudePath = path.join(home, '.claude', 'settings.json');
+  const ocPath = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   const statePath = path.join(home, '.config', 'lean-agents', 'state.json');
-  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  state.options.network = preset('on');
-  state.options.privacy = 'standard';
-  state.options.keepUpdater = false;
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
-  // Re-running --update uses the new plan (no updater edits) and naturally leaves the prior recorded keys in place.
+  fs.mkdirSync(path.dirname(claudePath), { recursive: true });
+  fs.mkdirSync(path.dirname(ocPath), { recursive: true });
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  const claudeText = JSON.stringify({ model: 'sonnet', env: { DISABLE_AUTOUPDATER: '1' } }, null, 2) + '\n';
+  const ocText = JSON.stringify({ update: 'disable' }, null, 2) + '\n';
+  fs.writeFileSync(claudePath, claudeText);
+  fs.writeFileSync(ocPath, ocText);
+  const state = {
+    version: '2.2.1',
+    options: {
+      agents: ['claude', 'opencode-v2'],
+      tools: [],
+      privacy: 'standard',
+      network: preset('on'),
+      keepUpdater: false,
+      gh: false,
+      terminals: [],
+      lang: 'en',
+      profile: 'anthropic-api',
+      bun: false,
+      shell: 'default',
+    },
+    files: [
+      { kind: 'json', path: claudePath, existed: false, hash: sha(claudeText), applied: [{ path: ['env', 'DISABLE_AUTOUPDATER'], had: false, value: '1' }] },
+      { kind: 'json', path: ocPath, existed: false, hash: sha(ocText), applied: [{ path: ['update'], had: false, value: 'disable' }] },
+    ],
+    commands: [],
+  };
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + '\n');
+
   runLean(home, ['--update', '--yes', '--no-exec']);
-  assert.equal(parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).env?.DISABLE_AUTOUPDATER, '1');
-  assert.equal(parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8')).update, 'disable');
-  // --uninstall still reverts the earlier recorded edits cleanly.
-  runLean(home, ['--uninstall', '--yes', '--no-exec']);
-  const afterClaude = path.join(home, '.claude', 'settings.json');
-  if (fs.existsSync(afterClaude)) assert.equal(parse(fs.readFileSync(afterClaude, 'utf8')).env?.DISABLE_AUTOUPDATER, undefined);
-  const afterOc = path.join(home, '.config', 'opencode', 'opencode.jsonc');
-  if (fs.existsSync(afterOc)) assert.equal(parse(fs.readFileSync(afterOc, 'utf8')).update, undefined);
+  assert.equal(parse(fs.readFileSync(claudePath, 'utf8')).env?.DISABLE_AUTOUPDATER, undefined);
+  assert.equal(parse(fs.readFileSync(ocPath, 'utf8')).update, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).options.keepUpdater, true);
 });

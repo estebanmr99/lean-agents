@@ -257,6 +257,7 @@ async function chooseNetwork(o, saved, p) {
   o.network = { ...(base ?? preset('on')), ...o.networkFlags };
   o.keepUpdater = o.network.autoUpdate === 'on';
   o.privacy = privacyOf(o.network);
+  if (o.network.autoUpdate === 'on') o.retiredKeys = [...(o.retiredKeys ?? []), ['env', 'DISABLE_AUTOUPDATER'], ['update']];
 }
 
 // Settings keys an older release wrote for a tool that is gone; --update takes each back only while its value is still ours.
