@@ -898,3 +898,18 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
 | OpenCode 2 (`opencode-v2`, pin `2.2.7`) | Download `opencode-{darwin-arm64,darwin-x64,windows-x64,windows-arm64}.zip` from `anomalyco/opencode` tag `v2.2.7`, verify SHA256, extract binary, write `.lean-owner` hash marker (+ HKCU `Path` edit on Windows). **VERIFY** in CI (`tests/real-native.sh`, `tests/real-native.ps1`) | Release `SHA256SUMS` / GitHub asset digests in `core/pins.json` | `~/.opencode/bin/opencode` (Windows `%USERPROFILE%\.opencode\bin\opencode.exe`) | Remove binary only if its SHA256 still matches `.lean-owner` (plus `.lean-path` on Windows) | `gh api repos/anomalyco/opencode/releases/tags/v2.2.7` | 2026-12-05 |
 
 On macOS, lean-agents also adds a reversible marked `PATH` block for `~/.local/bin` and `~/.opencode/bin` to `~/.zshrc` and `~/.bashrc` (removed by `--uninstall`).
+
+## `--update` skips unchanged steps (#724)
+
+Checked 2026-12-07 on macOS with real binaries in a throwaway `HOME`: each command was run twice; the second run exited 0.
+
+| Command | Binary | Second run |
+|---|---|---|
+| `claude plugin marketplace add <repo>#<tag>` | Claude Code 2.1.339 | "already on disk"; no tracked file changed |
+| `claude plugin install <plugin>@<marketplace>` | Claude Code 2.1.339 | "already installed"; no tracked file changed |
+| `rtk init -g --auto-patch`, `rtk init -g --opencode` | rtk 1.2.1 (pin is v1.2.0) | no tracked file changed |
+| `npx -y skills@1.8.1 add <source> --skill <name> -a claude-code -g -y` | Skills CLI 1.8.1 | only `~/.agents/.skill-lock.json` changed |
+
+Tracked files: `~/.claude`, `~/.config/opencode` and `~/.agents`, without caches, backups and debug logs. Windows: **VERIFY**.
+
+There is no force flag. To repeat every step (for example after removing a plugin by hand, or after upgrading rtk yourself: its pin is not tracked in `state.json`), run the installer again without `--update`.
