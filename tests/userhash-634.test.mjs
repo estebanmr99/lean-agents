@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { managedUserHash, userHash } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,7 +16,7 @@ const SETUP = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-m
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const settings = path.join(home, '.claude', 'settings.json');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
+  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
   const run = (...args) => spawnSync(process.execPath, [MAIN, '--home', home, ...args], { encoding: 'utf8', env });
   const inst = run(...SETUP);
   assert.equal(inst.status, 0, inst.stdout + inst.stderr);

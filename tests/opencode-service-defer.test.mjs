@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { deferredStep, insideOpenCode, touchesOpenCode } from '../scripts/lib/opencode-service.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +39,7 @@ function isolatedPath() {
 }
 
 function isolatedEnv() {
-  const env = { PATH: isolatedPath(), LEAN_AGENTS_NODE: '24.15.0' };
+  const env = { PATH: isolatedPath(), LEAN_AGENTS_NODE: TOOL_NODE };
   // where.exe needs PATHEXT to find the fake winget.cmd.
   if (process.platform === 'win32') Object.assign(env, { PATHEXT: process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD', SystemRoot: process.env.SystemRoot });
   return env;

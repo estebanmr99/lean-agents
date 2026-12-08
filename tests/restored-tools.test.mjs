@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { parse } from 'jsonc-parser';
 import { PINS, npmSpec } from '../scripts/lib/pins.mjs';
 import { appUpdateRows, appRowLine, appAdoptAction, appAdoptHint, compareAppVersions } from '../scripts/lib/update-plan.mjs';
@@ -13,7 +14,7 @@ import { terminalCommands } from '../scripts/lib/terminals.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: '24.22.2' };
+const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
 const run = (home, args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--no-exec', ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-restored-'));
 const oc = (home) => path.join(home, '.config', 'opencode');
