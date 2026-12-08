@@ -62,6 +62,7 @@ if [ ! -f "$WORK/proj/one.txt" ] || [ ! -f "$WORK/proj/two.txt" ]; then fail "me
 # Flags the helper builds, checked against real binaries when present.
 if command -v claude >/dev/null 2>&1; then
   for f in --bg --permission-mode --model; do claude --help | grep -q -- "$f" || fail "claude lacks $f"; done
+  claude --help | grep -q -- acceptEdits || fail "claude lacks --permission-mode acceptEdits"
   claude --help | grep -qE -- '(-n, )?--name' || fail "claude lacks --name"
 fi
 if command -v opencode >/dev/null 2>&1; then
