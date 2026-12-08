@@ -150,7 +150,17 @@ test('a pin bump leaves an i-have-adhd checkout lean-agents did not install', ()
   const vendor = path.join(home, '.config', 'opencode', 'vendor', 'i-have-adhd');
   fs.mkdirSync(vendor, { recursive: true });
   fs.writeFileSync(path.join(vendor, 'mine.txt'), 'user');
-  const r = run(home, ['--update', '--yes', '--no-bun', '--no-gh'], { PATH, LEAN_AGENTS_TEST: '1', LEAN_TTY: '0', OPENCODE: '' });
+  // OPENCODE is deleted, not blanked: insideOpenCode() treats any non-empty value as a running OpenCode session,
+  // and the host's own value must not reach the child. Restored after the run.
+  const hadOpenCode = 'OPENCODE' in process.env;
+  const savedOpenCode = process.env.OPENCODE;
+  delete process.env.OPENCODE;
+  let r;
+  try {
+    r = run(home, ['--update', '--yes', '--no-bun', '--no-gh'], { PATH, LEAN_AGENTS_TEST: '1', LEAN_TTY: '0' });
+  } finally {
+    if (hadOpenCode) process.env.OPENCODE = savedOpenCode;
+  }
   assert.match(r.stdout, /i-have-adhd checkout for OpenCode: left as it is; lean-agents did not install it/, r.stdout + r.stderr);
   assert.equal(fs.readFileSync(path.join(vendor, 'mine.txt'), 'utf8'), 'user');
 });
