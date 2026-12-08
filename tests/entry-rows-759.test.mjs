@@ -232,7 +232,8 @@ test('#759: run() in --json mode accepts a command whose output is over 1 MiB', 
   const prog = `import { run } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'scripts', 'lib', 'system.mjs')).href)};
 const inner = 'process.stdout.write("x".repeat(2*1024*1024))';
 process.exit(run([process.execPath, '-e', inner], { json: true, log() {} }) ? 0 : 1);`;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', prog], { encoding: 'utf8' });
+  // Only the exit code matters: drop the 2 MiB replay so this harness's own pipe buffer cannot kill the child.
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', prog], { stdio: 'ignore' });
   assert.equal(r.status, 0, '--json killed a command that printed 2 MiB');
 });
 
