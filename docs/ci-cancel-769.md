@@ -1,6 +1,6 @@
 # Why two macOS jobs were cancelled near 15 minutes (issue #769)
 
-Date: 2026-12-08. Investigation only; `gh run view`/`gh api` on the runs below, no reruns.
+Date: 2026-12-08. Evidence from `gh run view`/`gh api` on the runs below; no reruns triggered.
 The cause of the cancels is not confirmed.
 
 ## Verdict
@@ -40,13 +40,13 @@ Rerun queue times are measured from each attempt's own start:
 
 Both reruns passed. Ten green `CI` runs on `main` (2026-12-05 to 2026-12-08), `test` job
 `started_at` to `completed_at`: macos-latest 27s to 1m 29s; windows-latest 1m 20s to
-3m 13s (slowest, run 48064089170). `render` on that workflow: 3m 05s (48035525342 att.2),
+3m 13s (slowest, run 48064089170). `render` on `assets.yml`: 3m 05s (48035525342 att.2),
 3m 04s (48033212871), 3m 16s (48030752220).
 
 ## Fix
 
-Only explicit job timeouts; no `concurrency` change, because nothing cancelled either run.
-`test` runs both OSes in one matrix, so the limit covers both: 15 minutes is about 3x the
-slowest green test job (4m 50s), headroom for slow runners. `render` keeps its 20 minutes
+Only explicit job timeouts; no `concurrency` change, because no concurrency group cancelled either run.
+`test` runs both OSes in one matrix, so the limit covers both: 15 minutes is almost 5x the
+slowest green test job (3m 13s), headroom for slow runners. `render` keeps its 20 minutes
 (green 3m 16s). These bounds turn a hung run into a clear timeout; they do not affect
 queue waits.
