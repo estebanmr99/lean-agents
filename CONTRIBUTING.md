@@ -38,14 +38,14 @@ Open an "Agent support" issue first with links to the agent's docs for global in
 
 1. Add an adapter at `scripts/lib/adapters/<agent>.mjs`. It returns `{ actions, commands }`; use the existing adapters as the pattern (see [SPEC section 6](docs/SPEC.md#6-subagents-and-adapters)).
 2. `agents/<agent>/` holds documentation only; do not put code there.
-3. Touch the tests: `tests/engine.test.mjs` for the engine behavior and the real-* jobs in `.github/workflows/ci.yml` for the install flow. Add a `tests/real-<agent>.sh` check and its CI job for real binaries.
+3. Touch the tests: `tests/engine.test.mjs` for engine behavior; add a `tests/real-<agent>.sh` check and its real-* job in `.github/workflows/ci.yml` for the install flow.
 
 ## Proposing a tool
 
 Third-party tools are not added on a pull request alone. The owner decides first.
 
 1. Open an issue with the tool's details in the [SPEC section 7](docs/SPEC.md#7-third-party-tools-toolstool) format: name, upstream link, license, what it does in one line, how to remove it, install command per OS, which agents it wires into, and tier (Minimal, Optional or Docs only).
-2. Wait for the owner to approve the tool. Only then open a pull request. It adds the recipe (`tools/<tool>/` with `README.md`, `install.sh`, `install.ps1`, the uninstall scripts and a `check` function) and follows the checklist in [AGENTS.md](AGENTS.md#git): `changes/<issue>.md`, README compatibility tables and `docs/compatibility.md`.
+2. Wait for the owner to approve the tool. Only then open a pull request. It adds the tool's adapter/prerequisite code in `scripts/lib/` (see `scripts/lib/system.mjs`), a docs entry in `tools/README.md`, and a `tests/real-*` check, and follows the checklist in [AGENTS.md](AGENTS.md#git): `changes/<issue>.md`, README compatibility tables and `docs/compatibility.md`.
 3. Not accepted: Oh My OpenAgent and Graphify. The owner rejected both; see [docs/faq.md](docs/faq.md).
 
 See [tools/README.md](tools/README.md) for the tools that already exist.
