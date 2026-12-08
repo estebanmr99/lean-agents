@@ -23,6 +23,8 @@ const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 export const TIERS = { cheap: 'fast', balanced: 'balanced', strong: 'strong' };
 const ROLE_TIER = { plan: 'strong', build: 'balanced', explore: 'cheap', research: 'cheap' };
 const DEFAULT_PROFILE = { claude: 'claude-subscription', orca: 'claude-subscription' };
+// Orca agent ids from `orca agent installed`. OpenCode takes no --model: `orca agent launch` refuses it, OpenCode reads its config (#756).
+const ORCA_AGENTS = { claude: { id: 'claude', model: true }, opencode: { id: 'opencode2' }, antigravity: { id: 'antigravity' } };
 
 export function git(cwd, args) {
   const r = runSync(['git', ...args], { cwd, encoding: 'utf8' });
@@ -69,22 +71,51 @@ export function tierModel(agent, tier, profileName) {
 // Only `Read <path> and follow it.` goes on the command line; the task text stays in the file.
 export const instruction = (promptFile) => `Read ${promptFile} and follow it.`;
 
-export function buildWorkerCommand({ agent, name, model, promptFile, dir, base }) {
+export function buildWorkerCommand({ agent, name, model, promptFile, dir, base, harness = 'claude' }) {
   const instr = instruction(promptFile);
   if (agent === 'claude') {
-    return ['claude', '--bg', '-n', name, '--permission-mode', 'plan', ...(model ? ['--model', model] : []), instr];
+    // Workers must edit and commit, so no plan mode; --dangerously-skip-permissions is current upstream, not VERIFY (#759).
+    return ['claude', '--bg', '-n', name, ...(model ? ['--model', model] : []), '--dangerously-skip-permissions', instr];
   }
   if (agent === 'opencode') {
     return ['opencode', 'run', '--title', name, '--agent', 'plan', ...(model ? ['-m', model] : []), '-f', promptFile, instr];
   }
   if (agent === 'orca') {
-    return ['orca', 'worktree', 'create', '--name', name, '--agent', 'claude', ...(model ? ['--model', model] : []),
+    orcaAgentName(harness);
+    return ['orca', 'worktree', 'create', '--name', name, '--agent', ORCA_AGENTS[harness].id,
+      ...(ORCA_AGENTS[harness].model && model ? ['--model', model] : []),
       '--prompt', instr, '--surface', 'terminal', '--base-branch', base, '--json'];
   }
   throw new Error(`no command for agent "${agent}"`);
 }
 
+// The flag is accepted anywhere, including before the task files; an unknown harness fails fast (#756).
+export const orcaAgentName = (harness) => {
+  if (ORCA_AGENTS[harness]) return harness;
+  throw new Error(`unknown Orca agent "${harness}" (use claude, opencode or antigravity)`);
+};
+
 export const orcaAvailable = () => Boolean(find('orca')) && runSync(['orca', 'agent-context', '--json'], { stdio: 'ignore' }).status === 0;
+
+// #756: read the worker terminal back and look for the prompt; a missing terminal is a warning, not a crash.
+// The terminal shows the prompt as the agent CLI prints it, so both sides lose their quotes and separators.
+const bare = (text) => String(text).replace(/["'\/\\ ]/g, '');
+function deliveryCheck(top, instr) {
+  const read = (extra) => {
+    const r = runSync(['orca', 'terminal', 'read', '--worktree', `path:${top}`, ...extra, '--json'], { cwd: top, encoding: 'utf8' });
+    if (r.status !== 0) return { error: `orca terminal read: ${(r.stderr ?? '').trim() || `exit ${r.status}`}` };
+    try { return { text: JSON.parse(r.stdout).result.terminal.tail.map((l) => (typeof l === 'string' ? l : l?.text ?? '')).join('\n') }; }
+    catch { return { error: 'orca terminal read returned no JSON' }; }
+  };
+  const first = read(['--limit', '120']);
+  if (first.error) return `delivery check failed: ${first.error}`;
+  const want = bare(instr);
+  if (bare(first.text).includes(want)) return null;
+  // A long prompt can be cut by the read window; the rendered screen is the fallback.
+  const screen = read(['--screen']);
+  return !screen.error && bare(screen.text).includes(want) ? null
+    : `delivery check failed: no terminal in ${top} shows the prompt; read it with: orca terminal read --worktree path:${top}`;
+}
 
 export function pickAgent(requested) {
   if (requested && requested !== 'auto') return requested;
@@ -166,21 +197,26 @@ export function start(cwd, files, opts = {}) {
     const task = parseTask(file);
     if (data.workers.some((w) => w.name === task.name)) throw new Error(`worker "${task.name}" already exists; run clean first`);
     const agent = pickAgent(task.agent ?? opts.agent);
+    const harness = agent === 'orca' ? (opts.orcaAgent ?? 'claude') : null;
     const tier = tierOf(task, opts.tier);
-    const modelAgent = agent === 'print' ? 'claude' : agent;
+    // Orca's ids are not CLI names, so workers started through Orca keep claude's tier aliases.
+    const modelAgent = agent === 'print' || agent === 'orca' ? 'claude' : agent;
     const model = opts.model ?? tierModel(modelAgent, tier, opts.profile);
     const branch = `lean/${task.name}`;
     const statusFile = path.join(stateDir, task.name, 'status');
     const promptFile = writePrompt(stateDir, task, statusFile);
     const logFile = path.join(stateDir, task.name, 'log');
     const worker = { name: task.name, branch, base, agent, tier, model, check: task.check ?? null, dir: null };
+    if (harness) worker.harness = harness;
     let argv;
     if (agent === 'orca') {
-      argv = buildWorkerCommand({ agent, name: task.name, model, promptFile, base });
+      argv = buildWorkerCommand({ agent, harness, name: task.name, model, promptFile, base });
       const r = runSync(argv, { cwd: top, encoding: 'utf8' });
       fs.writeFileSync(logFile, `${r.stdout ?? ''}${r.stderr ?? ''}`);
       if (r.status !== 0) throw new Error(`orca worktree create failed: ${(r.stderr ?? '').trim()}`);
       worker.dir = adoptOrcaBranch(top, task.name, branch);
+      worker.warning = deliveryCheck(worker.dir, instruction(promptFile)) ?? undefined;
+      if (worker.warning) console.error(`${task.name}: ${worker.warning}`);
     } else {
       worker.dir = path.join(`${top}.lean`, task.name);
       if (agent === 'custom' && !opts.cmd) throw new Error('--agent custom needs --cmd <program>');
