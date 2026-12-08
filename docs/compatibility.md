@@ -926,3 +926,17 @@ Checked 2026-12-07.
 | `which -a <name>` (macOS) and `where.exe <name>` list every PATH hit, first one first | existing `where` handling (#707); `which -a` run by the engine | **VERIFY** on a real PC with two copies |
 | Claude Code loads the rules twice when `CLAUDE.md` imports the same file on two lines | issue #722 report | **VERIFY** |
 
+## Leftovers of removed tools (#721)
+
+What `--doctor` looks for (`scripts/lib/leftovers.mjs`). Read-only. Checked 2026-12-07.
+
+| Fact | Source |
+| --- | --- |
+| GSD global install for `--claude --opencode --cursor`: in `~/.claude`, `~/.config/opencode` and `~/.cursor`, a `gsd-core/` folder and `gsd-` entries under `agents/`, `skills/` (OpenCode also `commands/`) and `hooks/` (Cursor: `gsd-cursor-*.js`); OpenCode also `plugins/gsd-core.js`, `plugins/gsd-statusline/` and `plugins/package.json` = `{"type":"commonjs"}`; `~/.gsd/` | real run, `npx -y @opengsd/gsd-core@latest` (1.24.0) into a throwaway HOME on macOS |
+| A stale `plugins/gsd-core.js` stops OpenCode 2 at startup (`Plugin must export a default definition…`) | issue #721, real PC; not reproduced here (**VERIFY**) |
+| OpenCode 2.4.5 caches the plugin as `~/.cache/opencode/npm/oh-my-openagent@latest/` | real `opencode serve` with a throwaway HOME on macOS |
+| Older layout `~/.cache/opencode/packages/oh-my-openagent@*` | issue #721, real PC (**VERIFY** which versions write it) |
+| Graphify user skills: `~/.claude/skills/graphify/`, `~/.config/opencode/skills/graphify/` | https://github.com/safishamsi/graphify `graphify/install.py` (source read, not installed; **VERIFY** on disk) |
+| `command/` (singular) folders and a cached `@opengsd/gsd-core@*` package are also scanned | not seen in the run above (**VERIFY**) |
+| Windows uses the same relative layout under the user profile | **VERIFY** |
+| Not scanned: GSD entries inside `opencode.json(c)`, `settings.json`, `hooks.json`; Graphify rules in `AGENTS.md`; GSD's unprefixed `scripts/` and `hooks/lib` | the run above wrote them; edit by hand |

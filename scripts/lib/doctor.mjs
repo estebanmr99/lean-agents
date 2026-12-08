@@ -13,6 +13,7 @@ import { mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpLis
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
 import { leftovers } from './parallel.mjs';
+import { staleLeftovers } from './leftovers.mjs';
 import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotMeterShape, dcpTuiActions, serverDcpSpecs } from './adapters/opencode-v2.mjs';
 import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
@@ -404,6 +405,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const rel = (p) => homeRel(p, home, platform);
     add('opencode1 (OpenCode 1, retired in 2.0)', 'note', `left: ${[...oc1.paths.map(rel), ...(oc1.pathEntry ? ['a user PATH entry'] : [])].join(', ')}. ${oc1.record ? '`lean-agents --uninstall` removes it' : `delete ${rel(oc1.root)} by hand (its data folder holds your OpenCode 1 sessions) and remove ${rel(path.join(oc1.root, 'bin'))} from your user PATH`}`);
   }
+  staleLeftoverRows({ home, platform, fsx, rows }, add);
   const left = leftovers(process.cwd());
   if (left.length) add('parallel workers', 'changed', `left in this repo: ${left.join(', ')} (merge them, then run scripts/parallel.mjs clean)`);
   const netRows = proxyReport();
@@ -593,6 +595,31 @@ function openCodeTuiRows({ home, state, platform = process.platform, fsx = fs },
       add('OpenCode leftover gsd agents', 'changed',
         `${gsdCount} gsd-*.md subagent files still in ${rel(agentsDir)} (gsd is not enabled; each adds schema tokens every turn). Fix: delete them by hand if unused`);
     }
+  }
+}
+
+// One row per leftover tool. Rows another check already made are not repeated: its gsd agent count, and the
+// oh-my-openagent config entry, which gets the cache paths appended.
+function staleLeftoverRows({ home, platform, fsx, rows }, add) {
+  const counted = rows.some((r) => r.item === 'OpenCode leftover gsd agents');
+  const agents = path.join(configHome(home), 'opencode', 'agents');
+  const found = staleLeftovers({ home, fsx })
+    .filter((x) => !(counted && path.dirname(x.path) === agents && x.path.endsWith('.md')));
+  for (const tool of new Set(found.map((x) => x.tool))) {
+    const mine = found.filter((x) => x.tool === tool);
+    // A full install is hundreds of gsd-* entries: show one line per folder.
+    const groups = new Map();
+    for (const { path: p } of mine) {
+      const key = path.basename(p).startsWith('gsd-') ? path.join(path.dirname(p), 'gsd-*') : p;
+      groups.set(key, [...(groups.get(key) ?? []), p]);
+    }
+    const list = [...groups].map(([key, ps]) => (ps.length > 1 ? `${homeRel(key, home, platform)} (${ps.length})` : homeRel(ps[0], home, platform))).join(', ');
+    const broken = mine.find((x) => x.breaks);
+    const detail = `${broken ? `${homeRel(broken.path, home, platform)} stops OpenCode from starting. ` : ''}left on disk: ${list}. Fix: check they are not your own, then delete by hand; lean-agents never deletes them`;
+    const item = tool === 'oh-my-openagent' ? tool : `leftover ${tool}`;
+    const row = rows.find((r) => r.item === item);
+    if (row) row.detail += `; ${detail}`;
+    else add(item, broken ? 'error' : 'note', detail);
   }
 }
 
