@@ -86,20 +86,22 @@ export function pinOf(argv) {
 }
 
 // What an MCP entry starts: its pin, else the npx/bunx/uvx package without a version, else its URL. null: not comparable.
-// URL arguments stay in the key, so two `mcp-remote` entries for different servers differ.
+// A package with no pin keeps its arguments in the key: another folder or URL is another server.
 function serverKey({ command, url }) {
   if (!command.length) return url ? url.replace(/\/+$/, '') : null;
   const base = (a = '') => a.split(/[\\/]/).pop().replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
   const argv = base(command[0]) === 'cmd' && /^\/c$/i.test(command[1]) ? command.slice(2) : command;
   const runner = base(argv[0]);
-  let pkg = pinOf(argv);
-  if (!pkg && ['npx', 'bunx', 'uvx'].includes(runner)) {
+  const pin = pinOf(argv);
+  if (pin) return pin;
+  if (['npx', 'bunx', 'uvx'].includes(runner)) {
     const from = argv.findIndex((a) => (runner === 'uvx' ? ['--from'] : ['-p', '--package']).includes(a));
     const valued = runner === 'uvx' ? ['-p', '--python', '--with'] : [];
-    const spec = from > 0 ? argv[from + 1] : argv.find((a, n) => n > 0 && !a.startsWith('-') && !valued.includes(argv[n - 1]));
-    pkg = spec?.replace(/(.)(@[^/@]*|[=<>~!]=.*)$/, '$1');
+    const at = from > 0 ? from + 1 : argv.findIndex((a, n) => n > 0 && !a.startsWith('-') && !valued.includes(argv[n - 1]));
+    const pkg = at > 0 ? argv[at]?.replace(/(.)(@[^/@]*|[=<>~!]=.*)$/, '$1') : null;
+    return pkg ? JSON.stringify([pkg, ...argv.slice(at + 1)]) : null;
   }
-  return pkg ? [pkg, ...argv.filter((a) => /^https?:\/\//.test(a))].join(' ') : null;
+  return null;
 }
 
 // One server under two or more names in one client's file. The same server in two clients is normal.

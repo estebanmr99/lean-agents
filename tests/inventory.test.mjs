@@ -178,6 +178,8 @@ test('two names for one MCP server in one file are grouped; across clients they 
       f: { command: 'npx', args: ['-y', 'mcp-remote', 'https://two.example/mcp'] },
       g: { command: 'node', args: ['one.js'] },
       h: { command: 'node', args: ['two.js'] },
+      i: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', 'one'] },
+      j: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', 'two'] },
     } });
     write(cursor.file, { mcpServers: { other: { command: 'npx', args: ['-y', '@playwright/mcp'] } } });
     assert.deepEqual(duplicateMcp(home).map((d) => [d.client, d.names]), [
