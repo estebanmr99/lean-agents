@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, homeRel, sha, userHash, managedUserHash, writePrivate, privateDir, dropBackups, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, dropBackups, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -909,7 +909,7 @@ async function install(o) {
       commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc)), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
-    writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
+    writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
   };
 
   let serviceStopped = false;
@@ -1079,7 +1079,7 @@ async function uninstall(o) {
   if (fs.existsSync(logs)) fs.rmSync(logs, { recursive: true, force: true });
   fs.rmSync(path.join(dir, 'summary.html'), { force: true });
   if (failed) {
-    writePrivate(path.join(dir, 'state.json'), `${JSON.stringify({ ...S, files: [], commands: kept.reverse(), updatedAt: new Date().toISOString() }, null, 2)}\n`);
+    writePrivateAtomic(path.join(dir, 'state.json'), `${JSON.stringify({ ...S, files: [], commands: kept.reverse(), updatedAt: new Date().toISOString() }, null, 2)}\n`);
     console.log(`Not finished: ${failed} undo command(s) failed. Run --uninstall again once fixed.`);
     process.exitCode = 1;
     return;
@@ -1213,7 +1213,7 @@ async function removeTools(o) {
     files: [...kept, ...keptFiles],
     commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c)), ...keepCmds],
   };
-  writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
+  writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
   if (failed) {
     console.log(`Not finished: ${failed} undo command(s) failed.`);
     process.exitCode = 1;
@@ -1300,7 +1300,7 @@ async function removeAgents(o) {
     console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
     if (what.startsWith('left')) keptFiles.push(...files.filter((f) => f.path === file));
   }
-  writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify({
+  writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify({
     ...S,
     updatedAt: new Date().toISOString(),
     options: { ...S.options, agents: left },

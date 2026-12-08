@@ -5,7 +5,7 @@
 //   block - a marked block inside a text file the user owns (CLAUDE.md, AGENTS.md);
 //           toml: true uses # markers and puts the block first, so its keys stay top-level;
 //           id: '<name>' uses # markers named by id (shell rc files: several blocks per file, and HTML markers break the shell)
-import fs from 'node:fs';
+import fs, { renameSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -15,7 +15,7 @@ import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-
 // Rename that waits out a file another process holds for a moment (Windows antivirus or indexer: EBUSY, EPERM, EACCES on a file
 // just written). Retries `tries` times, `ms` apart; if it still fails, the error says so and keeps its code.
 const waitMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-export function renameRetry(from, to, { rename = fs.renameSync, sleep = waitMs, tries = 8, ms = 250 } = {}) {
+export function renameRetry(from, to, { rename = renameSync, sleep = waitMs, tries = 8, ms = 250 } = {}) {
   for (let i = 1; ; i++) {
     try { return rename(from, to); } catch (e) {
       if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
@@ -94,6 +94,25 @@ export function unsafe(target, roots) {
 // Backups can hold secrets from the user's config: owner-only files in owner-only dirs.
 export function writePrivate(file, text) {
   fs.writeFileSync(file, text, { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+}
+// state.json: a crash or full disk mid-write must not truncate the only record of what to undo, so write a temp file
+// in the same folder (the rename stays on one volume), fsync it, then swap it in. Any failure keeps the old file.
+export function writePrivateAtomic(file, text, { rename = renameRetry } = {}) {
+  const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  let fd;
+  try {
+    fd = fs.openSync(tmp, 'wx', 0o600);
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    rename(tmp, file);
+  } catch (e) {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* already failing */ }
+    try { unlinkSync(tmp); } catch { /* never created, or already renamed */ }
+    throw e;
+  }
   fs.chmodSync(file, 0o600);
 }
 export const dropBackups = (dir) => fs.rmSync(dir, { recursive: true, force: true });
@@ -376,6 +395,7 @@ export function plan(actions, roots = [], prior = []) {
     const blocked = unsafe(a.path, roots);
     if (blocked) return { ...a, before: null, after: null, status: 'skip', note: blocked };
     const before = read(a.path);
+    const jsonErrors = [];
     let after;
     let hashText;
     let note = a.note ?? '';
@@ -387,7 +407,9 @@ export function plan(actions, roots = [], prior = []) {
       }
       after = a.content;
     } else if (a.kind === 'json') {
-      if (before !== null && parse(before, [], { allowTrailingComma: true }) === undefined) {
+      // parse() and parseTree() both recover from broken input ({} or a partial tree), so only the syntax errors tell.
+      if (before !== null) parse(before, jsonErrors, { allowTrailingComma: true });
+      if (before !== null && jsonErrors.length) {
         return { ...a, before, after: before, status: 'skip', note: 'could not parse; edit by hand' };
       }
       const absent = (keyPath) => before === null || getAt(before, keyPath) === undefined;
