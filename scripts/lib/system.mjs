@@ -40,7 +40,8 @@ export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = f
   return onPath ? results : results.filter((f) => norm(path.win32.dirname(f)) !== here);
 }
 
-// Every match, in PATH order. POSIX: `command -v` gets the name as "$1", never spliced into the script (#475); /bin/sh as shell: true used.
+// Every match, in PATH order. POSIX: `command -v` gets the name as "$1", never spliced into the script (#475); /bin/sh is
+// spawned directly (no `shell: true`), so the name never reaches a second parse.
 const whereAll = (bin, env) => {
   const r = isWin ? spawnSync(sys32('where.exe'), [bin], { encoding: 'utf8', ...(env && { env }) }) : spawnSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', bin], { encoding: 'utf8' });
   const all = r.status === 0 ? r.stdout.trim().split(/\r?\n/).filter(Boolean) : [];
