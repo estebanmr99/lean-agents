@@ -13,14 +13,16 @@ const REAL_HOME = os.homedir();
 const TOOLS = {
   'read-only': ['read', 'search'],
   'git-read': ['read', 'search', 'execute'],
-  // Documented Copilot aliases without `web` (code.visualstudio.com/docs/agents/reference/custom-agent-file-reference).
-  'read-write': ['execute', 'read', 'edit', 'search', 'todo'],
+  'read-write': null,
 };
 
 export function renderCopilotAgent(agent, profile, web) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model.replace('github-copilot/', '');
-  const tools = TOOLS[agent.access] && [...TOOLS[agent.access], ...(agent.name === 'research' && web ? ['web'] : [])];
+  // A read-write agent inherits every tool, so with outbound off it lists the documented aliases without `web`
+  // (code.visualstudio.com/docs/agents/reference/custom-agent-file-reference); with outbound on it inherits all.
+  const base = !web && agent.access === 'read-write' ? ['execute', 'read', 'edit', 'search', 'todo'] : TOOLS[agent.access];
+  const tools = base && [...base, ...(agent.name === 'research' && web ? ['web'] : [])];
   const lines = ['---', `# ${OWNED_MARK} (tier: ${tier})`, `name: ${agent.name}`, `description: ${agent.description}`];
   if (model) lines.push(`model: ${model}`);
   if (tools) lines.push(`tools: ${JSON.stringify(tools)}`);
