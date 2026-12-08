@@ -628,13 +628,14 @@ function jsonEdits(f, home) {
 function printJson(o, planned, commands, behind, retiring = []) {
   // Shared helpers: case-insensitive on Windows, so a `c:\` path cannot leak a `C:\` home (#717).
   const rel = (t) => homeRel(t, o.home);
-  const inText = (t) => tilde(t, o.home);
+  // A desc or argv can carry the home path or the user name (an old Node copy's command): the JSON masks both.
+  const inText = (t) => redactText(tilde(t, o.home), { home: o.home });
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
     gh: !!o.gh, bun: !!o.bun, network: o.network,
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null, ...(f.applied && { edits: jsonEdits(f, o.home) }) })),
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
-    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
+    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)), ...(c.undo?.length && { undo: c.undo.map((a) => a.map(inText)) }) })),
     ...(behind && { behind }),
     ...(o.appRows?.length && { apps: o.appRows }),
   };

@@ -135,10 +135,9 @@ function Write-UserPathWith($Dir) {
 }
 function Write-UserPathWithout($Dir) {
   $raw = Get-UserPath
-  $new = Get-PathWithout $raw $Dir
-  if ($new -eq $raw) { return $false }
-  # A previous run may have added this folder through another segment (e.g. a variable): remove every match.
-  Write-UserPath $new
+  # Present when adding it would change nothing; otherwise leave the PATH alone (even if it has empty segments).
+  if ((Get-PathWith $raw $Dir) -ne $raw) { return $false }
+  Write-UserPath (Get-PathWithout $raw $Dir)
   $true
 }
 

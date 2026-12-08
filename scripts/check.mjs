@@ -52,9 +52,13 @@ function spawnStep(step) {
   return spawnSync(step.cmd || process.execPath, stepArgs(step), { stdio: 'inherit' });
 }
 
+// node steps run through process.execPath, so this Node is always there: probing it on PATH would skip them wrongly.
+export function availableTools(probe = isAvailable) {
+  return ['node', ...['bash', 'shellcheck'].filter((tool) => probe(tool))];
+}
+
 function main() {
-  // node steps run through process.execPath, so this Node is always there: probing it on PATH would skip them wrongly.
-  const available = ['node', ...['bash', 'shellcheck'].filter((tool) => isAvailable(tool))];
+  const available = availableTools();
   const { run, skipped } = plan(available);
   for (const step of skipped) console.log(skipNote(step, available.includes(step.needs) ? '' : step.needs));
   const results = [];

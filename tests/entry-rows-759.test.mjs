@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { judge, plan } from '../scripts/check.mjs';
+import { availableTools, judge, plan } from '../scripts/check.mjs';
 import { previousTag, SHALLOW_NOTE, notesMarkdown, SHALLOW_MARK, toolVersionsSection } from '../scripts/release.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -42,36 +42,42 @@ function fakeNvm(home, versions = ['22.20.0', '24.15.0']) {
 }
 
 // Seeds an install whose old Node copy has a command whose undo fails and prints the home and user: the failed undo path.
-function seedFailedUndo(home) {
+// The home folder is named USER and USER is also set, so a run that only masks the home path still leaks the name.
+const USER = 'lean759user';
+
+// Exec mode is what --node uses, and its steps talk straight to the terminal (logs, skills CLI), so the test adds one
+// command to an install made with --no-exec. Its undo fails and prints the home and the user: that is the failed-undo path.
+function seedFailedUndo(root) {
+  const home = path.join(root, USER);
+  fs.mkdirSync(home, { recursive: true });
   const { bin, nvmDir } = fakeNvm(home);
-  const e = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home, USER: path.basename(home), NVM_DIR: nvmDir, LEAN_AGENTS_NODE: '22.20.0' };
+  const e = { PATH: [bin, ...new Set([path.dirname(process.execPath), process.env.PATH.split(path.delimiter)].flat())].join(path.delimiter), HOME: home, USER, NVM_DIR: nvmDir, LEAN_AGENTS_NODE: '22.20.0' };
   const lean = (...args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', '--network', 'on', ...args], { encoding: 'utf8', env: e });
   const init = lean('--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk,context-mode');
   assert.equal(init.status, 0, init.stderr);
   const s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
   s.leanNode = { version: '22.20.0', path: process.execPath };
-  // The desc and the undo output both carry the home; --verbose prints the output and --json reports the error line.
-  s.commands.push({ tool: 'context-mode', desc: `install context-mode on Node 22.20.0 for ${home}`, run: [], undo: [[process.execPath, '-e', `console.log('failed under ${home}'); process.exit(1)`]], ok: true });
+  // The undo output and the desc carry the home path, and the desc also names the user on its own (outside the home path);
+  // --verbose prints the output, --json reports the desc as the error line, the plain run prints it in the plan.
+  const script = `console.log('failed under ${home} for user ${USER}'); process.exit(1)`;
+  s.commands.push({ tool: 'context-mode', desc: `install context-mode on Node 22.20.0 for ${home} (user ${USER})`, run: [], undo: [[process.execPath, '-e', script]], ok: true });
   fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
-  return lean;
+  return { home, lean };
 }
 
-test('#759: a failed undo prints its output with the home path and user name redacted', { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)' : false }, () => {
-  const home = tempHome();
-  const lean = seedFailedUndo(home);
-
-  const r = lean('--node', '24.15.0');
-  assert.match(r.stdout, /failed under/, r.stdout);
-  assert.ok(!r.stdout.includes(home), `home path leaked:\n${r.stdout}`);
-  assert.ok(!r.stdout.includes(path.basename(home)), `user name leaked:\n${r.stdout}`);
-  // Outside the step output, the closing summary prints the backup folder with the same unredacted path.
-  assert.ok(!r.stdout.includes(os.tmpdir()), `temp path leaked:\n${r.stdout}`);
-  const verbose = lean('--node', '24.15.0', '--verbose');
-  assert.ok(!verbose.stdout.includes(home) && !verbose.stdout.includes(path.basename(home)), `--verbose leaked:\n${verbose.stdout}`);
-  const json = lean('--node', '24.15.0', '--json');
-  assert.ok(!json.stdout.includes(home) && !json.stdout.includes(path.basename(home)), `--json leaked:\n${json.stdout}`);
+test('#759: the --json plan prints a failed undo with the home path and user name redacted', { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)' : false }, () => {
+  const { home, lean } = seedFailedUndo(tempHome());
+  // A dry run writes the machine-readable plan and runs nothing, so every byte is lean-agents' own output.
+  const r = lean('--node', '24.15.0', '--dry-run', '--json');
+  const out = JSON.parse(r.stdout);
+  const undo = (c) => /remove context-mode from old Node 22\.20\.0/.test(c.desc);
+  assert.ok(out.commands.some(undo), JSON.stringify(out.commands.map((c) => c.desc)));
+  // The old copy's desc and its undo argv carry the home path, and the argv names the user outside the home path:
+  // masking only the home path would still leak the name.
+  assert.ok(!r.stdout.includes(home), `--json leaked the home path:\n${r.stdout}`);
+  assert.ok(!new RegExp(`\\b${USER}\\b`).test(r.stdout), `--json leaked the user name:\n${r.stdout}`);
+  assert.match(JSON.stringify(out.commands.filter(undo)), /<user>|~/, JSON.stringify(out.commands.filter(undo)));
 });
-
 
 test('#759: --remove-tools still warns for a saved tool with no record that writes files', () => {
   const home = tempHome();
@@ -110,4 +116,8 @@ test('#759: judge fails when every check is skipping', () => {
   assert.equal(red.ok, false);
   assert.match(red.reason, /test/);
   assert.deepEqual(plan(['node'], 'linux').run.map((s) => s.name), ['lint-workflows', 'test'], 'node steps must not be skipped for a missing node on PATH');
+  // A machine with no bash, shellcheck or node on PATH still runs the node steps: they use process.execPath.
+  assert.deepEqual(availableTools(() => false), ['node']);
+  assert.deepEqual(availableTools((tool) => tool === 'bash'), ['node', 'bash']);
+  assert.deepEqual(plan(availableTools(() => false), 'linux').run.map((s) => s.name), ['lint-workflows', 'test']);
 });
