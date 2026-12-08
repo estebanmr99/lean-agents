@@ -109,7 +109,7 @@ export const orcaAvailable = () => Boolean(find('orca')) && runSync(['orca', 'ag
 // A wrapped prompt comes back with line breaks and padding, and Windows renders `C:\X` as `c:/x`,
 // so case, whitespace, quotes and separators are dropped on both sides.
 const bare = (text) => String(text).replace(/[\s"'/\\]/g, '').toLowerCase();
-export function deliveryCheck(top, instr) {
+export function deliveryCheck(top, instr) { // exported for tests
   // A failed read or a result without a tail is a miss; its error is only reported after the last try.
   const read = (extra) => {
     const r = runSync(['orca', 'terminal', 'read', '--worktree', `path:${top}`, ...extra, '--json'], { cwd: top, encoding: 'utf8' });
@@ -126,6 +126,8 @@ export function deliveryCheck(top, instr) {
     if (i) wait(DELIVERY_WAIT_MS);
     const r = read(['--limit', '120']);
     if (r.error) { lastError = r.error; continue; }
+    // The read answered, so an older error is no longer the outcome.
+    lastError = undefined;
     if (bare(r.text).includes(want)) return null;
     // A long prompt can be cut by the read window; the rendered screen is the fallback.
     const screen = read(['--screen']);

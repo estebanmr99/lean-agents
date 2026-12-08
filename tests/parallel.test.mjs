@@ -72,7 +72,9 @@ test('default tiers by role, override, and profile mapping', () => {
 test('worker commands are argv arrays with the model flag per agent', () => {
   const a = { name: 't', model: 'haiku', promptFile: '/p/task.md', base: 'main' };
   const claude = buildWorkerCommand({ ...a, agent: 'claude' });
-  assert.deepEqual(claude.slice(0, 5), ['claude', '--bg', '-n', 't', '--model']);
+  // origin/main pinned `--permission-mode plan`; the worker now gets acceptEdits so it can edit and commit (#759).
+  assert.deepEqual(claude.slice(0, 6), ['claude', '--bg', '-n', 't', '--model', 'haiku']);
+  assert.deepEqual(claude.slice(6), ['--permission-mode', 'acceptEdits', 'Read /p/task.md and follow it.']);
   assert.ok(claude.join(' ').includes('--model haiku'));
   assert.equal(claude.at(-1), 'Read /p/task.md and follow it.');
   const oc = buildWorkerCommand({ ...a, agent: 'opencode', model: 'p/m' });
@@ -194,20 +196,23 @@ test('merge refuses unfinished workers; clean keeps unmerged ones', noWin, () =>
 });
 
 // #756: a start under Orca records the harness; the delivery check warns (never throws) when no terminal shows the prompt.
-test('#756: the Orca worker agent defaults to claude, --orca-agent picks another, a failed delivery check only warns', noWin, () => {
+test('#756: the Orca worker agent defaults to claude, --orca-agent picks another, a failed delivery check only warns', () => {
   const dir = repo();
   const tasksDir = path.dirname(dir);
   const [one] = tasks(dir);
   let echo = true; // the terminal shows the prompt while true
-  const instructions = [];
+  const prompts = []; // the --prompt text of each launch, in order
   const calls = [];
   const run = (argv) => {
     calls.push(argv);
     if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
-    if (argv[0] === 'orca' && argv[1] === 'worktree') return { status: 0, stdout: '{}', stderr: '' };
+    if (argv[0] === 'orca' && argv[1] === 'worktree') {
+      prompts.push(argv[argv.indexOf('--prompt') + 1]); // what start() really sent
+      return { status: 0, stdout: '{}', stderr: '' };
+    }
     if (argv[0] === 'orca' && argv[1] === 'terminal') {
-      // as a terminal shows it: no quotes, separators rendered
-      const shown = instructions.map((i) => i.replace(/"/g, '').replaceAll(path.sep, '/'));
+      // as a terminal shows it: no quotes, wrapped
+      const shown = prompts.map((i) => i.replace(/"/g, '').replace(' ', '\r\n'));
       return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: echo ? shown : [] } } }), stderr: '' };
     }
     return { status: 0, stdout: '', stderr: '' };
@@ -221,15 +226,12 @@ test('#756: the Orca worker agent defaults to claude, --orca-agent picks another
     sh(path.join(`${dir}.lean`, 'one'), 'commit', '-q', '--allow-empty', '-m', 'worker');
     sh(dir, 'worktree', 'add', '-q', '-b', 'lean/two', path.join(`${dir}.lean`, 'two'));
     const created = [];
-    // The prompt lives in the repo's git common dir, not in the worktree: build the path the helper writes.
-    instructions[0] = instruction(path.join(dir, '.git', 'lean-agents', 'one', 'task.md'));
     const [w] = start(dir, [one], { agent: 'orca', profile: 'claude-subscription' });
     assert.equal(w.harness, 'claude');
     assert.equal(w.warning, undefined);
     const create = calls.find((c) => c[1] === 'worktree' && c[2] === 'create');
     created.push(create);
     assert.deepEqual(create.slice(0, 7), ['orca', 'worktree', 'create', '--name', 'one', '--agent', 'claude']);
-    assert.equal(create[create.indexOf('--prompt') + 1], instructions[0]);
     const read = calls.find((c) => c[1] === 'terminal');
     assert.deepEqual(read.slice(0, 3), ['orca', 'terminal', 'read']);
     assert.equal(read[read.indexOf('--worktree') + 1], `path:${w.dir}`);
@@ -245,8 +247,7 @@ test('#756: the Orca worker agent defaults to claude, --orca-agent picks another
     const afterAgent = (argv) => argv.slice(argv.indexOf('--agent') + 2);
     assert.deepEqual(afterAgent(created.at(-1))[0], '--prompt', 'OpenCode gets no --model');
     assert.deepEqual(afterAgent(created.at(-1)).slice(2), afterAgent(created[0]).slice(4));
-    instructions[1] = instruction(path.join(dir, '.git', 'lean-agents', 'two', 'task.md'));
-    assert.equal(created.at(-1)[created.at(-1).indexOf('--prompt') + 1], instructions[1]);
+    assert.match(prompts[1], /two[/\\]task\.md and follow it\.$/, 'the second launch reads its own prompt');
   } finally {
     setSpawnDeps();
   }
@@ -299,7 +300,7 @@ test('#756: a transient read error does not stop the check, a lasting one is rep
     if (argv[0] === 'orca' && argv[1] === 'terminal') {
       if (readsLeft-- > 0) return { status: 3, stdout: '', stderr: 'runtime starting' };
       // The prompt the launch really sent: the path start() wrote, not one rebuilt by hand (Windows differs).
-      const create = calls.find((c) => c[1] === 'worktree' && c[2] === 'create');
+      const create = calls.filter((c) => c[1] === 'worktree' && c[2] === 'create').at(-1);
       return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [create[create.indexOf('--prompt') + 1]] } } }), stderr: '' };
     }
     return { status: 0, stdout: '', stderr: '' };
@@ -340,6 +341,22 @@ test('#756: a missing result.terminal.tail is a miss, not a crash', () => {
     fs.writeFileSync(path.join(tasksDir, 'no-tail.md'), 'Do it.\n');
     const [w] = start(dir, [path.join(tasksDir, 'no-tail.md')], { agent: 'orca' });
     assert.equal(w.warning, 'delivery check failed: orca terminal read returned no terminal tail');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756 fix round 4: a clean read that does not match means the terminal answered; an older error is not the outcome.
+test('#756: an error, then two clean reads without the prompt, warns that no prompt was shown', () => {
+  let n = 0;
+  const run = () => {
+    n++;
+    if (n === 1) return { status: 3, stdout: '', stderr: 'runtime starting' };
+    return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: ['$ '] } } }), stderr: '' };
+  };
+  setSpawnDeps({ run, find: () => null, ...noWait });
+  try {
+    assert.match(deliveryCheck('/tmp/win', instruction('/tmp/task.md')), /^delivery check failed: no terminal in \/tmp\/win shows the prompt/);
   } finally {
     setSpawnDeps();
   }
