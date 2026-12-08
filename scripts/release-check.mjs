@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Offline gate for a release (#758): no network, no gh. Exits 0 only when the local clone is ready to tag.
 //   node scripts/release-check.mjs <version>
+// tests/engine.test.mjs carries no tag pin today, so it is not checked here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -8,20 +9,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-// The files where the release train pins the tag: the skill pins and the manual install. The team rollout guide
-// keeps `@<version>` placeholders on purpose (tests/docs-752.test.mjs), so it is checked separately.
-export const PINNED = ['docs/manual-install.md', 'core/pins.json'];
-export const PLACEHOLDERS = ['docs/team-rollout.md', 'docs/team-rollout.es.md'];
+// The pins scripts/release.mjs refuses to release unless they are v<version>: the two skills that ship in this repo.
+export const SKILL_PINS = ['lean-update', 'lean-team'];
+// The doc row that installs lean-update at a tag: `add estebanmr99/lean-agents#<tag>`.
+export const MANUAL_INSTALL = 'docs/manual-install.md';
+const LEAN_AGENTS_TAG = /lean-agents#([^\s`'"|]+)/g;
 
-// The lean-update row `tests/docs-752.test.mjs` already keeps at v<version>.
-const LEAN_UPDATE_TAG = /lean-agents#v\d+\.\d+\.\d+/g;
+const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-
-// The tag check applies to the pinned files only; the rollout guide keeps its placeholder.
-const tagged = (files) => files.filter((f) => PINNED.includes(f.rel));
+// Wraps git for the checks: { status, out }, where status 0 is yes and 1 is no; any other exit code throws.
+const gitStatus = (root) => (args) => {
+  try {
+    return { status: 0, out: String(git(root, args) ?? '') };
+  } catch (e) {
+    if (e.status === 1) return { status: 1, out: String(e.stdout ?? '') };
+    throw new Error(`git ${args.join(' ')}: ${String(e.stderr ?? '').trim() || e.message}`);
+  }
+};
 
 // One result per check: { name, ok, note } or { name, ok: false, reason }. Each check takes everything it reads as input.
 export const CHECKS = [
@@ -61,65 +65,61 @@ export const CHECKS = [
     },
   },
   {
-    name: 'tag pins',
-    run({ version, files }) {
-      const want = `v${version}`;
-      const bad = tagged(files).filter((f) => !new RegExp(`(?<![\\w.])${escapeRe(want)}(?![\\w.])`).test(f.text)).map((f) => f.rel);
-      return bad.length ? { ok: false, reason: `no ${want} in ${bad.join(', ')}` } : { ok: true };
+    name: 'pins',
+    run({ version, pins }) {
+      const bad = SKILL_PINS
+        .filter((key) => pins?.[key]?.version !== `v${version}`)
+        .map((key) => `${key} is ${pins?.[key]?.version ?? 'missing'}`);
+      return bad.length ? { ok: false, reason: `core/pins.json: ${bad.join(', ')}, expected v${version}` } : { ok: true };
     },
   },
   {
-    name: 'team-rollout placeholders',
-    run({ files }) {
-      const bad = PLACEHOLDERS.filter((rel) => !files.find((f) => f.rel === rel)?.text.includes('npx lean-agents@<version>'));
-      return bad.length ? { ok: false, reason: `no npx lean-agents@<version> in ${bad.join(', ')}` } : { ok: true };
+    name: 'manual install tag',
+    run({ version, files }) {
+      const text = files.find((f) => f.rel === MANUAL_INSTALL)?.text ?? '';
+      const tags = Array.from(text.matchAll(LEAN_AGENTS_TAG), (m) => m[1]);
+      if (!tags.length) return { ok: false, reason: `no lean-agents#v<x.y.z> in ${MANUAL_INSTALL}` };
+      const stale = [...new Set(tags.filter((t) => t !== `v${version}`))];
+      return stale.length ? { ok: false, reason: `${MANUAL_INSTALL} has ${stale.join(', ')}, expected only v${version}` } : { ok: true };
     },
   },
   {
     name: 'tag',
     run({ version, gitIn }) {
-      let at;
-      try { at = gitIn(['rev-parse', '--verify', `refs/tags/v${version}^{commit}`]); } catch { return { ok: true, note: `tag v${version} does not exist yet, skipped` }; }
-      // --is-ancestor exists only through its exit code: 0 yes, 1 no, anything else (no origin/main) fails too.
-      try { gitIn(['merge-base', '--is-ancestor', at, 'origin/main']); } catch { return { ok: false, reason: `v${version} is not an ancestor of origin/main` }; }
-      return { ok: true };
-    },
-  },
-  {
-    name: 'lean-update tag',
-    run({ pkg, files }) {
-      const doc = files.find((f) => f.rel === 'docs/manual-install.md');
-      const tags = Array.from((doc?.text ?? '').matchAll(LEAN_UPDATE_TAG), (m) => m[0].slice('lean-agents#'.length));
-      if (!tags.length) return { ok: false, reason: 'no estebanmr99/lean-agents#v<x.y.z> row in docs/manual-install.md' };
-      return tags.every((t) => t === `v${pkg.version}`) ? { ok: true } : { ok: false, reason: `docs/manual-install.md says ${[...new Set(tags)].join(', ')}, package.json is ${pkg.version}` };
+      const tag = gitIn(['rev-parse', '--verify', '--quiet', `refs/tags/v${version}`]);
+      if (tag.status === 1) return { ok: true, note: `tag v${version} does not exist yet, skipped` };
+      const origin = gitIn(['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']);
+      if (origin.status === 1) return { ok: false, reason: 'origin/main not found' };
+      return gitIn(['merge-base', '--is-ancestor', tag.out.trim(), origin.out.trim()]).status === 0 ? { ok: true } : { ok: false, reason: `v${version} is not an ancestor of origin/main` };
     },
   },
 ];
 
-export function checkAll({ version, pkg, lock, changelog, fragments, files, gitIn }) {
-  const input = { version, pkg, lock, changelog, fragments, files, gitIn };
+export function checkAll({ version, pkg, lock, changelog, fragments, pins, files, gitIn }) {
+  const input = { version, pkg, lock, changelog, fragments, pins, files, gitIn };
   return CHECKS.map((c) => ({ name: c.name, ...c.run(input) }));
 }
 
 function main(argv) {
   const version = argv[0]?.replace(/^v/, '');
   if (!version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('usage: node scripts/release-check.mjs <version>');
-  const read = (rel) => path.join(ROOT, rel);
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const results = checkAll({
     version,
-    pkg: JSON.parse(fs.readFileSync(read('package.json'), 'utf8')),
-    lock: JSON.parse(fs.readFileSync(read('package-lock.json'), 'utf8')),
-    changelog: fs.readFileSync(read('CHANGELOG.md'), 'utf8'),
-    fragments: fs.readdirSync(read('changes')),
-    files: [...PINNED, ...PLACEHOLDERS].map((rel) => ({ rel, text: fs.readFileSync(read(rel), 'utf8') })),
-    gitIn: (args) => git(ROOT, args),
+    pkg: JSON.parse(read('package.json')),
+    lock: JSON.parse(read('package-lock.json')),
+    changelog: read('CHANGELOG.md'),
+    fragments: fs.readdirSync(path.join(ROOT, 'changes')),
+    pins: JSON.parse(read('core/pins.json')).pins,
+    files: [{ rel: MANUAL_INSTALL, text: read(MANUAL_INSTALL) }],
+    gitIn: gitStatus(ROOT),
   });
   for (const r of results) process.stdout.write(`${r.ok ? `ok   ${r.name}${r.note ? ` (${r.note})` : ''}` : `FAIL ${r.name}: ${r.reason}`}\n`);
   return results.every((r) => r.ok) ? 0 : 1;
 }
 
 // realpath: /var and /private/var are the same folder, and argv[1] may keep either spelling.
-if (import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? '')).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   try {
     process.exit(main(process.argv.slice(2)));
   } catch (error) {
