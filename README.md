@@ -150,6 +150,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--update` | Re-apply saved choices and update all managed configs/pins in one command |
 | `--add-tools a,b` | `--update` that also adds these tools to your saved setup |
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |
+| `--remove-agents a,b` | Undo and remove specific agents' files and commands; what another agent still uses stays |
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |

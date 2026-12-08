@@ -251,7 +251,12 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const latest = [...new Map(state.files.map((f) => [f.path, f])).values()];
     for (const f of latest) {
       const rel = homeRel(f.path, home, platform);
-      if (!fs.existsSync(f.path)) { add(rel, 'error', 'missing. Fix: run lean-agents again to restore it'); continue; }
+      if (!fs.existsSync(f.path)) {
+        // #719: a tui.json doctor itself calls stale (OpenCode 2 reads cli.json) is fine once deleted; --update drops its record.
+        const staleTui = /[\\/]opencode[\\/]tui\.jsonc?$/.test(f.path) && fs.existsSync(path.join(path.dirname(f.path), 'cli.json'));
+        add(rel, staleTui ? 'note' : 'error', staleTui ? 'deleted (stale for OpenCode 2); run lean-agents --update to drop its record' : 'missing. Fix: run lean-agents again to restore it');
+        continue;
+      }
       const text = fs.readFileSync(f.path, 'utf8');
       const usableIgnore = Array.isArray(f.ignore) && f.ignore.every((e) => e && Array.isArray(e.path) && e.path.length && e.path.every((k) => typeof k === 'string'));
       const same = f.userHash && usableIgnore ? userHash(text, f.ignore) === f.userHash : sha(text) === f.hash;
