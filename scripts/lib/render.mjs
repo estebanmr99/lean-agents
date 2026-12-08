@@ -76,7 +76,7 @@ export function renderRules(root, { lang, tools, agents = [], source }) {
     (hasTool('context-mode') ? t.contextMode : '') +
     (hasTool('playwright', 'playwright-extension') ? t.playwright : '') +
     (hasTool('context-mode', 'playwright', 'playwright-extension', 'serena') ? t.load : '');
-  const header = `<!-- ${'managed by lean-agents'}: edit core/AGENTS.md upstream or add your own rules in a separate file -->\n`;
+  const header = `<!-- ${'managed by lean-agents'}: personal rules go in Claude ~/.claude/CLAUDE.md or Copilot ~/.copilot/copilot-instructions.md (outside block), OpenCode instructions, Antigravity ~/.gemini/config/rules/, Cursor settings UI -->\n`;
   return (
     header +
     fs

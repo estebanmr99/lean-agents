@@ -489,7 +489,7 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 | Agent or tool | Category | Switch | Source | Checked |
 | --- | --- | --- | --- | --- |
 | Claude Code | telemetry | env `DISABLE_TELEMETRY=1`, `DISABLE_ERROR_REPORTING=1`, `DO_NOT_TRACK=1` | [data usage](https://code.claude.com/docs/en/data-usage), [env vars](https://code.claude.com/docs/en/env-vars) | 2026-11-03 |
-| Claude Code | auto-update | env `DISABLE_AUTOUPDATER=1` (`claude update` still works); written for every managed install (`setIfAbsent`, forced with the category off) since #182 PR5 | [env vars](https://code.claude.com/docs/en/env-vars) | 2026-11-03 |
+| Claude Code | auto-update | env `DISABLE_AUTOUPDATER=1` (`claude update` still works); written when auto-update is off (`--network off` / `--privacy strict` / `--auto-update off`), omitted under "All on" / `--network on` and retired on re-run when owned by lean-agents since #726 | [env vars](https://code.claude.com/docs/en/env-vars) | 2026-12-07 |
 | Claude Code | other | env `DISABLE_BUG_COMMAND=1` (now also `DISABLE_FEEDBACK_COMMAND`); `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns off updates, telemetry, error reports, feedback and surveys together, so lean-agents sets it only when all three are off | [env vars](https://code.claude.com/docs/en/env-vars) | 2026-11-03 |
 | OpenCode 2 | auto-update | `update: "disable"` | [v2 config](https://opencode.ai/v2/docs/config), real binary 2.2.5 | 2026-11-03 |
 | OpenCode 2 | other | `share: "disabled"`; `policies` deny `provider.use` `opencode` | real binary 2.2.5 (`tests/real-opencode.sh`) | 2026-10-31 |
@@ -507,6 +507,14 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 | Homebrew | telemetry, auto-update | `HOMEBREW_NO_ANALYTICS`, `HOMEBREW_NO_AUTO_UPDATE` | [brew manpage](https://docs.brew.sh/Manpage) | 2026-11-03 |
 | npm | auto-update | `update-notifier=false` | [npm config](https://docs.npmjs.com/cli/v10/using-npm/config) | 2026-11-03 |
 | uv | — | no telemetry or update-check switch documented | [uv env vars](https://docs.astral.sh/uv/reference/environment/) | 2026-11-03 |
+
+## Personal rules, backups, and shared `~/.copilot` (#726)
+
+| Topic | Checked facts | Source | Checked |
+| --- | --- | --- | --- |
+| Antigravity personal rules | Global rules live in `~/.gemini/config/rules/*.md` per upstream customization-discovery docs (live multi-file loading in a signed-in `agy` session **VERIFY**) | [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery) | 2026-12-07 |
+| Tool-changed paths outside lean-agents backups | `rtk init`, Skills CLI, `claude plugin`, and `claude mcp add` (`~/.claude.json`) write outside lean-agents' own `fsops` backup set; paths come from adapter code and upstream docs (**VERIFY** live diffs per CLI) | adapter code (`scripts/lib/adapters/*.mjs`), [Claude MCP docs](https://code.claude.com/docs/en/mcp), [RTK](https://github.com/rtk-ai/rtk), [Skills CLI](https://github.com/vercel-labs/skills) | 2026-12-07 |
+| Shared `~/.copilot` | Shared with VS Code Copilot (instructions, agents, plugins, `mcp-oauth`); lean-agents writes only its marked block in `copilot-instructions.md`, `agents/*.agent.md`, and its skills | `scripts/lib/adapters/vscode-copilot.mjs`, [VS Code Copilot instructions](https://code.visualstudio.com/docs/copilot/customization/custom-instructions) | 2026-12-07 |
 
 ## Migration sources (historical — `--migrate` removed in 2.0.0)
 

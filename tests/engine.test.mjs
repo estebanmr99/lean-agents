@@ -738,7 +738,7 @@ test('--network off turns every telemetry, update and outbound switch off and is
 test('--privacy strict equals --network off; --network on and the --yes default set no switch', () => {
   const agents = ['claude', 'opencode-v2'];
   assert.deepEqual(switchesFor(agents, ['--privacy', 'strict']), switchesFor(agents, ['--network', 'off']));
-  const none = { claude: ['DISABLE_AUTOUPDATER'], 'opencode-v2': { share: undefined, update: 'disable', policies: undefined } };
+  const none = { claude: [], 'opencode-v2': { share: undefined, update: undefined, policies: undefined } };
   assert.deepEqual(switchesFor(agents, ['--network', 'on']), none);
   assert.deepEqual(switchesFor(agents, []), none);
 });
@@ -795,23 +795,22 @@ test('one category flag overrides the preset', () => {
   const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: envHome, DISABLE_AUTOUPDATER: '0' } });
   assert.equal(kept.status, 0, kept.stderr);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(envHome, '.claude', 'settings.json'), 'utf8')).env));
-  assert.deepEqual(switchesFor(['claude'], ['--telemetry', 'off']).claude, ['DISABLE_AUTOUPDATER', 'DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
+  assert.deepEqual(switchesFor(['claude'], ['--telemetry', 'off']).claude, ['DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
   const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--outbound', 'maybe'], { encoding: 'utf8' });
   assert.match(bad.stderr, /--outbound takes on or off/);
 });
 
-test('self-updaters: off by default, kept when the user set them, undone on uninstall (#182)', () => {
+test('self-updaters: left on by default (#726), disabled with --auto-update off, undone on uninstall (#182)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   const cfg = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   fs.mkdirSync(path.dirname(cfg), { recursive: true });
   fs.writeFileSync(cfg, '{ "update": "notify" }\n');
-  const out = lean(home, [...NET_BASE, '--agents', 'opencode-v2,claude']);
+  lean(home, [...NET_BASE, '--agents', 'opencode-v2,claude']);
   assert.equal(parse(fs.readFileSync(cfg, 'utf8')).update, 'notify');
-  assert.match(out, /kept your values for: update/);
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   assert.equal(parse(fs.readFileSync(cfg, 'utf8')).update, 'notify');
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  lean(fresh, [...NET_BASE, '--agents', 'opencode-v2,claude']);
+  lean(fresh, [...NET_BASE, '--agents', 'opencode-v2,claude', '--auto-update', 'off']);
   const s = snapshot(fresh);
   assert.equal(parse(s['.config/opencode/opencode.jsonc']).update, 'disable');
   assert.equal(parse(s['.claude/settings.json']).env.DISABLE_AUTOUPDATER, '1');
