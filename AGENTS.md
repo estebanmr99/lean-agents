@@ -12,6 +12,8 @@ Instructions for coding agents (Claude Code, OpenCode, Copilot CLI) that work **
 | Task | Command |
 | --- | --- |
 | Install dev dependencies | `npm ci` |
+| Local gate (workflow lint, privacy check, shellcheck, tests; skips what is not installed) | `npm run check` |
+| CI status of a pull request (exit 0 only when green) | `node scripts/pr-green.mjs <pr>` |
 | Engine tests (temp HOME, no external commands) | `npm test` |
 | Shell lint | `shellcheck install.sh scripts/*.sh tests/*.sh` |
 | Workflow lint | `node scripts/lint-workflows.mjs` |
