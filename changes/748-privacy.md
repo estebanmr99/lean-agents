@@ -1,2 +1,2 @@
 ### Security
-- Antigravity and OpenCode 2 agent files no longer grant `search_web`, `read_url_content` or `webfetch` to `research` with `--network outbound off` (#748)
+- With outbound off, every OpenCode 2 agent denies `webfetch` and `websearch` (OpenCode allows a tool with no permission entry), and Antigravity's `research` no longer gets `search_web` and `read_url_content` (#748)

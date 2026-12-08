@@ -26,7 +26,9 @@ export function renderOpenCodeAgent(agent, profile, web) {
   if (m?.model) lines.push(`model: ${m.model}`);
   for (const [k, v] of Object.entries(m?.options ?? {})) lines.push(`${k}: ${v}`);
   const perms = [...PERMISSIONS[agent.access]];
-  if (agent.name === 'research' && web) perms.push('  webfetch: allow');
+  // OpenCode allows a tool with no permission entry, so outbound off denies the web tools on every agent.
+  if (!web) perms.push('  webfetch: deny', '  websearch: deny');
+  else if (agent.name === 'research') perms.push('  webfetch: allow');
   if (perms.length) lines.push('permission:', ...perms);
   lines.push('---', '', agent.body, '');
   return lines.join('\n');

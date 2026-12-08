@@ -17,9 +17,11 @@ const frontMatter = (text) => {
   return m ? m[1].split('\n').filter((l) => !l.startsWith('description:')).join('\n') : '';
 };
 
-// A tool name, a permission or a boolean key that grants the web. Matched whole.
-const WEB = /\b(search_web|read_url_content|WebFetch|WebSearch|webfetch|web)\b/g;
-const grantsWeb = (text) => [...frontMatter(text).matchAll(WEB)].map((m) => m[0]);
+// A tool name, a permission or a boolean key that grants the web. Matched whole; a `deny` line grants nothing.
+const WEB = /\b(search_web|read_url_content|WebFetch|WebSearch|webfetch|websearch|web)\b/g;
+const grantsWeb = (text) => frontMatter(text).split('\n')
+  .filter((l) => !/^\s*[A-Za-z_]+:\s*deny\s*$/.test(l))
+  .flatMap((l) => [...l.matchAll(WEB)].map((m) => m[0]));
 
 // Every adapter that renders agent files, and its folder inside the home (the path each adapter writes).
 // Cursor's agents carry no tool list: its research agent is already `readonly: true`, so it has no web tool to drop.
@@ -60,6 +62,17 @@ test('outbound off: no agent front matter grants a web tool', () => {
       assert.deepEqual(grantsWeb(text), [], `${file} keeps a web tool with ${flags.join(' ')}`);
     }
   }
+});
+
+// OpenCode allows any tool without a permission entry, so outbound off must deny web tools on EVERY agent, not just research.
+test('outbound off: every OpenCode agent denies webfetch and websearch', () => {
+  const files = plan(['--network', 'off']);
+  for (const n of NAMES) {
+    const text = files[`opencode-v2/${n}.md`];
+    assert.match(text, /^\s+webfetch:\s*deny$/m, `opencode-v2 ${n} does not deny webfetch`);
+    assert.match(text, /^\s+websearch:\s*deny$/m, `opencode-v2 ${n} does not deny websearch`);
+  }
+  assert.doesNotMatch(files['opencode-v2/research.md'], /webfetch:\s*allow/);
 });
 
 // Not `--network off --outbound on`: the engine rejects a category flag combined with a preset.
