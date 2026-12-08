@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findPipes, findSameBlockRuns } from '../scripts/lint-workflows.mjs';
+import { findPipes, findSameBlockRuns, findMissingPackageManagerCache } from '../scripts/lint-workflows.mjs';
 import { sha256 } from '../scripts/lib/verify-sha256.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,45 +30,69 @@ test('lint-workflows: a setup-node step without package-manager-cache: false fai
   assert.match(r.stdout, /setup-node-cache\.yml.*line 7/);
 });
 
+test('lint-workflows: a quoted package-manager-cache is accepted', () => {
+  for (const value of ['"false"', "'false'"]) {
+    assert.deepEqual(findMissingPackageManagerCache(`jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          package-manager-cache: ${value}\n`), []);
+  }
+  assert.equal(findMissingPackageManagerCache('jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          package-manager-cache: "true"\n').length, 1);
+  assert.equal(findMissingPackageManagerCache('jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          package-manager-cache: false # why\n').length, 0);
+});
+
 test('lint-workflows: a download to a file that the same run block executes fails', () => {
-  const r = lint('tests/fixtures/download-then-run.yml');
-  assert.equal(r.status, 1);
-  const lines = r.stdout.split('\n').filter((l) => /download-then-run|piped download/.test(l));
-  // curl -o -> bash, wget -O -> sh, iwr -> iex, Invoke-RestMethod -> -File: 4 runs that execute the downloaded file.
-  // Running a different file than the one downloaded is not this rule.
-  assert.equal(lines.filter((l) => /same run block/.test(l)).length, 4, r.stdout);
-  // The three piped lines at the top still fail.
-  assert.match(r.stdout, /3 piped download/);
+  // A temp copy whose path has no `-o` in it: the CLI prints the file path, which must not look like a curl write.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-lint-'));
+  const file = path.join(dir, 'fixture.yml');
+  fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'download-then-run.yml'), file);
+  try {
+    const r = lint(file);
+    assert.equal(r.status, 1);
+    const lines = r.stdout.split('\n').filter((l) => /::download run in the same run block, line/.test(l));
+    // curl -o -> bash, wget -O -> sh, chmod -> ./x.sh (same | block), curl+chmod+run in one line,
+    // iwr -> iex, Invoke-RestMethod -> -File: 6 lines execute the file they downloaded.
+    // Running a different file than the one downloaded is not this rule.
+    assert.equal(lines.length, 6, r.stdout);
+    // The three piped lines at the top still fail.
+    assert.match(r.stdout, /3 piped download/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lint-workflows: every && segment of a run block is checked, not only the first command', () => {
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh && ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'chmod +x x.sh && ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'chmod +x x.sh'), 0);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'echo x.sh && ls x.sh'), 0);
 });
 
 test('lint-workflows: PowerShell -Command with iwr/irm to a file then iex fails', () => {
   assert.equal(findSameBlockRuns('jobs:\n  a:\n    steps:\n      - run: pwsh -Command "iwr https://x/y.ps1 -OutFile y.ps1; iex y.ps1"').length, 1);
-  assert.equal(findSameBlockRuns('jobs:\n  a:\n    steps:\n      - run: pwsh -Command "iwr https://x/y.ps1 -OutFile y.ps1; Write-Host y.ps1"').length, 0);});
+  assert.equal(findSameBlockRuns('jobs:\n  a:\n    steps:\n      - run: pwsh -Command "iwr https://x/y.ps1 -OutFile y.ps1; Write-Host y.ps1"').length, 0);
+});
 
 test('ci-downloads.json entries have the core/pins.json version when they map to one', () => {
   const dl = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'ci-downloads.json'), 'utf8'));
   const pins = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'pins.json'), 'utf8')).pins;
   // ci-downloads name -> the pin it copies. rtk pins no sha256 of its own: its entries are the only hash.
+  // Each entry's URL carries the pin's version: rtk v1.2.0 (the pin already starts with `v`).
   const map = {
-    'bun-windows-x64': { pin: 'bun', sha: 'windows-x64', asset: 'bun-windows-x64.zip', prerelease: true },
     'rtk-windows-x64': { pin: 'rtk', sha: null, asset: 'rtk-x86_64-pc-windows-msvc.zip' },
     'rtk-macos-arm64': { pin: 'rtk', sha: null, asset: 'rtk-aarch64-apple-darwin.tar.gz' },
   };
-  for (const [name, { pin, sha, asset, prerelease }] of Object.entries(map)) {
+  for (const [name, { pin, sha, asset }] of Object.entries(map)) {
     const p = pins[pin];
-    // bun tags its releases `bun-v1.4.4`, rtk `v1.2.0` (the pin already starts with `v`).
-    const tag = prerelease ? 'bun-v' : '';
     const what = `ci-downloads.json ${name}`;
     if (sha) assert.equal(dl[name].sha256, p.sha256[sha], `${what} sha256`);
     assert.equal(dl[name].version, p.version, `${what} version`);
-    assert.ok(dl[name].url.includes(`/${tag}${p.version}/`), `${what} url has ${tag}${p.version}`);
+    assert.ok(dl[name].url.includes(`/${p.version}/`), `${what} url has ${p.version}`);
     assert.ok(dl[name].url.includes(asset), `${what} url has ${asset}`);
   }
 });
 
 test('ci-downloads.json: every entry is used by a workflow or script, and every pin maps to one', () => {
   const dl = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'ci-downloads.json'), 'utf8'));
-  // Files that reference an entry by name: the engine builds <entry>-<version>.zip from its pin and verify-pins.mjs checks the pin.
+  // Only the workflows and the engine count as users: a test that names an entry is not a user, so the check can fail.
   const used = [];
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return;
@@ -78,7 +102,7 @@ test('ci-downloads.json: every entry is used by a workflow or script, and every 
       else if (/\.(ya?ml|mjs|ps1)$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
     }
   };
-  for (const d of ['.github', 'scripts', 'tests']) walk(path.join(ROOT, d));
+  for (const d of ['.github', 'scripts']) walk(path.join(ROOT, d));
   const text = used.join('\n');
   const nameMatch = (name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm');
   const unused = Object.keys(dl).filter((k) => k !== 'note' && !nameMatch(k).test(text));

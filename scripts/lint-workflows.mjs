@@ -9,19 +9,23 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PIPE = /\b(curl|wget|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n]*\|\s*(sudo\s+)?(bash|sh|zsh|iex|Invoke-Expression)\b/i;
-// `curl -o x`, `wget -o x` / `wget -O x` (the usual `-qO`), `irm ... -OutFile x`, `Invoke-WebRequest ... -OutFile x`; the file is the next token.
-const WRITES = /(?:\b(?:curl|wget)\b[^\n]*?\s(?:-o|--output|-\w*O)\s*|(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n]*?\s-OutFile\s+)(["']?)([^\s"'|&;]+)\1/gi;
-// `<basename>` of a file the line runs, or null (#748 item 3a). Two shapes count:
-// the argument of an interpreter (`bash x`, `sh x`, `pwsh -File x`, `iex x`) and a bare first command (`& ./x.ps1`, `./x.ps1`).
-// A URL is a download target, and `curl -o x` / `-OutFile x` is where a download goes, never a file the line runs.
+// `curl -o x` / `wget -O x` (the usual `-qO`): the file is the next token, and the `-o` flag needs a space
+// before it (`chmod +x x.sh` is not a write). `irm/iwr ... -OutFile x` is the PowerShell form.
+const CURL_WRITE = /\b(?:curl|wget)\b(?:\s+[^|\s]+)*?\s(?:-o|--output|-\w*O)\s+/i;
+const PS_WRITE = /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b(?:\s+[^|\s]+)*?\s-OutFile\s+/i;
+const TARGET = /(["']?)([^\s"'|&;]+)\1/;
+// A `&&`/`;` segment of a line: `basename` of the file it runs, or null. The argument of an
+// interpreter (`bash x`, `sh x`, `pwsh -File x`, `iex x`) or the command itself (`& ./x.ps1`, `./x.ps1`).
+// A URL is a download target; `curl -o x` and `-OutFile x` are where a download goes, never a file the line runs.
 const EXEC_ARG = /(?:^|[\s;&|(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression)\s+(?:-File\s+|--file\s+)?["']?([^\s"';&|)]+)["']?/gi;
-const EXEC_BARE = /(?:^|[\s;&|(&])["']?([^\s"';&|)]+)["']?(?=\s|$)/;
 const urlish = (t) => /^["']?\w{2,}:\/\//.test(t);
 const fileLike = (t) => /[\\/]|\.(?:ps1|sh)$/.test(t);
 export function runsPath(line) {
   for (const m of line.matchAll(EXEC_ARG)) if (fileLike(m[1]) && !urlish(m[1])) return path.posix.basename(m[1].replace(/\\/g, '/'));
-  const bare = line.match(EXEC_BARE);
-  if (bare && fileLike(bare[1]) && !urlish(bare[1])) return path.posix.basename(bare[1].replace(/\\/g, '/'));
+  for (const seg of line.split(/&&|;/)) {
+    const bare = seg.trim().replace(/^&\s*/, '').split(/\s+/)[0].replace(/^["']|["']$/g, '');
+    if (fileLike(bare) && !urlish(bare)) return path.posix.basename(bare.replace(/\\/g, '/'));
+  }
   return null;
 }
 
@@ -30,7 +34,8 @@ export function findPipes(text) {
 }
 
 // A `run:` block that downloads to a file, then runs that file in the same block (#748 item 3a).
-// Reports the line of the run, not of the download.
+// A `|` block is every line up to the dedent; a single-line `run:` is one. Each is split on `&&` and `;`,
+// so `curl -o x && ./x` and `chmod +x x && ./x` count. Reports the line of the run, not of the download.
 export function findSameBlockRuns(text) {
   const out = [];
   const lines = text.split('\n');
@@ -38,20 +43,27 @@ export function findSameBlockRuns(text) {
     const opened = lines[i].match(/^(\s*)-?\s*run:\s*(\|)?(.*)$/);
     if (!opened) continue;
     const ind = opened[1].length + 2;
+    const first = i + 1;
     const body = [];
-    let j = i + 1;
     if (opened[2]) {
-      for (; j < lines.length && (lines[j].trim() === '' || lines[j].match(/^\s*/)[0].length > ind); j++) body.push(lines[j]);
+      for (let j = first; j < lines.length && (lines[j].trim() === '' || lines[j].match(/^\s*/)[0].length > ind); j++) body.push(lines[j]);
     } else if (opened[3].trim()) body.push(opened[3].trimStart());
-    // WRITES runs over the whole body, so a single-line `run: a; b` is checked too.
+    // One file per download verdict; `curl ... && curl ...` is not the shape CI uses.
     const written = new Set();
-    for (const m of body.join('\n').matchAll(WRITES)) written.add(path.posix.basename(m[2].replace(/\\/g, '/')));
+    for (const line of body) {
+      const flag = CURL_WRITE.exec(line) ?? PS_WRITE.exec(line);
+      const target = flag && TARGET.exec(line.slice(flag.index + flag[0].length));
+      if (target) written.add(path.posix.basename(target[2].replace(/\\/g, '/')));
+    }
     if (!written.size) continue;
-    // Single-line `run:` keeps the `run:` prefix; a `|` block does not.
-    const prefix = opened[2] ? '' : 'run:';
+    // A `|` line can download and run (`curl -o x && ./x`); a `run:` line can just run what an earlier
+    // line downloaded (`chmod +x x && ./x`). Both are the same run block.
     for (let k = 0; k < body.length; k++) {
-      const ran = runsPath(body[k]);
-      if (ran && written.has(ran)) { out.push(`${opened[2] ? i + 2 + k : i + 1}: ${prefix}${body[k].trim()} runs ${ran}, downloaded in the same run block`); break; }
+      const ran = body[k].split(/&&|;/).map((s) => runsPath(s)).find(Boolean);
+      if (!ran || !written.has(ran)) continue;
+      // Single-line `run:` keeps the `run:` prefix; a `|` block does not.
+      out.push(`${first + k}: ${opened[2] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block`);
+      break;
     }
   }
   return out;
@@ -69,7 +81,7 @@ export function findMissingPackageManagerCache(text) {
       const line = lines[j];
       if (line.trim() === '' || line.trim().startsWith('#')) continue;
       if (line.match(/^\s*/)[0].length <= ind && !/^\s*with:\s*$/.test(line)) break;
-      if (/^\s*package-manager-cache:\s*false\s*(#.*)?$/.test(line)) { ok = true; break; }
+      if (/^\s*package-manager-cache:\s*["']?false["']?\s*(#.*)?$/.test(line)) { ok = true; break; }
     }
     if (!ok) out.push(`${i + 1}: ${lines[i].trim()}`);
   }

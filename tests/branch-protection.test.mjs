@@ -26,7 +26,7 @@ export function jobCheckNames(text) {
 
 const doc = fs.readFileSync(path.join(ROOT, 'docs', 'branch-protection.md'), 'utf8');
 
-test('branch-protection.md blocks a job missing its check name', () => {
+test('jobCheckNames reads job keys, names and matrix values', () => {
   const names = jobCheckNames('jobs:\n  real-claude:\n    runs-on: macos-latest\n    steps: []\n');
   assert.deepEqual(names, ['real-claude']);
   assert.ok(!names.includes('lint'));

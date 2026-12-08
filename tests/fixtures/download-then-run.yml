@@ -13,6 +13,11 @@ jobs:
           bash /tmp/x.sh --yes
       - run: |
           wget -qO x.sh https://example.com/y.sh && sh x.sh
+      # Download, chmod, then run the file as the command itself.
+      - run: |
+          curl -fsSL -o x.sh https://example.com/z.sh
+          chmod +x x.sh && ./x.sh
+      - run: curl -fsSL -o c.sh https://example.com/c.sh && chmod +x c.sh && ./c.sh
       # PowerShell: iwr/irm to a file, then run it.
       - run: |
           iwr https://example.com/z.ps1 -OutFile z.ps1
