@@ -107,6 +107,20 @@ test('backups and state.json are owner-only', { skip: !posix }, () => {
   for (const [p, want] of found) assert.equal(mode(p), want, p);
 });
 
+test('a valid JSONC file with a UTF-8 BOM is still edited', () => {
+  const home = tmp();
+  const file = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '\uFEFF{\n  "model": "opus"\n}\n');
+  const [planned] = plan([{ kind: 'json', path: file, edits: [{ mode: 'set', path: ['statusLine'], value: 'x' }] }], [home]);
+  assert.equal(planned.status, 'modify', planned.note);
+  apply([planned], path.join(home, 'backups'), home, [home]);
+  const written = fs.readFileSync(file, 'utf8');
+  assert.ok(written.startsWith('\uFEFF{'), 'the BOM is kept');
+  const after = JSON.parse(written.replace(/^\uFEFF/, ''));
+  assert.deepEqual(after, { model: 'opus', statusLine: 'x' });
+});
+
 test('a JSON file that does not parse is skipped, left unchanged, and the note says so', () => {
   const home = tmp();
   const file = path.join(home, '.claude', 'settings.json');

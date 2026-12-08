@@ -113,7 +113,6 @@ export function writePrivateAtomic(file, text, { rename = renameRetry } = {}) {
     try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ }
     throw e;
   }
-  fs.chmodSync(file, 0o600);
 }
 export const dropBackups = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 export function privateDir(dir, stop) {
@@ -408,7 +407,8 @@ export function plan(actions, roots = [], prior = []) {
       after = a.content;
     } else if (a.kind === 'json') {
       // parse() and parseTree() both recover from broken input ({} or a partial tree), so only the syntax errors tell.
-      if (before !== null) parse(before, jsonErrors, { allowTrailingComma: true });
+      // Windows editors write a UTF-8 BOM; it is not an error and stays in the text jsonc-parser edits.
+      if (before !== null) parse(before.replace(/^\uFEFF/, ''), jsonErrors, { allowTrailingComma: true });
       if (before !== null && jsonErrors.length) {
         return { ...a, before, after: before, status: 'skip', note: 'could not parse; edit by hand' };
       }
