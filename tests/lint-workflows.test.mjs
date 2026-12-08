@@ -68,6 +68,41 @@ test('lint-workflows: a download to a file that the same run block executes fail
   }
 });
 
+test('lint-workflows: every runnable command in a chain is checked, not only the first', () => {
+  // #767: the run check stopped at the first runnable command, so the downloaded file after it was missed.
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  assert.equal(runs('curl -fsSL -o dl.sh https://example.com/dl.sh', 'bash a.sh && ./dl.sh'), 1);
+  // A pipeline hands output to bash; it is not given a file, so a file after it is still the whole line's run.
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'git grep -n x | bash -s -- y'), 0);
+});
+
+test('lint-workflows: a sibling env: after with: ends the setup-node with: block', () => {
+  // #767: `env:` is a step key, so a key below it is not setup-node's `with:`.
+  const step = 'jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          node-version: 22\n        env:\n          package-manager-cache: false\n';
+  assert.equal(findMissingPackageManagerCache(step).length, 1);
+});
+
+test('ci-downloads.json users include shell scripts under tests/, not test files or fixtures', () => {
+  // #767: `usedEntryText` walked only .github and scripts, so a `tests/*.sh` user (the real-*.sh scripts) was missed.
+  const ROOT2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-used-'));
+  try {
+    const files = {
+      'tests/real-check.sh': 'bash scripts/ci-download.sh only-in-sh x.tgz\n',
+      'tests/only-in-test.test.mjs': "ci-downloads['only-in-test']\n",
+      'tests/fixtures/only-in-fixture.yml': '- run: ci-download.sh only-in-fixture x\n',
+      'scripts/node_modules/only-in-modules.mjs': "'only-in-modules'\n",
+    };
+    for (const [rel, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
+      fs.writeFileSync(path.join(ROOT2, rel), body);
+    }
+    const text = usedEntryText(ROOT2);
+    assert.deepEqual(['only-in-sh', 'only-in-test', 'only-in-fixture', 'only-in-modules'].filter((k) => !entryNamed(text, k)), ['only-in-test', 'only-in-fixture', 'only-in-modules']);
+  } finally {
+    fs.rmSync(ROOT2, { recursive: true, force: true });
+  }
+});
+
 test('lint-workflows: every && segment of a run block is checked, not only the first command', () => {
   const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh && ./x.sh'), 1);
@@ -131,7 +166,8 @@ test('ci-downloads.json entries have the core/pins.json version when they map to
 });
 
 // Users of a ci-downloads entry: the workflows and the engine. A test (it names entries to check them), a fixture
-// tree (a deliberate bad example) and node_modules do not count, and a shell script does.
+// tree (a deliberate bad example) and node_modules do not count, and a shell script does. Tests and docs are walked too,
+// so an entry a test checks is used rather than dead.
 export function usedEntryText(root) {
   const used = [];
   const walk = (dir) => {
@@ -142,7 +178,8 @@ export function usedEntryText(root) {
       else if (/\.(ya?ml|mjs|ps1|sh)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
     }
   };
-  for (const d of ['.github', 'scripts']) walk(path.join(root, d));
+  // workflows, scripts and tests (the real-*.sh scripts) read them; fixtures and node_modules do not count.
+  for (const d of ['.github', 'scripts', 'tests']) walk(path.join(root, d));
   return used.join('\n');
 }
 const entryNamed = (text, name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm').test(text);
@@ -168,7 +205,7 @@ test('ci-downloads.json usage: test files and fixtures do not count as users, sh
       fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
       fs.writeFileSync(path.join(ROOT2, rel), body);
     }
-    // The real walk enters only .github and scripts; inside those, a test file, a fixture tree and node_modules do not count.
+    // The real walk enters .github, scripts, tests and docs; inside those, a fixture tree and node_modules do not count.
     const text = usedEntryText(ROOT2);
     assert.deepEqual(['only-in-sh', 'only-in-mjs', 'only-in-test', 'only-in-fixture', 'only-in-modules'].filter((k) => !entryNamed(text, k)), ['only-in-test', 'only-in-fixture', 'only-in-modules']);
   } finally {

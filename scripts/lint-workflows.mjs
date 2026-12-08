@@ -1,10 +1,10 @@
-// Fails on a download piped straight into a shell in a workflow or composite action (#75):
+// Fails on a download piped straight into a shell in a workflow (#75):
 // `curl ... | bash`, `wget ... | sh`, `irm ... | iex`. Download to a file, check its SHA256, then run it (scripts/ci-download.sh).
 // Fails on ANY download to a file that the same run block then runs, however it was fetched (`-o`, `>`, `-OutFile`) or
 // run (`bash`, `.`, `./x`): the fix is always scripts/ci-download.sh with a pinned hash (#748 item 3a). Also fails on
 // actions/setup-node without `package-manager-cache: false`, which v5+ caches by default (zizmor cache-poisoning, #748 item 1).
 // Exports findPipes (line rules), findSameBlockRuns (a file downloaded and run in one step) and findMissingPackageManagerCache.
-//   node scripts/lint-workflows.mjs [files...]    (default: .github/workflows and .github/actions)
+//   node scripts/lint-workflows.mjs [files...]    (default: every .yml under .github/workflows and .github/actions, if present)
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,7 +21,8 @@ const TARGET = /(["']?)([^\s"'|&;]+)\1/;
 // interpreter or `source` after its flags (`bash -e x`, `sh -eu x`, `pwsh -NoProfile -File x`,
 // `powershell -ExecutionPolicy Bypass -File x`, `source x`, `. x`), or the command itself (`& ./x.ps1`, `./x.ps1`).
 // A URL is a download target; `curl -o x` and `-OutFile x` are where a download goes, never a file the line runs.
-const RUNNERS = /(?:^|[\s;&|(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression|source|\.)(?=\s)/gi;
+// `bash` after a `|` reads a pipe, so it is not given a file (`git grep x | bash -s`).
+const RUNNERS = /(?:^|[\s;&(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression|source|\.)(?=\s)/gi;
 // Flags that take the next token as their value, so it is not mistaken for the file.
 const FILE_FLAGS = new Set(['-file', '--file']);
 const FLAG_VALUE = new Set(['-executionpolicy', '-ep', '-command', '-c', '-f', '-outputformat', '-of', '-configuration', '-conf', '-encodedcommand', '-ec']);
@@ -38,7 +39,7 @@ export function runsPath(line) {
     const picked = file && stripQuotes(file);
     if (picked && fileLike(picked) && !urlish(picked)) return path.posix.basename(picked.replace(/\\/g, '/'));
   }
-  for (const seg of line.split(/&&|\|\||;/)) {
+  for (const seg of line.split(/&&|;|\|\||\||&/)) {
     const bare = stripQuotes(seg.trim().replace(/^&\s*/, '').split(/\s+/)[0]);
     if (fileLike(bare) && !urlish(bare)) return path.posix.basename(bare.replace(/\\/g, '/'));
   }
@@ -76,8 +77,9 @@ export function findSameBlockRuns(text) {
     // A `|` line can download and run (`curl -o x && ./x`); a `run:` line can just run what an earlier
     // line downloaded (`chmod +x x && ./x`). Both are the same run block; `;`, `&&` and `||` all run the next.
     for (let k = 0; k < body.length; k++) {
-      const ran = body[k].split(/&&|\|\||;/).map((s) => runsPath(s)).find(Boolean);
-      if (!ran || !written.has(ran)) continue;
+      // Every segment runs, so every segment is checked (`bash a.sh && ./dl.sh` runs the downloaded dl.sh too).
+      const ran = body[k].split(/&&|\|\||;/).map((s) => runsPath(s)).find((r) => r && written.has(r));
+      if (!ran) continue;
       // Single-line `run:` keeps the `run:` prefix; a `|`/`>` block does not.
       // Point at the fix, so a reader does not look for an exemption.
       out.push(`${first + k}: ${opened[3] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block; use scripts/ci-download.sh with a pinned hash`);
@@ -93,18 +95,21 @@ export function findMissingPackageManagerCache(text) {
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (!/^\s*-?\s*uses:\s*["']?actions\/setup-node@/.test(lines[i])) continue;
-    const ind = lines[i].match(/^\s*/)[0].length;
+    // The step starts at its `-`; a key lined up with `uses:` (under the dash) is a sibling key, not inside `with:`.
+    const keyCol = lines[i].match(/^\s*/)[0].length;
     // Model the step: sibling keys (`id:`, `if:`) continue it; the next `- ` item or a smaller indent ends it.
     let ok = false;
     let inWith = false;
+    let withCol = -1;
     for (let j = i + 1; j < lines.length; j++) {
       const line = lines[j];
       if (line.trim() === '' || line.trim().startsWith('#')) continue;
       const col = line.match(/^\s*/)[0].length;
-      if (col < ind || (col === ind && /^\s*- /.test(line))) break;
-      if (/^\s*with:\s*(#.*)?$/.test(line)) inWith = true;
+      if (col < keyCol || (col === keyCol && /^\s*- /.test(line))) break;
+      // `with:` holds only deeper keys: any key at or above `with:`'s column ends it (`env:` after `with:`).
+      if (inWith && col <= withCol) break;
+      if (/^\s*with:\s*(#.*)?$/.test(line)) { inWith = true; withCol = col; }
       if (!inWith) continue;
-      if (col <= ind && !/^\s*with:/.test(line)) break;
       if (/^\s*package-manager-cache:\s*["']?false["']?\s*(#.*)?$/.test(line)) { ok = true; break; }
     }
     if (!ok) out.push(`${i + 1}: ${lines[i].trim()}`);
