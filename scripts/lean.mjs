@@ -656,9 +656,19 @@ function stopStartedOpenCode(o, before) {
 
 async function install(o) {
   if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
-  const saved = o.command === 'update' ? readState(o.home) : null;
+  let saved = o.command === 'update' ? readState(o.home) : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
+  // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
+  const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
+  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t]
+    && ((saved.files ?? []).some((f) => f.tool === t) || (saved.commands ?? []).some((c) => c.tool === t && c.undo?.length))) : [];
+  if (retiredLeft.length) {
+    const q = await prompter(o.yes);
+    let yes;
+    try { yes = yesNo(await q.ask(`${retiredLeft.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
+    if (yes) { await removeTools({ ...o, removeTools: retiredLeft, yes: true }); saved = readState(o.home); }
+  }
 
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
@@ -1162,7 +1172,7 @@ async function removeTools(o) {
 
 // The plan the saved options would produce for these agents; used to tell which records an agent owns.
 function planFor(o, S, agents) {
-  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents, tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]) });
+  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]) });
 }
 
 // --remove-agents (#719): undo the files and commands only the named agents plan; what a remaining agent also plans stays.
@@ -1196,12 +1206,15 @@ async function removeAgents(o) {
   const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c));
   const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
   const recorded = new Set((S.files ?? []).map((f) => f.path));
-  const leftover = (a) => cmds.some((c) => c.agent === a) || planFor(o, S, [a]).planned.some((f) => minePaths.has(f.path) && recorded.has(f.path));
+  const leftover = (a) => {
+    const pa = planFor(o, S, [a]);
+    const descs = new Set(pa.commands.map((c) => c.desc));
+    return [...cmds, ...stale].some((c) => c.agent === a || descs.has(c.desc)) || pa.planned.some((f) => minePaths.has(f.path) && recorded.has(f.path));
+  };
   const gone = req.filter((a) => saved.includes(a) || leftover(a));
   for (const a of req.filter((x) => !saved.includes(x))) console.log(`! ${a} is not in your configured agents${gone.includes(a) ? '; removing its leftover records' : ''}`);
   if (!gone.length) return console.log('Nothing to remove.');
-  const latest = [...new Map(files.map((f) => [f.path, f])).values()]; // repeated --update runs can record one path twice
-  const filePaths = latest.map((f) => f.path);
+  const filePaths = [...new Set(files.map((f) => f.path))];
   console.log(`Removing agents: ${gone.join(', ')} (${filePaths.length} files, ${cmds.length} commands)`);
   for (const fp of filePaths) console.log(`  - file: ${tilde(fp, o.home)}`);
   for (const c of cmds) {
@@ -1230,11 +1243,10 @@ async function removeAgents(o) {
   }
   // Files go even if a command failed: they are lean's own records, and the failed command stays recorded for a retry.
   const keptFiles = [];
-  for (const f of [...latest].reverse()) {
-    const [res] = undo([f], writeRoots(o));
-    if (!res) continue; // already deleted: only the record goes
-    console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
-    if (res[0].startsWith('left')) keptFiles.push(f);
+  // One undo call over every record, as --uninstall does: it reads repeated records of one path together.
+  for (const [what, file] of undo(files, writeRoots(o))) {
+    console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+    if (what.startsWith('left')) keptFiles.push(...files.filter((f) => f.path === file));
   }
   writePrivate(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify({
     ...S,

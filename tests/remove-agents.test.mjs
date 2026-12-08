@@ -124,6 +124,24 @@ test('doctor: a deleted stale OpenCode tui.json is a note, not a missing error',
   assert.equal(row?.status, 'note', JSON.stringify(row));
 });
 
+test('--update offers the saved undo of a retired tool (default no keeps it); --remove-agents after a rerun removes the files', () => {
+  const home = setup();
+  const again = run(home, ['--no-exec', '--yes', '--agents', 'claude,cursor', '--tools', 'rtk', '--network', 'on']);
+  assert.equal(again.status, 0, again.stderr); // second run: repeated records for the same paths
+  const mine = cursorFiles(home);
+  const s = readState(home);
+  s.options.tools.push('graphify-old');
+  s.commands.push({ tool: 'graphify-old', desc: 'graphify-old hook', run: [], undo: [[process.execPath, '-e', '0']], ok: true });
+  writeState(home, s);
+  const u = run(home, ['--update', '--yes', '--no-exec']);
+  assert.equal(u.status, 0, u.stderr); // --yes takes the default (no); the yes branch is --remove-tools, tested below
+  assert.match(u.stdout, /`--remove-tools graphify-old` undoes what it installed/);
+  assert.ok(readState(home).commands.some((c) => c.tool === 'graphify-old'), 'default no: record kept');
+  const r = run(home, ['--remove-agents', 'cursor', '--yes', '--no-exec']);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.ok(mine.every((f) => !fs.existsSync(f)), 'cursor files removed despite repeated records');
+});
+
 test('--remove-tools accepts a tool retired in 2.0 while its records remain', () => {
   const home = setup();
   const s = readState(home);

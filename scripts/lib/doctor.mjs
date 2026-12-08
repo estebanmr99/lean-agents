@@ -254,7 +254,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (!fs.existsSync(f.path)) {
         // #719: a tui.json doctor itself calls stale (OpenCode 2 reads cli.json) is fine once deleted; --update drops its record.
         // A file no configured agent plans any more (dropped agent or tool) is not restorable either.
-        const staleTui = /[\\/]opencode[\\/]tui\.jsonc?$/.test(f.path) && fs.existsSync(path.join(path.dirname(f.path), 'cli.json'));
+        const staleTui = /[\\/]opencode[\\/]tui\.jsonc?$/.test(f.path) && fsx.existsSync(path.join(path.dirname(f.path), 'cli.json'));
         const unplanned = planned && !planned.has(f.path);
         if (staleTui || unplanned) add(rel, 'note', `deleted (${staleTui ? 'stale for OpenCode 2' : 'no configured agent uses it'}); run lean-agents --update to drop its record`);
         else add(rel, 'error', 'missing. Fix: run lean-agents again to restore it');
