@@ -17,8 +17,10 @@ export const npmSpec = (key) => `${pin(key).source}@${pin(key).version}`;
 // owner/repo#ref: `skills add` ignores a trailing @tag (installs HEAD) but honors #tag and #<commit sha> (verified skills 1.5.18 and 1.7.4).
 // A pin without `sha` (lean-update until its tag exists) falls back to the tag.
 export const skillSource = (key) => `${pin(key).source}#${pin(key).sha ?? pin(key).version}`;
-// `claude plugin marketplace add owner/repo#<sha>` fails (checked 2026-11-10), so marketplaces pin by tag only.
-export const marketplaceSource = (key) => `${pin(key).source}#${pin(key).version}`;
+// Tag-pinned marketplaces use version; tagless repos with ref: 'commit' pin by commit SHA (verified Claude Code 2.1.339, 2026-12-07).
+// shortcut: Claude Code 2.1.322 clones `#ref` as a branch (a SHA fails), so a commit pin adds its branch; verify-pins and
+// --update still check the SHA. Use the SHA here once the claude-code pin is 2.1.339+ (where `#<sha>` worked, 2026-12-08).
+export const marketplaceSource = (key) => `${pin(key).source}#${pin(key).ref === 'commit' ? pin(key).branch : pin(key).version}`;
 // What `uvx --from` takes: the commit SHA, so a moved tag cannot change what runs.
 export const gitSpec = (key) => `git+https://github.com/${pin(key).source}@${pin(key).sha}`;
 // npm or git spec for a {pin:key} placeholder in core/mcp.json.
@@ -62,11 +64,38 @@ export const pinTool = (key) => PIN_TOOL[key] ?? key;
 export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update'
   || (key === 'orca-cli' ? (options.terminals ?? []).includes('orca')
     : key === 'warp-opencode' ? (options.terminals ?? []).includes('warp')
-      : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
+      : key === 'warp-claude-plugin' ? (options.terminals ?? []).includes('warp') && (options.agents ?? []).includes('claude')
+        : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
 
-// [{ tool, installed, pinned }] for pins in use whose saved version differs from core/pins.json now.
-export function behindPins(saved) {
-  return Object.entries(saved.pins ?? {})
-    .filter(([k, v]) => PINS[k] && tracked(PINS[k]) && PINS[k].version !== v && pinInUse(k, saved.options))
-    .map(([tool, installed]) => ({ tool, installed, pinned: PINS[tool].version }));
+function savedCommitSha(saved, key, p) {
+  if (typeof saved.pinShas?.[key] === 'string') return saved.pinShas[key];
+  const files = saved.files ?? [];
+  for (let i = files.length - 1; i >= 0; i--) {
+    const hit = (files[i]?.ignore ?? []).find((e) => e?.repo === p.source && typeof e.ref === 'string');
+    if (hit) return hit.ref;
+  }
+  const prefix = `${p.source}#`;
+  for (const c of saved.commands ?? []) {
+    const add = (c?.run ?? []).find((a) => a[0] === 'claude' && a[1] === 'plugin' && a[2] === 'marketplace' && a[3] === 'add' && a[4]?.startsWith(prefix));
+    if (add) return add[4].slice(prefix.length);
+  }
+  return null;
+}
+
+// [{ tool, installed, pinned }] for pins in use whose saved version (or commit sha for ref: 'commit' pins) differs from core/pins.json now.
+export function behindPins(saved, pins = PINS) {
+  const out = [];
+  for (const [k, v] of Object.entries(saved.pins ?? {})) {
+    const p = pins[k];
+    if (!p || !tracked(p) || !pinInUse(k, saved.options)) continue;
+    if (p.version !== v) {
+      out.push({ tool: k, installed: v, pinned: p.version });
+    } else if (p.ref === 'commit' && p.sha) {
+      const have = savedCommitSha(saved, k, p);
+      if (have && have !== p.sha) {
+        out.push({ tool: k, installed: `${v}@${have.slice(0, 7)}`, pinned: `${p.version}@${p.sha.slice(0, 7)}` });
+      }
+    }
+  }
+  return out;
 }

@@ -90,7 +90,7 @@ test('--remove-tools: a saved tool with no record warns and stays saved', () => 
 
   const r = run(home, ['--remove-tools', 'caveman', '--yes']);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /caveman: files from an earlier install stay until --uninstall \(no per-tool record\)/);
+  assert.match(r.stdout, /caveman: no per-tool record; any files stay until --uninstall/);
   assert.doesNotMatch(r.stdout, /Removed: caveman/);
   assert.ok(readState(home).options.tools.includes('caveman'), 'caveman stays saved');
 });

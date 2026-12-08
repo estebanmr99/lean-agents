@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { PINS } from './pins.mjs';
 import { quiet, sys32, dropCwd, vscodeInstallVersion } from './system.mjs';
+import { homeRel } from './fsops.mjs';
 import { CURL_RETRY } from './retry.mjs';
 import { compare } from './node-runtime.mjs';
 import { detectTerminals, installedAppPath, installedAppVersions } from './terminals.mjs';
@@ -47,16 +48,18 @@ function pathSource(id, file, platform, brewPrefix, realpath, exists = fs.exists
 // wrong Utility module and Get-FileHash (also used by Claude's install.ps1) is missing. Only these commands drop them.
 const PS_STOP = "$ErrorActionPreference='Stop'; $env:PSModulePath=(($env:PSModulePath -split ';') | Where-Object { $_ -and $_ -notmatch '(^|\\\\)PowerShell(\\\\|$)' }) -join ';'; ";
 
-export function locate(bin, { platform = process.platform, system = true, q = quiet, cwd = process.cwd() } = {}) {
-  if (!system) return null;
-  const r = q(platform === 'win32' ? [sys32('where.exe'), bin] : ['which', bin]);
-  if (!r.ok) return null;
+// `all` returns every PATH hit in order (the first one wins); the default stays the winner only.
+export function locate(bin, { platform = process.platform, system = true, q = quiet, cwd = process.cwd(), all = false } = {}) {
+  const none = all ? [] : null;
+  if (!system) return none;
+  const r = q(platform === 'win32' ? [sys32('where.exe'), bin] : ['which', ...(all ? ['-a'] : []), bin]);
+  if (!r.ok) return none;
   let hits = String(r.out ?? '').split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
   if (platform === 'win32') {
-    hits = dropCwd(hits, cwd, '');
-    return hits.find((value) => /\.(exe|cmd|bat)$/i.test(value)) ?? null;
+    hits = dropCwd(hits, cwd, '').filter((value) => /\.(exe|cmd|bat)$/i.test(value));
   }
-  return hits[0] ?? null;
+  const key = (value) => (platform === 'win32' ? value.toLowerCase() : value);
+  return all ? hits.filter((value, i) => hits.findIndex((other) => key(other) === key(value)) === i) : hits[0] ?? null;
 }
 
 function candidates(id, home, platform, env, system) {
@@ -97,6 +100,16 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
       const r = id.startsWith('vscode') ? null : q([p, '--version']);
       const version = r ? (r.ok ? versionFrom(r.out) : null) : vscodeVersion(p, platform, q);
       hit = { version, path: p, source: id === 'claude' && system && managed && exists(managed) ? 'managed' : pathSource(id, p, platform, brewPrefix, realpath, exists) };
+      // A PATH folder listed twice, or a link to the winner, is not a second copy (#722).
+      const fileKey = (file) => {
+        let real = file;
+        try { real = realpath(file); } catch { /* keep the PATH spelling */ }
+        return platform === 'win32' ? real.toLowerCase() : real;
+      };
+      const seen = new Set([fileKey(p)]);
+      const hits = located ? locate(bin, { platform, system, q, env, all: true }) : [];
+      const shadowed = hits.filter((file) => !seen.has(fileKey(file)) && seen.add(fileKey(file)));
+      if (shadowed.length) hit.shadowed = shadowed;
       break;
     }
     // 2.2.0 and older recorded an nvm-windows npm copy as source unknown: the same path keeps it lean's (#711).
@@ -119,7 +132,7 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
 }
 
 const WIN_WRITE_PATH = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)} finally {$rk.Close()}; $present=$false; foreach($e in ($u -split ';')){if(([Environment]::ExpandEnvironmentVariables($e)).TrimEnd([char]92) -ieq $d.TrimEnd([char]92)){$present=$true}}; if(-not $present){$next=if([string]::IsNullOrEmpty($u)){$d}else{$u.TrimEnd(';')+';'+$d}; $rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$rk.SetValue('Path',$next,[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()}; if(-not (Test-Path -LiteralPath $marker)){[IO.File]::WriteAllText($marker,'managed by lean-agents')}};";
-const WIN_REMOVE_PATH = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $entries=@($u -split ';' | Where-Object { $_ -and ([Environment]::ExpandEnvironmentVariables($_)).TrimEnd([char]92) -ine $d.TrimEnd([char]92) }); $rk.SetValue('Path',($entries -join ';'),[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()};";
+export const WIN_REMOVE_PATH = "$rk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); try {$u=[string]$rk.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $entries=@($u -split ';' | Where-Object { $_ -and ([Environment]::ExpandEnvironmentVariables($_)).TrimEnd([char]92) -ine $d.TrimEnd([char]92) }); $rk.SetValue('Path',($entries -join ';'),[Microsoft.Win32.RegistryValueKind]::ExpandString)} finally {$rk.Close()};";
 
 function winZipCommands({ arch, update = false }) {
   const pin = PINS['antigravity-cli-win'];
@@ -268,8 +281,8 @@ export function planHarnesses({ requested = [], installed = {}, saved = {}, upda
   return { actions, commands, notes };
 }
 
-export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Set(), platform = process.platform) {
-  return Object.entries(harnesses).map(([id, h]) => {
+export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Set(), platform = process.platform, home = os.homedir()) {
+  const rows = Object.entries(harnesses).map(([id, h]) => {
     const pin = pins[id === 'antigravity' && platform === 'darwin' ? 'antigravity-cask' : PIN_KEY[id]];
     if (!h.version && required.has(id)) return { item: id, status: 'error', detail: `not found, required harness${pin ? `, CI tested ${pin.version}` : ''}` };
     if (!pin) return { item: id, status: 'ok', detail: `${h.version ?? 'unknown'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}` };
@@ -283,5 +296,11 @@ export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Se
       status: delta ? 'note' : 'ok',
       detail: `${h.version ?? 'not found'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}, CI tested ${pin.version} (${relation})`,
     };
+  });
+  const rel = (p) => homeRel(p, home, platform);
+  return rows.flatMap((row) => {
+    const h = harnesses[row.item];
+    if (!h.path || !h.shadowed?.length) return [row];
+    return [row, { item: `${row.item} copies`, status: 'note', detail: `PATH runs ${rel(h.path)}; shadowed: ${h.shadowed.map(rel).join(', ')}` }];
   });
 }

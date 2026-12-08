@@ -60,7 +60,7 @@ lean_run() {
 opencode service stop >/dev/null 2>&1 || true
 
 lean_run --yes --no-exec --agents opencode-v2 \
-  --tools serena,playwright,playwright-extension,rtk --privacy strict --profile anthropic-api
+  --tools serena,playwright,playwright-extension,rtk --privacy strict --profile github-copilot
 # A real --update with one already-installed tool: it runs the adapter and must stop the service.
 lean_run --update --yes --tools rtk
 # #592: --doctor's probe starts the OpenCode 2 service; lean_run fails if one is left that was not running before. Exit code not asserted.
@@ -95,7 +95,7 @@ const checks = {
   'mcp playwright': !!servers.playwright,
   'mcp playwright-extension': (servers['playwright-extension']?.command ?? []).includes('--extension'),
   'mcp context-mode': !!servers['context-mode'] || !satisfies(process.versions.node, nodeRange('context-mode')), // skipped on a Node below the pin's range
-  'plan model': JSON.stringify(cfg.agents?.plan?.model ?? null).includes('claude-opus-5-5'),
+  'plan model': JSON.stringify(cfg.agents?.plan?.model ?? null).includes('claude-opus-5.5'),
   'subagents loaded': ['explore', 'research', 'review', 'debug', 'planner'].every((a) => agentsOut.includes(a)),
   'deny opencode provider': (cfg.policies ?? []).some((p) => p.resource === 'opencode' && p.effect === 'deny'),
   'compaction buffer': cfg.compaction?.buffer === 40000,
@@ -137,7 +137,7 @@ JS
 HOME="$(mktemp -d)"
 export HOME
 export XDG_CONFIG_HOME="$HOME/.config"
-lean_run --yes --no-exec --agents opencode-v2 --tools copilot-usage --network on --lang en --profile anthropic-api
+lean_run --yes --no-exec --agents opencode-v2 --tools copilot-usage --network on --lang en --profile github-copilot
 node --input-type=module - "$HOME/.config/opencode" <<'JS'
 import fs from 'node:fs';
 import path from 'node:path';

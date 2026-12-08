@@ -88,7 +88,7 @@ test('old JSON records without tool tags stay until uninstall', () => {
   const r = run(home, [...base, '--remove-tools', 'dcp']);
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.doesNotMatch(r.stderr, /TypeError/);
-  assert.match(r.stdout, /files from an earlier install stay until --uninstall/);
+  assert.match(r.stdout, /no per-tool record; any files stay until --uninstall/);
   assert.ok(state(home).options.tools.includes('dcp'));
   assert.equal(run(home, [...base, '--uninstall']).status, 0);
 });

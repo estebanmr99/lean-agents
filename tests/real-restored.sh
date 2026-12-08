@@ -56,7 +56,7 @@ fresh_home
 mkdir -p "$XDG_CONFIG_HOME/opencode"
 printf '{\n  // user comment\n  "share": "manual"\n}\n' > "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
 cp "$XDG_CONFIG_HOME/opencode/opencode.jsonc" "$HOME/original.jsonc"
-lean --yes --no-exec --agents opencode-v2 --tools dcp,ponytail --privacy standard --lang en --profile anthropic-api
+lean --yes --no-exec --agents opencode-v2 --tools dcp,ponytail --privacy standard --lang en --profile github-copilot
 
 check_plugins() { # $1 = expected count per plugin (1 or 0)
   opencode debug config > "$HOME/resolved.txt" 2>"$HOME/stderr.txt" || { cat "$HOME/resolved.txt" "$HOME/stderr.txt"; exit 1; }

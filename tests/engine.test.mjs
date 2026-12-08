@@ -21,7 +21,7 @@ import { leanTeamCommands } from '../scripts/lib/lean-team.mjs';
 import { egmCommands } from '../scripts/lib/egm.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'vertex-gemini'];
+const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'github-copilot'];
 
 // The host Node must not decide whether Context Mode is planned (it needs Node 24.15+); child engines inherit this.
 process.env.LEAN_AGENTS_NODE ??= '24.22.2';
@@ -81,13 +81,13 @@ test('install keeps user values and comments, and is idempotent', () => {
   const oc = parse(ocText, [], { allowTrailingComma: true });
   assert.deepEqual(oc.instructions[0], 'mine.md');
   assert.ok(oc.instructions[1].endsWith('lean-agents/AGENTS.md'));
-  assert.equal(oc.agents.plan.model, 'google-vertex/gemini-4-argon');
+  assert.equal(oc.agents.plan.model, 'github-copilot/claude-opus-5.5');
   assert.ok(oc.mcp.servers.serena && oc.mcp.servers.playwright && oc.mcp.servers['context-mode']);
   assert.equal(oc.share, 'disabled');
 
   assert.match(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), /^# My rules\n[\s\S]*lean-agents:start/);
   assert.match(fs.readFileSync(path.join(home, '.claude', 'agents', 'explore.md'), 'utf8'), /model: haiku/);
-  assert.match(fs.readFileSync(path.join(home, '.config', 'opencode', 'agents', 'planner.md'), 'utf8'), /model: google-vertex\/gemini-4-argon/);
+  assert.match(fs.readFileSync(path.join(home, '.config', 'opencode', 'agents', 'planner.md'), 'utf8'), /model: github-copilot\/claude-opus-5\.5/);
 
   const after = snapshot(home);
   const plan = lean(home, ['--update', '--yes', '--no-exec', '--dry-run']);
@@ -208,6 +208,10 @@ test('AGENTS.es.md mirrors the English rules line for line, placeholders include
   assert.deepEqual(slots(es), slots(en), 'placeholders sit on the same lines');
   assert.match(en.find((line) => line.startsWith('Checks:')) ?? '', /^Checks:/);
   assert.match(es.find((line) => line.startsWith('Comprobaciones:')) ?? '', /^Comprobaciones:/);
+  const seguridad = es.find((line) => line.startsWith('Seguridad:')) ?? '';
+  for (const word of ['secretos', 'irreversible', 'revisión de seguridad']) {
+    assert.ok(seguridad.includes(word), `Seguridad line keeps "${word}"`);
+  }
   assert.ok(fs.statSync(path.join(ROOT, 'core', 'AGENTS.es.md')).size <= 2200, 'core/AGENTS.es.md stays within the 2,200-byte limit');
 });
 
@@ -221,7 +225,7 @@ test('rules say when to use each installed tool', () => {
 
 test('unknown tools are rejected and --all-tools includes active optional tools', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const base = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--privacy', 'standard', '--lang', 'en', '--profile', 'anthropic-api'];
+  const base = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--privacy', 'standard', '--lang', 'en', '--profile', 'github-copilot'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...base, '--tools', 'playwrite'], { encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unknown tools: playwrite/);
@@ -710,7 +714,7 @@ test('without a TTY and without --yes: asks nothing, changes nothing, says why',
   assert.deepEqual(fs.readdirSync(home), []);
 });
 
-const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--lang', 'en', '--profile', 'anthropic-api'];
+const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--lang', 'en', '--profile', 'github-copilot'];
 const SWITCHES = {
   claude: (s) => Object.keys(parse(s['.claude/settings.json']).env).filter((k) => /^DISABLE_|NONESSENTIAL|DO_NOT_TRACK/.test(k)).sort(),
   'opencode-v2': (s) => { const c = parse(s['.config/opencode/opencode.jsonc'] ?? '{}'); return { share: c.share, update: c.update, policies: c.policies }; },
@@ -738,7 +742,7 @@ test('--network off turns every telemetry, update and outbound switch off and is
 test('--privacy strict equals --network off; --network on and the --yes default set no switch', () => {
   const agents = ['claude', 'opencode-v2'];
   assert.deepEqual(switchesFor(agents, ['--privacy', 'strict']), switchesFor(agents, ['--network', 'off']));
-  const none = { claude: ['DISABLE_AUTOUPDATER'], 'opencode-v2': { share: undefined, update: 'disable', policies: undefined } };
+  const none = { claude: [], 'opencode-v2': { share: undefined, update: undefined, policies: undefined } };
   assert.deepEqual(switchesFor(agents, ['--network', 'on']), none);
   assert.deepEqual(switchesFor(agents, []), none);
 });
@@ -776,7 +780,7 @@ test('--project drops the research agent web tools when outbound is off', () => 
 
 test('--network off still plans the tools you pick (privacy.md: the preset sets switches, it does not filter tools)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--lang', 'en', '--profile', 'anthropic-api', '--agents', 'claude', '--all-tools', '--network', 'off']);
+  const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--lang', 'en', '--profile', 'github-copilot', '--agents', 'claude', '--all-tools', '--network', 'off']);
   for (const t of ['serena', 'playwright', 'caveman']) assert.match(out, new RegExp(t, 'i'));
 });
 
@@ -795,23 +799,22 @@ test('one category flag overrides the preset', () => {
   const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: envHome, DISABLE_AUTOUPDATER: '0' } });
   assert.equal(kept.status, 0, kept.stderr);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(envHome, '.claude', 'settings.json'), 'utf8')).env));
-  assert.deepEqual(switchesFor(['claude'], ['--telemetry', 'off']).claude, ['DISABLE_AUTOUPDATER', 'DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
+  assert.deepEqual(switchesFor(['claude'], ['--telemetry', 'off']).claude, ['DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
   const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--outbound', 'maybe'], { encoding: 'utf8' });
   assert.match(bad.stderr, /--outbound takes on or off/);
 });
 
-test('self-updaters: off by default, kept when the user set them, undone on uninstall (#182)', () => {
+test('self-updaters: left on by default (#726), disabled with --auto-update off, undone on uninstall (#182)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
   const cfg = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   fs.mkdirSync(path.dirname(cfg), { recursive: true });
   fs.writeFileSync(cfg, '{ "update": "notify" }\n');
-  const out = lean(home, [...NET_BASE, '--agents', 'opencode-v2,claude']);
+  lean(home, [...NET_BASE, '--agents', 'opencode-v2,claude']);
   assert.equal(parse(fs.readFileSync(cfg, 'utf8')).update, 'notify');
-  assert.match(out, /kept your values for: update/);
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   assert.equal(parse(fs.readFileSync(cfg, 'utf8')).update, 'notify');
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  lean(fresh, [...NET_BASE, '--agents', 'opencode-v2,claude']);
+  lean(fresh, [...NET_BASE, '--agents', 'opencode-v2,claude', '--auto-update', 'off']);
   const s = snapshot(fresh);
   assert.equal(parse(s['.config/opencode/opencode.jsonc']).update, 'disable');
   assert.equal(parse(s['.claude/settings.json']).env.DISABLE_AUTOUPDATER, '1');
@@ -880,7 +883,8 @@ test('gh installs at user scope with brew or winget, only when asked for', () =>
     }
     if (process.platform !== 'win32') return { PATH: bin, NVM_DIR: path.join(home, '.nvm'), HOME: home };
     // `where` matches winget.cmd only through PATHEXT, and needs SystemRoot to start.
-    const { SystemRoot, PATHEXT } = process.env;
+    const SystemRoot = process.env.SystemRoot || 'C:\\Windows';
+    const { PATHEXT } = process.env;
     return { PATH: `${bin}${path.delimiter}${path.join(SystemRoot, 'System32')}`, NVM_DIR: path.join(home, '.nvm'), HOME: home, SystemRoot, PATHEXT };
   };
   const install = prereqFor('gh', process.platform === 'win32' ? 'winget' : 'brew').install[0];
@@ -1006,7 +1010,7 @@ test('Cursor: subagents, MCP, kept user values, no global rules, full uninstall'
   assert.deepEqual(after, before);
 });
 
-test('VS Code Insiders: its user dir gets MCP and strict settings when it exists, stable too, full uninstall', () => {
+test('VS Code Insiders: its user dir gets MCP and strict settings when it exists, stable only if it exists too (#718), full uninstall', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const args = ['--yes', '--no-exec', '--agents', 'vscode-copilot', '--tools', 'serena', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'];
   lean(home, args);
@@ -1019,10 +1023,12 @@ test('VS Code Insiders: its user dir gets MCP and strict settings when it exists
   const mine = () => Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
   const before = mine();
   lean(home, args);
-  for (const user of [vscodeUserDir(home), insiders]) {
+  assert.ok(!fs.existsSync(path.dirname(vscodeUserDir(home))), 'uninstall left no stable folder');
+  for (const user of [insiders]) {
     assert.equal(parse(fs.readFileSync(path.join(user, 'mcp.json'), 'utf8')).servers.serena.type, 'stdio', user);
     assert.equal(parse(fs.readFileSync(path.join(user, 'settings.json'), 'utf8'))['telemetry.telemetryLevel'], 'off', user);
   }
+  assert.ok(!fs.existsSync(path.join(vscodeUserDir(home), 'mcp.json')), 'no stray stable mcp.json (#718)');
   assert.equal(parse(fs.readFileSync(path.join(insiders, 'settings.json'), 'utf8'))['editor.fontSize'], 13);
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   assert.deepEqual(mine(), before);
@@ -1064,18 +1070,18 @@ test('playwright-extension: opt-in, written for agents without a browser, never 
 
 test('re-run (#304): --add-tools keeps the saved agents and profile, a plain re-run says it changes them', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  lean(home, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--tools', 'serena', '--profile', 'vertex-gemini', '--lang', 'en']);
+  lean(home, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--tools', 'serena', '--profile', 'github-copilot', '--lang', 'en']);
   const add = lean(home, ['--yes', '--no-exec', '--dry-run', '--add-tools', 'caveman']);
   assert.match(add, /plan for claude, opencode-v2\n/);
-  assert.match(add, /tools: rtk, context-mode, serena, caveman \| .*profile: vertex-gemini/);
+  assert.match(add, /tools: rtk, context-mode, serena, caveman \| .*profile: github-copilot/);
   assert.ok(!add.includes('Note: your saved setup'));
   const rerun = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--tools', 'serena']);
-  assert.match(rerun, /Note: your saved setup is claude, opencode-v2 with profile vertex-gemini; this run changes it/);
-  assert.ok(!lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2,claude', '--tools', 'serena', '--profile', 'vertex-gemini']).includes('Note: your saved setup'), 'same agents in another order');
+  assert.match(rerun, /Note: your saved setup is claude, opencode-v2 with profile github-copilot; this run changes it/);
+  assert.ok(!lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2,claude', '--tools', 'serena', '--profile', 'github-copilot']).includes('Note: your saved setup'), 'same agents in another order');
 
   lean(home, ['--yes', '--no-exec', '--add-tools', 'caveman']);
   const { options } = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
-  assert.deepEqual([options.agents, options.tools, options.profile], [['claude', 'opencode-v2'], ['rtk', 'context-mode', 'serena', 'caveman'], 'vertex-gemini']);
+  assert.deepEqual([options.agents, options.tools, options.profile], [['claude', 'opencode-v2'], ['rtk', 'context-mode', 'serena', 'caveman'], 'github-copilot']);
   const run = (h, args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', h, ...args], { encoding: 'utf8' });
   assert.match(run(home, ['--yes', '--no-exec', '--dry-run', '--add-tools', 'nope']).stderr, /unknown tools: nope/);
   assert.match(run(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-')), ['--yes', '--no-exec', '--dry-run', '--add-tools', 'serena']).stderr, /nothing to update/);
@@ -1540,7 +1546,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     ]);
     for (const c of skills) {
       assert.equal(c.filesOnly, true);
-      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.2\.1$/);
+      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.3\.0$/);
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);

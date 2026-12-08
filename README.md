@@ -91,6 +91,7 @@ curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/i
 ## What you get
 
 - **Short global rules (`core/AGENTS.md`):** answer first, state assumptions, surgical edits, verify before reporting done, delegate broad searches to cheap subagents.
+  - **Personal rules:** add your own rules where each agent reads them — **Claude Code** `~/.claude/CLAUDE.md` (outside the `lean-agents` block), **OpenCode 2.x** `instructions` in `~/.config/opencode/opencode.jsonc`, **VS Code Copilot** `~/.copilot/copilot-instructions.md` (outside the `lean-agents` block), **Antigravity** a separate `.md` file in `~/.gemini/config/rules/`, **Cursor** settings UI (User Rules).
 - **Tiered subagents (`explore`, `research`, `review`, `debug`, `planner`):** exploration, research, and review route to fast/cheap models instead of burning your primary model's context.
 - **Core token-saving tools (included by default; `--no-core` opts out):**
   - **RTK:** compresses noisy shell output (`git`, test runners, `ls`, build logs) before it reaches the model.
@@ -130,7 +131,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--privacy standard\|strict` | Same as `--network on` (`standard`) or `--network off` (`strict`) |
 | `--network on\|off` | Preset for telemetry, auto-updates, and other outbound calls |
 | `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Override a single network category |
-| `--profile <name>` | Model profile for OpenCode 2 (`github-copilot`, `vertex-gemini`, `anthropic-api`, `opencode-go`, `openai-api`, `none`) |
+| `--profile <name>` | Model profile for OpenCode 2 (`github-copilot` or `none`). With `none`, set `model` on each subagent yourself (`agents.<name>.model` in `~/.config/opencode/opencode.jsonc`). Any other name, including a saved one on `--update`, stops with exit code 1 and changes nothing |
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
 | `--install-terminal warp\|orca\|both` | Experimental: also install the app (macOS and Windows; pinned, SHA256-checked, except Warp on macOS via the Homebrew cask) and keep it current on `--update` |
@@ -150,8 +151,10 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--update` | Re-apply saved choices and update all managed configs/pins in one command |
 | `--add-tools a,b` | `--update` that also adds these tools to your saved setup |
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |
+| `--remove-agents a,b` | Undo and remove specific agents' files and commands; what another agent still uses stays |
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
+| `--no-mcp` | With `--doctor`: run no `mcp list` or `opencode debug config` (both start your MCP servers) and no `npx codeburn`; those rows say skipped |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
@@ -161,7 +164,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 - **Review first:** see [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) and [docs/privacy.md](docs/privacy.md).
 - **Proxy & corporate CA:** set `HTTPS_PROXY`, `NO_PROXY`, and `NODE_EXTRA_CA_CERTS` in your shell before running. lean-agents forwards them in both letter cases to child commands, redacts passwords in output, and never writes proxy values to disk.
 - **No admin required:** every write stays inside your user profile (`~/.config`, `~/.claude`, `%APPDATA%`, etc.) with owner-only backups and state files.
-- **Pinned versions:** runtime MCP packages and skills are pinned in [core/pins.json](core/pins.json).
+- **Pinned versions & auto-updates:** runtime MCP packages and skills are pinned in [core/pins.json](core/pins.json). On a work PC, the restricted preset (`--network off` / `--privacy strict`, or `--auto-update off`) sets `DISABLE_AUTOUPDATER=1` for Claude Code and `update: "disable"` for OpenCode 2 while leaving an org-managed binary alone, so versions move only with `lean-agents` releases. On a personal PC, the **All on** preset (`--network on` / `--privacy standard`, the `--yes` default) leaves each tool's own updater on (and removes a `lean-agents`-written `DISABLE_AUTOUPDATER` or `update: "disable"` on re-run, while keeping any value you set yourself), and `--update` never downgrades a self-updated harness.
 
 ## Benchmark
 
@@ -184,13 +187,17 @@ To keep `lean-agents` small, predictable, and reliable, the following are intent
 
 - **Linux:** official support and CI cover **macOS and Windows only**. Linux is unsupported / community-only.
 - **OpenCode 1.x & 1.x→2.x migration:** OpenCode 2.x only. Legacy 1.x schemas, `tui.json` writes, and automated 1.x→2.x migration tooling are not supported.
-- **GitHub Copilot CLI:** use **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** with the `github-copilot` profile, or `--project` team mode instead.
+- **GitHub Copilot CLI:** use **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** with the `github-copilot` profile, or `--project` team mode instead. Note that `copilot` on `PATH` may be the VS Code / VS Code Insiders shim, and `~/.copilot` is shared with VS Code Copilot (instructions, agents, plugins, `mcp-oauth`): `lean-agents` writes only its marked block in `~/.copilot/copilot-instructions.md`, its `agents/*.agent.md` files, and its skills there, and `--uninstall` removes only `lean-agents`' entries.
 - **Niche / high-churn plugins:** Oh My OpenAgent, Graphify, GSD Core, AutoSkills, and custom MCP proxies.
 - **Hand-built machine adoption or cross-harness migration (`--adopt`, `--migrate`, `--everything`):** `lean-agents` manages only the files and keys it writes, and always leaves your existing keys untouched.
 
 ## Safety
 
-- Backs up every modified file before editing; `--uninstall` restores untouched files and removes only managed keys from edited ones.
+- Backs up every file `lean-agents` edits itself before modifying it; `--uninstall` restores untouched files and removes only managed keys from edited ones. Files changed by external CLIs that `lean-agents` invokes are **not** backed up by `lean-agents` (though `--uninstall` runs each tool's undo command):
+  - `rtk init`: `~/.claude/hooks/rtk-rewrite.sh` (and hook entry in `~/.claude/settings.json`), `~/.config/opencode/plugins/rtk.ts`, `~/.gemini/config/plugins/rtk/`, `~/.cursor/hooks.json`
+  - Skills CLI (`npx skills add`): `~/.agents/skills/`, `~/.claude/skills/`, `~/.gemini/config/skills/`, `~/.copilot/skills/`, `~/.cursor/skills/`
+  - `claude plugin`: `~/.claude/plugins/` (and plugin entries in `~/.claude/settings.json`)
+  - `claude mcp add`: `~/.claude.json`
 - Never overwrites your `AGENTS.md` or `CLAUDE.md` — appends a marked block or `@` import.
 - Never asks for, reads, or stores API keys or tokens.
 

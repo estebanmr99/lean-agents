@@ -4,10 +4,11 @@ import { PINS } from './pins.mjs';
 export function egmCommands(agents) {
   const commands = [];
   if (agents.includes('antigravity')) {
+    const { source, version } = PINS.egm;
     commands.push({
       tool: 'egm',
       agent: 'antigravity',
-      desc: 'EGM for Antigravity: install by hand with `agy plugin install https://github.com/google/elephant-goldfish-model`; lean-agents cannot pin it yet',
+      desc: `EGM for Antigravity: install by hand with \`agy plugin install https://github.com/${source}\` (pinned ${version}; a plain install gets the latest because agy plugin install has no ref/tag flag)`,
       run: [],
       undo: [],
       manual: true,

@@ -74,6 +74,16 @@ npx lean-agents@latest --project . --tools serena
 
 <img src="docs/assets/demo-team.gif" alt="Modo equipo (--project): lean-agents configura AGENTS.md y la configuración del repositorio" width="720">
 
+### Reglas personales
+
+Agrega tus propias reglas donde las lee cada agente:
+
+- **Claude Code:** `~/.claude/CLAUDE.md` (fuera del bloque de `lean-agents`)
+- **OpenCode 2.x:** `instructions` en `~/.config/opencode/opencode.jsonc`
+- **VS Code Copilot:** `~/.copilot/copilot-instructions.md` (fuera del bloque de `lean-agents`)
+- **Antigravity:** un archivo `.md` aparte en `~/.gemini/config/rules/`
+- **Cursor:** configuración en la interfaz de Cursor (User Rules)
+
 ### Herramientas opcionales (`--tools` / `--all-tools`)
 
 - `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros.
@@ -122,7 +132,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--privacy standard\|strict` | Igual que `--network on` (`standard`) o `--network off` (`strict`) |
 | `--network on\|off` | Preajuste de telemetría, auto-updates y otras llamadas salientes |
 | `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red |
-| `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot`, `vertex-gemini`, `anthropic-api`, `opencode-go`, `openai-api`, `none`) |
+| `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot` o `none`). Con `none`, pon `model` en cada subagente (`agents.<name>.model` en `~/.config/opencode/opencode.jsonc`). Cualquier otro nombre, también uno guardado al usar `--update`, termina con código 1 sin cambiar nada |
 | `--lang en\|es` | Idioma de reglas y respuestas |
 | `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |
 | `--install-terminal warp\|orca\|both` | Experimental: además instala la app (macOS y Windows; versión fijada y SHA256 verificado, salvo Warp en macOS con el cask de Homebrew) y la mantiene al día con `--update` |
@@ -142,8 +152,10 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--update` | Vuelve a aplicar tus opciones y actualiza configs y pins en un comando |
 | `--add-tools a,b` | `--update` que además agrega estas herramientas a tu configuración guardada |
 | `--remove-tools a,b` | Deshace y quita herramientas opcionales específicas sin desinstalar todo |
+| `--remove-agents a,b` | Deshace y quita los archivos y comandos de agentes específicos; lo que otro agente aún usa se queda |
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
+| `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
@@ -153,7 +165,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 - **Revisa primero:** [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) y [docs/privacy.md](docs/privacy.md).
 - **Proxy y CA corporativa:** define `HTTPS_PROXY`, `NO_PROXY` y `NODE_EXTRA_CA_CERTS` en tu shell antes de ejecutar; nunca se escriben en disco.
 - **Sin administrador:** todos los cambios viven en tu perfil de usuario y `--uninstall` los revierte limpiamente.
-- **Versiones fijadas:** los paquetes MCP y skills están fijados en [core/pins.json](core/pins.json).
+- **Versiones fijadas y auto-updates:** los paquetes MCP y skills están fijados en [core/pins.json](core/pins.json). En una PC de trabajo, el preajuste restringido (`--network off` / `--privacy strict`, o `--auto-update off`) escribe `DISABLE_AUTOUPDATER=1` en Claude Code y `update: "disable"` en OpenCode 2 sin tocar un binario gestionado por la organización, para que las versiones cambien solo con lanzamientos de `lean-agents`. En una PC personal, el preajuste **All on** (`--network on` / `--privacy standard`, el valor por defecto con `--yes`) deja activos los actualizadores propios de cada herramienta (y quita `DISABLE_AUTOUPDATER` o `update: "disable"` en una nueva ejecución si los escribió `lean-agents`, respetando cualquier valor que hayas puesto tú), y `--update` nunca baja de versión un harness que se actualizó solo.
 
 ## Benchmark
 
@@ -176,9 +188,19 @@ Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está f
 
 - **Linux:** el soporte oficial y CI cubren solo **macOS y Windows**. Linux queda sin soporte / solo comunidad.
 - **OpenCode 1.x y migración 1.x→2.x:** solo OpenCode 2.x. No se soportan esquemas 1.x ni herramientas de migración automática.
-- **GitHub Copilot CLI:** usa **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** con el perfil `github-copilot`, o el modo equipo `--project`.
+- **GitHub Copilot CLI:** usa **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** con el perfil `github-copilot`, o el modo equipo `--project`. Ten en cuenta que `copilot` en `PATH` puede ser el shim de VS Code / VS Code Insiders, y `~/.copilot` se comparte con VS Code Copilot (instrucciones, agentes, plugins, `mcp-oauth`): `lean-agents` solo escribe su bloque marcado en `~/.copilot/copilot-instructions.md`, sus archivos `agents/*.agent.md` y sus skills ahí, y `--uninstall` solo elimina lo que escribió `lean-agents`.
 - **Plugins de nicho o alto mantenimiento:** Oh My OpenAgent, Graphify, GSD Core, AutoSkills y proxies MCP propios.
 - **Adopción de máquinas manuales o migración entre harnesses (`--adopt`, `--migrate`, `--everything`):** `lean-agents` solo gestiona lo que escribe y nunca pisa tus claves.
+
+## Seguridad
+
+- Respalda cada archivo que `lean-agents` edita directamente antes de modificarlo; `--uninstall` restaura los archivos sin cambios y quita solo las claves gestionadas de los editados. Los archivos que modifican CLIs externos que invoca `lean-agents` **no** los respalda `lean-agents` (aunque `--uninstall` ejecuta el comando de desinstalación de cada herramienta):
+  - `rtk init`: `~/.claude/hooks/rtk-rewrite.sh` (y la entrada del hook en `~/.claude/settings.json`), `~/.config/opencode/plugins/rtk.ts`, `~/.gemini/config/plugins/rtk/`, `~/.cursor/hooks.json`
+  - Skills CLI (`npx skills add`): `~/.agents/skills/`, `~/.claude/skills/`, `~/.gemini/config/skills/`, `~/.copilot/skills/`, `~/.cursor/skills/`
+  - `claude plugin`: `~/.claude/plugins/` (y entradas de plugin en `~/.claude/settings.json`)
+  - `claude mcp add`: `~/.claude.json`
+- Nunca sobrescribe tu `AGENTS.md` ni tu `CLAUDE.md` — agrega un bloque marcado o un import `@`.
+- Nunca pide, lee ni guarda claves de API ni tokens.
 
 ## Créditos
 

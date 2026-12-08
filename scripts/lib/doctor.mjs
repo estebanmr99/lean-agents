@@ -4,22 +4,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { sha, homeRel, userHash, hasMark } from './fsops.mjs';
-import { PINS, behindPins, nodeRange, npmSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
+import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { agentFor } from './context-mode.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
-import { mcpLaunches, classify, duplicateSkills, skillDirs } from './inventory.mjs';
+import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
+import { trustRows } from './trust.mjs';
 import { leftovers } from './parallel.mjs';
+import { staleLeftovers } from './leftovers.mjs';
 import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotMeterShape, dcpTuiActions, serverDcpSpecs } from './adapters/opencode-v2.mjs';
 import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
 import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
+import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
+const CORE_MCP = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'mcp.json'), 'utf8')).servers;
 const SECRET_KEY = /(key|token|secret|password|auth)/i;
 
 export function redact(value) {
@@ -85,6 +90,89 @@ function checkContextModeAgent(nodes, add, { home, platform }) {
   }
 }
 
+function expectedMcpCommand(name, client) {
+  if (!Object.hasOwn(CORE_MCP, name)) return null;
+  const server = CORE_MCP[name];
+  const cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
+  if (name === 'serena') {
+    const ctx = client === 'claude' ? server.context['claude-code'] : server.context.default;
+    cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', ctx);
+  }
+  if (name === 'context-mode') {
+    const agentId = agentFor(client);
+    if (agentId) cmd.push('--agent', agentId);
+  }
+  return cmd;
+}
+
+function stripCmdPrefix(cmd) {
+  if (cmd.length >= 2 && /^cmd(\.exe)?$/i.test(cmd[0].replace(/^.*[\\/]/, '')) && /^\/c$/i.test(cmd[1])) return cmd.slice(2);
+  return cmd;
+}
+
+function isDirectContextMode(cmd, client) {
+  if (cmd.length < 3) return false;
+  const base = cmd[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+  if (base !== 'node' || !/[\\/]context-mode[\\/]cli\.mjs$/i.test(cmd[1]) || cmd[2] !== 'server') return false;
+  const agentId = agentFor(client);
+  return !agentId || (cmd.length === 5 && cmd[3] === '--agent' && cmd[4] === agentId);
+}
+
+// #729: note when a lean MCP server name has a command/args that differ from the pinned launch. Read-only, no auto-edit.
+function checkMcpPins({ home, env, platform, fsx }, add) {
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const seen = new Set();
+  for (const { client, file, keyPath } of clients(home)) {
+    for (const s of mcpServers(file, keyPath, reader)) {
+      const id = `${file}\0${s.name}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const expected = expectedMcpCommand(s.name, client);
+      if (!expected) continue;
+      const effective = stripCmdPrefix(s.command);
+      const matches = (effective.length === expected.length && effective.every((a, i) => a === expected[i]))
+        || (s.name === 'context-mode' && isDirectContextMode(effective, client));
+      if (matches) continue;
+      const actual = s.command.length ? redactText(s.command.join(' '), { home, env }) : (s.url ? 'remote URL' : 'no command');
+      const legacy = CORE_MCP[s.name]?.legacy;
+      const hint = legacy && isLegacy(effective, legacy, { win: platform === 'win32' }) ? '; run --update' : '';
+      add(`${client} mcp ${s.name} pin`, 'note',
+        `command differs from pinned launch (${actual}); expected: ${expected.join(' ')}${hint} (${homeRel(file, home, platform)})`);
+    }
+  }
+}
+
+function hasClaudePlugin(home, id, reader) {
+  const file = path.join(home, '.claude', 'plugins', 'installed_plugins.json');
+  try {
+    const data = parse(reader.readFileSync(file, 'utf8'), [], { allowTrailingComma: true });
+    const plugins = data?.plugins && typeof data.plugins === 'object' ? data.plugins : data;
+    if (plugins && typeof plugins === 'object' && Object.prototype.hasOwnProperty.call(plugins, id)) {
+      const entry = plugins[id];
+      return Array.isArray(entry) ? entry.length > 0 : Boolean(entry);
+    }
+  } catch { /* missing or unreadable */ }
+  return false;
+}
+
+// #731: check EGM plugin files on disk when egm is in active tools (no CLI calls).
+function checkEgm({ home, o, platform, fsx }, add) {
+  if (!o.tools.includes('egm')) return;
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
+  if (o.agents.includes('claude')) {
+    const ok = hasClaudePlugin(home, 'egm@egm', reader);
+    const fix = `claude plugin marketplace add ${marketplaceSource('egm')} && claude plugin install egm@egm`;
+    add('claude plugin egm', ok ? 'ok' : 'missing', ok ? 'egm@egm' : `not installed; fix: ${fix}`);
+  }
+  if (o.agents.includes('antigravity')) {
+    const base = path.join(home, '.gemini', 'config', 'plugins');
+    const found = ['egm', 'elephant-goldfish-model'].map((d) => path.join(base, d, 'plugin.json')).find((p) => exists(p));
+    const fix = 'agy plugin install https://github.com/google/elephant-goldfish-model';
+    add('agy plugin egm', found ? 'ok' : 'note', found ? homeRel(found, home, platform) : `not installed; fix: ${fix}`);
+  }
+}
+
 function checkInventory({ home, exec, run, env, platform, fsx, state }, add) {
   const rel = (p) => homeRel(p, home, platform);
   const nodes = mcpLaunches(home, { env, platform, fsx }).map((m) => {
@@ -102,6 +190,7 @@ function checkInventory({ home, exec, run, env, platform, fsx, state }, add) {
     add(`node for ${where}`, status, detail);
     return { client: m.client, name: m.name, file: rel(m.file), pin: m.pin, style: launch.style, node: rel(launch.node), nodeVersion, range: v.range, status, hasAgent: m.hasAgent };
   });
+  for (const d of duplicateMcp(home)) add(`${d.client} mcp duplicate`, 'changed', `${d.names.join(' and ')} in ${rel(d.file)} start the same server; keep one`);
   const ORCA = new Set(['orca-cli', 'orchestration', 'computer-use']);
   const bySkill = new Map();
   for (const agent of ['claude', 'opencode', 'cursor', 'copilot']) {
@@ -158,14 +247,36 @@ export function projectNode({ cwd, home, nodeVersion, fsx = fs }) {
   }
 }
 
+// A hand-written rules import next to the managed block loads the rules twice (#722). Read-only.
+function checkClaudeRulesImport({ home, platform, fsx }, add) {
+  let text;
+  try { text = fsx.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'); } catch { return; }
+  const norm = (p) => {
+    const s = p.replace(/\\/g, '/').replace(/^~(?=\/)/, home.replace(/\\/g, '/'));
+    return platform === 'win32' ? s.toLowerCase() : s;
+  };
+  const want = norm(path.join(home, '.config', 'lean-agents', 'AGENTS.md'));
+  let inside = false;
+  let managed = false;
+  const outside = [];
+  text.split(/\r?\n/).forEach((raw, n) => {
+    const line = raw.trim();
+    if (line === '<!-- lean-agents:start -->') inside = managed = true;
+    else if (line === '<!-- lean-agents:end -->') inside = false;
+    else if (!inside && line.startsWith('@') && norm(line.slice(1)) === want) outside.push(n + 1);
+  });
+  if (managed && outside.length) add('claude rules import', 'note', `rules imported twice (line ${outside.join(', ')} outside the lean-agents block); delete that line`);
+}
+
 export function doctor(opts) {
   if (!opts.exec) return doctorChecks(opts);
   const guard = serviceGuard({ agents: opts.state?.options?.agents });
   try { return doctorChecks(opts); } finally { guard.stop(opts.run ?? quiet, opts.json ? console.error : console.log); }
 }
 
-function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null }) {
+function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null, noMcp = false }) {
   const rows = [];
+  const probes = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
   const harnesses = { ...(state?.harnesses ?? {}) };
   const harnessesRequired = new Set();
@@ -175,8 +286,6 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (state.options.agents.includes(agent)) harnessesRequired.add(id);
     }
   }
-  // Either VS Code build satisfies vscode-copilot.
-  if (harnesses['vscode-insiders']?.version) harnessesRequired.delete('vscode');
 
   const active = (exec && /\d+\.\d+\.\d+/.exec(version('node') ?? '')?.[0]) || nodeVersion;
   const floor = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node;
@@ -193,11 +302,17 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   } else {
     const o = { ...state.options };
     const network = o.network ?? fromPrivacy(o.privacy) ?? {};
-    const q = (argv, timeout) => run(argv, timeout, childEnv(network));
-    const withMcp = network.outbound !== 'off';
+    const q = (argv, timeout) => {
+      const r = run(argv, timeout, childEnv(network));
+      probes.push({ argv, result: r });
+      return r;
+    };
+    const withMcp = !noMcp && network.outbound !== 'off';
+    const skipped = (what) => (noMcp ? `skipped (--no-mcp): ${what} not run` : `network off (outbound off): ${what} not run`);
     const harnessState = { ...(state.harnesses ?? {}) };
     for (const id of ['warp', 'orca']) {
-      if (harnessState[id]?.owner !== 'lean' && state.commands?.some((c) => c.ok && (c.tool === id || c.harness === id))) {
+      // Only an app lean installed (--install-terminal) is lean's; the Orca skill or Warp plugin alone is not (#718).
+      if (harnessState[id]?.owner !== 'lean' && o.installTerminals?.includes(id) && state.commands?.some((c) => c.ok && (c.tool === id || c.harness === id))) {
         harnessState[id] = { ...(harnessState[id] ?? {}), owner: 'lean', source: harnessState[id]?.source && harnessState[id].source !== 'unknown' ? harnessState[id].source : 'native' };
       }
     }
@@ -206,11 +321,14 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       for (const [id, h] of Object.entries(state.harnesses ?? {})) if (!detectedHarnesses[id]) harnesses[id] = { ...h, version: null, path: null };
       Object.assign(harnesses, detectedHarnesses);
     }
+    // Either VS Code build satisfies vscode-copilot; read after detection so a newly installed Insiders counts (#718).
+    if (harnesses['vscode-insiders']?.version) harnessesRequired.delete('vscode');
     for (const id of harnessesRequired) harnesses[id] ??= { version: null, path: null, source: 'unknown', owner: state.harnesses?.[id]?.owner ?? 'yours' };
     const leanNode = state.leanNode ?? state.toolNode;
     const nodeNote = o.tools.includes('context-mode') && !leanNode && !satisfies(nodeVersion, nodeRange('context-mode')) ? nodeSkipLine('context-mode', nodeRange('context-mode'), nodeVersion) : '';
     if (nodeNote) o.tools = o.tools.filter((t) => t !== 'context-mode');
 
+    if (o.agents.includes('claude')) checkClaudeRulesImport({ home, platform, fsx }, add);
     const rulesFile = state.files.find((f) => /AGENTS\.md|CLAUDE\.md|copilot-instructions\.md|instructions/i.test(f.path) && fsx.existsSync(f.path));
     const rulesSize = rulesFile ? fsx.statSync(rulesFile.path).size : 0;
     const subagentsCount = state.files.filter((f) => f.path.replace(/\\/g, '/').includes('/agents/') && f.path.endsWith('.md')).length;
@@ -251,7 +369,15 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const latest = [...new Map(state.files.map((f) => [f.path, f])).values()];
     for (const f of latest) {
       const rel = homeRel(f.path, home, platform);
-      if (!fs.existsSync(f.path)) { add(rel, 'error', 'missing. Fix: run lean-agents again to restore it'); continue; }
+      if (!fs.existsSync(f.path)) {
+        // #719: a tui.json doctor itself calls stale (OpenCode 2 reads cli.json) is fine once deleted; --update drops its record.
+        // A file no configured agent plans any more (dropped agent or tool) is not restorable either.
+        const staleTui = /[\\/]opencode[\\/]tui\.jsonc?$/.test(f.path) && fsx.existsSync(path.join(path.dirname(f.path), 'cli.json'));
+        const unplanned = planned && !planned.has(f.path);
+        if (staleTui || unplanned) add(rel, 'note', `deleted (${staleTui ? 'stale for OpenCode 2' : 'no configured agent uses it'}); run lean-agents --update to drop its record`);
+        else add(rel, 'error', 'missing. Fix: run lean-agents again to restore it');
+        continue;
+      }
       const text = fs.readFileSync(f.path, 'utf8');
       const usableIgnore = Array.isArray(f.ignore) && f.ignore.every((e) => e && Array.isArray(e.path) && e.path.length && e.path.every((k) => typeof k === 'string'));
       const same = f.userHash && usableIgnore ? userHash(text, f.ignore) === f.userHash : sha(text) === f.hash;
@@ -315,6 +441,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const reset = adhdSkillFiles(home).filter((f) => fs.readFileSync(f, 'utf8').includes('disable-model-invocation: true'));
       if (reset.length) add('i-have-adhd skill', 'changed', 'a plugin update reset it; run --update');
     }
+    checkEgm({ home, o, platform, fsx }, add);
     if (o.agents.includes('vscode-copilot')) add('Copilot extension', 'skipped', 'managed by VS Code, not lean-agents: install and update it from the Extensions view');
     if (exec) {
       for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
@@ -341,19 +468,19 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
-      if (!withMcp && ['claude', 'cursor', 'antigravity'].some((a) => o.agents.includes(a))) add('mcp servers', 'skipped', 'network off (outbound off): `mcp list` not run');
+      if (!withMcp && ['claude', 'cursor', 'antigravity'].some((a) => o.agents.includes(a))) add('mcp servers', 'skipped', skipped('`mcp list`'));
       if (o.agents.includes('cursor') && withMcp) checkCursor(o, add, q);
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
         for (const s of ['serena', 'playwright'].filter((t) => o.tools.includes(t))) {
-          add(`claude mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
+          add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
       }
-      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx);
+      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
       // npx may have to download, which takes longer than a local check.
       if (o.tools.includes('codeburn')) {
-        if (!withMcp) add('codeburn runs', 'skipped', 'network off (outbound off): npx not run');
+        if (!withMcp) add('codeburn runs', 'skipped', skipped('npx'));
         else {
           const r = q(['npx', '-y', npmSpec('codeburn'), '--version'], 120000);
           add('codeburn runs', r.ok ? 'ok' : 'error', r.ok ? '' : npxFailDetail(r.out, { home, env }));
@@ -361,16 +488,24 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       }
     }
   }
-  for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform)) add(row.item, row.status, row.detail);
+  for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform, home)) add(row.item, row.status, row.detail);
   checkAntigravityIde({ home, exec, run, platform, fsx }, add);
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
   checkContextModeAgent(nodes, add, { home, platform });
+  checkMcpPins({ home, env, platform, fsx }, add);
   openCodeTuiRows({ home, state, platform, fsx }, add);
+  const oc1 = opencode1Leftovers({ home, state, fsx });
+  if (oc1.paths.length || oc1.pathEntry) {
+    const rel = (p) => homeRel(p, home, platform);
+    add('opencode1 (OpenCode 1, retired in 2.0)', 'note', `left: ${[...oc1.paths.map(rel), ...(oc1.pathEntry ? ['a user PATH entry'] : [])].join(', ')}. ${oc1.record ? '`lean-agents --uninstall` removes it' : `delete ${rel(oc1.root)} by hand (its data folder holds your OpenCode 1 sessions) and remove ${rel(path.join(oc1.root, 'bin'))} from your user PATH`}`);
+  }
+  staleLeftoverRows({ home, platform, fsx, rows }, add);
   const left = leftovers(process.cwd());
   if (left.length) add('parallel workers', 'changed', `left in this repo: ${left.join(', ')} (merge them, then run scripts/parallel.mjs clean)`);
-  const netRows = proxyReport();
+  const netRows = proxyReport(env);
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'NODE_USE_SYSTEM_CA']) if (!netRows.some((l) => l.startsWith(`${name}=`))) netRows.push(`${name}=not set`);
   for (const line of netRows) add('network env', 'ok', line);
+  for (const row of trustRows({ home, env, platform, fsx, probes })) add(row.item, row.status, row.detail);
   const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing');
   const behind = state ? behindPins(state) : [];
   if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows }, null, 2)}\n`);
@@ -423,7 +558,7 @@ export function staleMcpFields(cfg) {
   return out;
 }
 
-function checkOpenCode(o, add, q, home, fsx) {
+function checkOpenCode(o, add, q, home, fsx, noMcp) {
   let stale = [];
   try {
     for (const f of ['opencode.jsonc', 'opencode.json']) {
@@ -434,6 +569,8 @@ function checkOpenCode(o, add, q, home, fsx) {
     }
   } catch { /* unreadable config */ }
   if (stale.length) add('opencode mcp 1.x keys', 'changed', `${stale.join('; ')}. Fix: run lean-agents --update to rename them`);
+  // `debug config` starts the configured MCP servers (docs/compatibility.md, #725).
+  if (noMcp) return add('opencode resolved config', 'skipped', 'skipped (--no-mcp): `opencode debug config` not run');
   const r = q(['opencode', 'debug', 'config']);
   if (!r.ok) return add('opencode resolved config', 'error', '`opencode debug config` failed');
   let cfg;
@@ -555,6 +692,31 @@ function openCodeTuiRows({ home, state, platform = process.platform, fsx = fs },
       add('OpenCode leftover gsd agents', 'changed',
         `${gsdCount} gsd-*.md subagent files still in ${rel(agentsDir)} (gsd is not enabled; each adds schema tokens every turn). Fix: delete them by hand if unused`);
     }
+  }
+}
+
+// One row per leftover tool. Rows another check already made are not repeated: its gsd agent count, and the
+// oh-my-openagent config entry, which gets the cache paths appended.
+function staleLeftoverRows({ home, platform, fsx, rows }, add) {
+  const counted = rows.some((r) => r.item === 'OpenCode leftover gsd agents');
+  const agents = path.join(configHome(home), 'opencode', 'agents');
+  const found = staleLeftovers({ home, fsx })
+    .filter((x) => !(counted && path.dirname(x.path) === agents && x.path.endsWith('.md')));
+  for (const tool of new Set(found.map((x) => x.tool))) {
+    const mine = found.filter((x) => x.tool === tool);
+    // A full install is hundreds of gsd-* entries: show one line per folder.
+    const groups = new Map();
+    for (const { path: p } of mine) {
+      const key = path.basename(p).startsWith('gsd-') ? path.join(path.dirname(p), 'gsd-*') : p;
+      groups.set(key, [...(groups.get(key) ?? []), p]);
+    }
+    const list = [...groups].map(([key, ps]) => (ps.length > 1 ? `${homeRel(key, home, platform)} (${ps.length})` : homeRel(ps[0], home, platform))).join(', ');
+    const broken = mine.find((x) => x.breaks);
+    const detail = `${broken ? `${homeRel(broken.path, home, platform)} stops OpenCode from starting. ` : ''}left on disk: ${list}. Fix: check they are not your own, then delete by hand; lean-agents never deletes them`;
+    const item = tool === 'oh-my-openagent' ? tool : `leftover ${tool}`;
+    const row = rows.find((r) => r.item === item);
+    if (row) row.detail += `; ${detail}`;
+    else add(item, broken ? 'error' : 'note', detail);
   }
 }
 

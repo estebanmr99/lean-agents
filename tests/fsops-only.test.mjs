@@ -18,6 +18,7 @@ const ALLOWED = {
   'scripts/lib/system.mjs': 1, // inside the Bun undo script
   'scripts/lib/verify-sha256.mjs': 1, // deletes a download that fails its sha256
   'scripts/lib/verify-commit.mjs': 1, // its own temp clone
+  'scripts/lib/opencode1-legacy.mjs': 2, // removes the v1.2 copied binary, its marked shims (and empty folders) inside <data>/lean-agents/opencode1 only; not an fsops record (#720)
 };
 
 function files(dir) {
