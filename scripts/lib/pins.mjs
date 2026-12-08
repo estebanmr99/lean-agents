@@ -18,7 +18,9 @@ export const npmSpec = (key) => `${pin(key).source}@${pin(key).version}`;
 // A pin without `sha` (lean-update until its tag exists) falls back to the tag.
 export const skillSource = (key) => `${pin(key).source}#${pin(key).sha ?? pin(key).version}`;
 // Tag-pinned marketplaces use version; tagless repos with ref: 'commit' pin by commit SHA (verified Claude Code 2.1.339, 2026-12-07).
-export const marketplaceSource = (key) => `${pin(key).source}#${pin(key).ref === 'commit' ? pin(key).sha : pin(key).version}`;
+// shortcut: Claude Code 2.1.322 clones `#ref` as a branch (a SHA fails), so a commit pin adds its branch; verify-pins and
+// --update still check the SHA. Use the SHA here once the claude-code pin is 2.1.339+ (where `#<sha>` worked, 2026-12-08).
+export const marketplaceSource = (key) => `${pin(key).source}#${pin(key).ref === 'commit' ? pin(key).branch : pin(key).version}`;
 // What `uvx --from` takes: the commit SHA, so a moved tag cannot change what runs.
 export const gitSpec = (key) => `git+https://github.com/${pin(key).source}@${pin(key).sha}`;
 // npm or git spec for a {pin:key} placeholder in core/mcp.json.

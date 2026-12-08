@@ -43,7 +43,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `--doctor` notes a rules import in `~/.claude/CLAUDE.md` outside the lean-agents block, which loads the rules twice; the file is not edited (#722)
 - `--doctor` reports one MCP server registered under two names in the same client file as `changed` (#722)
 - `--doctor` matches `claude mcp list` by exact server name, so `playwright-extra` no longer counts as `playwright` (#722)
-- Warp's Claude Code plugin is now pinned by commit SHA (`warp-claude-plugin` in `core/pins.json`), moving an existing unpinned `claude-code-warp` marketplace entry in `~/.claude/settings.json` to the pinned ref before install (#723)
+- Warp's Claude Code plugin now has a pin (`warp-claude-plugin` in `core/pins.json`): upstream has no tags, so the marketplace is added from `main` and `--update` re-runs it when that commit moves, moving an existing unpinned `claude-code-warp` marketplace entry in `~/.claude/settings.json` to the pinned ref before install (#723)
 - EGM's manual Antigravity install notice now prints the pinned version from `core/pins.json` (#723)
 - `--update` no longer re-runs a Claude plugin, `rtk init` or Skills CLI step that succeeded before when its pin did not move; on a seeded Claude Code + OpenCode 2 setup with all tools the `--no-exec` dry run plans 2 commands instead of 11. The steps run again after a lean-agents upgrade, after a failed run, or with a plain re-run without `--update` (#724)
 - The summary page no longer lists a tool the run skipped, counts a rewritten file twice, promises cheap subagents where they inherit the main model, or says auto-update is off when you kept it on (#725)
