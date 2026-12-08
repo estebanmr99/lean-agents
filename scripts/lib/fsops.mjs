@@ -510,7 +510,7 @@ export function apply(planned, backupDir, home, roots = [home], entries = []) {
     const kept = p.inherit;
     const made = kept ? { created: !!kept.created, backup: kept.backup ?? null, dirs: kept.dirs ?? dirs } : { created: p.before === null, backup, dirs };
     entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: kept?.noRestore || p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
-    fs.writeFileSync(p.path, p.after);
+    fs.writeFileSync(p.path, p.after, p.kind === 'file' ? { mode: 0o600 } : undefined);
   }
   return entries;
 }
@@ -557,7 +557,7 @@ export function retireOwned(entries, names, keyPaths = []) {
     const blocked = unsafe(e.path);
     if (blocked) { kept.set(e.path, blocked); return e; }
     const now = read(e.path);
-    const mine = e.applied.filter((a) => claimed(a) && (now === null || !keyed(a) || isDeepStrictEqual(getAt(now, a.path), a.value)));
+    const mine = e.applied.filter((a) => claimed(a) && (now === null || isDeepStrictEqual(getAt(now, a.path), a.value)));
     const rest = e.applied.filter((a) => !claimed(a));
     if (now === null) return { ...e, applied: rest };
     if (!before.has(e.path)) before.set(e.path, now);
@@ -657,6 +657,8 @@ export function undo(entries, roots = []) {
     } else if (e.kind === 'block') {
       fs.writeFileSync(e.path, removeBlock(now, e.id));
       report.push(['removed our block', e.path]);
+    } else if (untouched && e.backup && !e.noRestore) {
+      report.push(['left (backup missing)', e.path]);
     } else {
       report.push(['left (you edited it)', e.path]);
     }
