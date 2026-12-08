@@ -69,7 +69,7 @@ const TOOL_INFO = {
 // Tools that only apply to one agent: dropped (with a note) when that agent is not configured.
 const AGENT_ONLY = { dcp: 'opencode-v2' };
 const AGENT_SUPPORT = { egm: ['claude', 'antigravity'] };
-// Stateless tools write no files, edits or commands (run on demand), so --remove-tools only drops them from the saved setup.
+// Tools that write no files, edits or commands (run on demand): --remove-tools only drops them from the saved setup.
 const STATELESS_TOOLS = ['codeburn', 'egm'];
 
 const REAL_HOME = os.homedir();
@@ -942,11 +942,12 @@ async function install(o) {
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
           if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
-          if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
+          if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(redactText(tilde(l, o.home), { home: o.home })), env: c.env, json: o.json, logFile, tail }))) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
-            console.log(redactText(`  ! could not remove the old ${c.desc}; left as it is.`, { home: o.home }));
+            const why = redactText(`could not remove the old ${c.desc}`, { home: o.home });
+            console.log(`  ! ${why}; left as it is.`);
             failed++;
-            errors.push(`could not remove the old ${c.desc}`);
+            errors.push(why);
             continue;
           }
         }
@@ -1129,9 +1130,9 @@ async function removeTools(o) {
 
   const removable = [];
   for (const t of present) {
-    // A stateless tool writes no file or command: with no record there is nothing to undo, so it is dropped from the setup.
-    if (STATELESS_TOOLS.includes(t) || filesFor(t).length || cmdsFor(t).length || editsFor(t).length) removable.push(t);
-    else console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
+    if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !STATELESS_TOOLS.includes(t)) {
+      console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
+    } else removable.push(t);
   }
   if (!removable.length) return console.log('Nothing to remove.');
 

@@ -38,12 +38,12 @@ export function skipNote(step, missing) {
   return `skip ${step.name}: ${missing} not installed`;
 }
 
-// The verdict for one run: a step that did not run cleanly fails it, and a run where every step was skipped fails it too
-// (nothing was checked, which is not the same as green).
-export function judge(steps) {
-  const failed = steps.filter((s) => s.status !== 'ok' && s.status !== 'skipping');
-  if (failed.length) return { ok: false, reason: `${failed.length} step(s) did not pass: ${failed.map((s) => s.name).join(', ')}` };
-  if (steps.every((s) => s.status === 'skipping')) return { ok: false, reason: 'every step was skipped: nothing ran' };
+// The verdict for one run: only real step results count, so a failed step fails it and a run with no step at all fails it
+// too (nothing was checked, which is not the same as green).
+export function judge(results) {
+  const failed = results.filter((r) => r.status !== 'ok');
+  if (failed.length) return { ok: false, reason: `${failed.length} step(s) did not pass: ${failed.map((r) => r.name).join(', ')}` };
+  if (!results.length) return { ok: false, reason: 'every step was skipped: nothing ran' };
   return { ok: true, reason: '' };
 }
 
@@ -53,24 +53,26 @@ function spawnStep(step) {
 }
 
 function main() {
-  const available = ['node', 'bash', 'shellcheck'].filter((tool) => isAvailable(tool));
+  // node steps run through process.execPath, so this Node is always there: probing it on PATH would skip them wrongly.
+  const available = ['node', ...['bash', 'shellcheck'].filter((tool) => isAvailable(tool))];
   const { run, skipped } = plan(available);
   for (const step of skipped) console.log(skipNote(step, available.includes(step.needs) ? '' : step.needs));
-  const verdict = judge(run.map((s) => ({ name: s.name, status: 'ok' })));
+  const results = [];
+  for (const step of run) {
+    console.log(`\n> ${step.name}`);
+    const r = spawnStep(step);
+    results.push({ name: step.name, status: !r.error && r.status === 0 ? 'ok' : 'failed' });
+    if (r.error || r.status !== 0) {
+      console.error(`\n${step.name} failed`);
+      break;
+    }
+  }
+  const verdict = judge(results);
   if (!verdict.ok) {
     console.error(`\n${verdict.reason}`);
     return 1;
   }
-  for (const step of run) {
-    console.log(`\n> ${step.name}`);
-    const r = spawnStep(step);
-    if (r.error || r.status !== 0) {
-      console.error(`\n${step.name} failed`);
-      return 1;
-    }
-  }
-  const count = `all ${run.length} check${run.length === 1 ? '' : 's'} passed`;
-  console.log(`\n${skipped.length ? `${count}, ${skipped.length} skipped` : count}`);
+  console.log(`\nall ${run.length} check${run.length === 1 ? '' : 's'} passed${skipped.length ? `, ${skipped.length} skipped` : ''}`);
   return 0;
 }
 
