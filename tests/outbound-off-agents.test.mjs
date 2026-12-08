@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { renderAntigravityAgent } from '../scripts/lib/adapters/antigravity.mjs';
+import { renderOpenCodeAgent } from '../scripts/lib/adapters/opencode-v2.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NAMES = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -87,8 +89,7 @@ test('outbound on: the research subagent keeps the web tools it had', () => {
   }
 });
 
-test('--project: outbound off drops the web tools from the repository subagents too', () => {
-  const agents = (flags) => {
+test('--project: outbound off drops the web tools from the repository subagents too', () => {  const agents = (flags) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-web-'));
     const repo = path.join(home, 'repo');
     fs.mkdirSync(repo);
@@ -98,4 +99,13 @@ test('--project: outbound off drops the web tools from the repository subagents 
   };
   for (const text of agents(['--network', 'off'])) assert.deepEqual(grantsWeb(text), [], 'a project agent keeps a web tool');
   assert.match(agents([]).find((t) => /name: research/.test(t)), /"web"/);
+});
+
+// Both renderers are exported: an older two-argument call must still mean "web on", never the outbound-off output.
+test('the agent renderers keep web tools when called without the web argument', () => {
+  const agent = { name: 'research', access: 'read-only', tier: 'balanced', description: 'research', body: 'body' };
+  assert.match(renderAntigravityAgent(agent, null), /^- search_web$/m);
+  assert.match(renderAntigravityAgent(agent, null, true), /^- read_url_content$/m);
+  assert.match(renderOpenCodeAgent(agent, null), /^\s*webfetch:\s*allow$/m);
+  assert.doesNotMatch(renderOpenCodeAgent(agent, null), /webfetch:\s*deny/);
 });

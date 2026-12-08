@@ -13,8 +13,8 @@ const TOOLS = {
 };
 const WEB = ['search_web', 'read_url_content'];
 
-// Web tools are dropped when other outbound calls are off.
-export function renderAntigravityAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderAntigravityAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const tools = [...TOOLS[agent.access], ...(agent.name === 'research' && web ? WEB : [])];
   return [

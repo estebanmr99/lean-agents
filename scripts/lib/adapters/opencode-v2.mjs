@@ -18,8 +18,8 @@ const PERMISSIONS = {
   'read-write': [],
 };
 
-// Web tools are dropped when other outbound calls are off.
-export function renderOpenCodeAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderOpenCodeAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const m = modelFor(profile, tier);
   const lines = ['---', `# ${OWNED_MARK} (tier: ${tier})`, `description: ${agent.description}`, 'mode: subagent'];
