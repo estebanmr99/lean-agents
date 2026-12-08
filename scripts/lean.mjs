@@ -523,9 +523,9 @@ const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(
 // planned only when something is missing or stale. `prior` is empty outside --update (a plain re-run repeats everything) and
 // after a lean-agents upgrade (a release can change a step's arguments without moving a pin).
 const REPEATABLE = (a) => (a[0] === 'claude' && a[1] === 'plugin' && (a[2] === 'install' || (a[2] === 'marketplace' && a[3] === 'add')))
-  || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a[3] === 'add');
-const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run.length && c.run.every(REPEATABLE)
-  && !behind.has(c.tool) && !behind.has(`${c.tool}-cli`) // the Orca skill's pin is orca-cli
+  || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a.some((x) => /^skills(@|$)/.test(x)) && a.includes('add'));
+const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.every(REPEATABLE)
+  && !behind.has(c.tool) && !behind.has(`${c.tool}-cli`) // the Orca skill's pin is orca-cli; pinTool() has no mapping for it
   && prior?.some((r) => r.ok && r.desc === c.desc));
 
 function prereqCommands(o, behind = new Set()) {

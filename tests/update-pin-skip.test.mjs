@@ -24,9 +24,11 @@ function sandbox() {
   return { home, bin, log };
 }
 const lean = (s, args) => {
+  // Keep the rest of PATH: Windows needs System32 (cmd.exe) to run the .cmd stubs. Windows spells the key `Path`.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
   const r = spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--no-core', '--no-bun', '--no-gh', ...args], {
     encoding: 'utf8', timeout: 180000,
-    env: { ...process.env, PATH: [s.bin, path.dirname(process.execPath)].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath },
+    env: { ...env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;
@@ -101,6 +103,31 @@ test('a plain re-run without --update still runs everything', () => {
     lean(s, args);
     assert.match(calls(s), ranCaveman);
     assert.match(calls(s), ranPonytail);
+  } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
+});
+
+// lean.mjs runs main() on import, so evaluate just these two declarations from its source.
+const pinSkip = new Function(`${/^const REPEATABLE = [\s\S]*?\n\n/m.exec(fs.readFileSync(LEAN, 'utf8').replace(/\r\n/g, '\n'))[0]}return pinSkip;`)();
+
+test('only Skills CLI npx steps are skipped; another npx add, or a step with no run, is not', () => {
+  const skip = (argv) => pinSkip({ tool: 't', desc: 'd', ...(argv && { run: [argv] }) }, new Set(), [{ desc: 'd', ok: true }]);
+  assert.equal(skip(['npx', '-y', 'skills@1.8.1', 'add', 'repo']), true);
+  assert.equal(skip(['npx', '-y', 'other-cli@1.0.0', 'add', 'repo']), false);
+  assert.equal(skip(undefined), false);
+});
+
+test('a pinned step that is not repeatable still runs on --update', () => {
+  const s = sandbox();
+  try {
+    const skill = path.join(s.home, '.agents', 'skills', 'i-have-adhd', 'SKILL.md'); // the stub claude installs no copy
+    fs.mkdirSync(path.dirname(skill), { recursive: true });
+    fs.writeFileSync(skill, '---\ndisable-model-invocation: true\n---\n');
+    lean(s, ['--agents', 'claude', '--tools', 'i-have-adhd']);
+    const LOAD = 'Let agents load the i-have-adhd skill';
+    assert.ok(readState(s).commands.some((c) => c.desc === LOAD && c.ok));
+    const plan = planned(s);
+    assert.ok(plan.includes(LOAD) && !plan.includes('i-have-adhd plugin'), plan.join('; '));
+    assert.match(lean(s, ['--update']), new RegExp(LOAD));
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 
