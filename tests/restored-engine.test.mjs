@@ -6,7 +6,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { listProcesses, opencodeRunning } from '../scripts/lib/opencode-service.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -14,7 +13,7 @@ const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'lean-no-n
 const run = (home, args, extra = {}) => {
   const { input, ...vars } = extra;
   return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], {
-    encoding: 'utf8', input, env: { ...env, HOME: home, ...vars, ...(vars.LEAN_AGENTS_TEST && 'OPENCODE' in process.env && { OPENCODE: '' }) },
+    encoding: 'utf8', input, env: { ...env, HOME: home, ...vars },
   });
 };
 const statePath = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
