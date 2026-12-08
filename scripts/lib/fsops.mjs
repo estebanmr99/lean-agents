@@ -269,6 +269,8 @@ export function revertJsonEdits(text, applied) {
   // Drop containers lean-agents created that are now empty.
   const parents = applied.flatMap((e) => e.createdParents ?? []).sort((a, b) => b.length - a.length);
   for (const p of parents) {
+    // A keepEmpty container (the Copilot harness rejects a file without mcpServers) is not dropped as our leftover.
+    if (applied.some((e) => e.keepEmpty?.some((key) => samePath(key, p)))) continue;
     const v = getAt(text, p);
     const empty = Array.isArray(v) ? v.length === 0 : v && typeof v === 'object' && Object.keys(v).length === 0;
     if (empty) text = applyEdits(text, modify(text, p, undefined, FORMAT));
@@ -510,6 +512,8 @@ export function apply(planned, backupDir, home, roots = [home], entries = []) {
     const kept = p.inherit;
     const made = kept ? { created: !!kept.created, backup: kept.backup ?? null, dirs: kept.dirs ?? dirs } : { created: p.before === null, backup, dirs };
     entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: kept?.noRestore || p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
+    // applied comes from plan() before keepEmpty is known: carry it onto every edit so revertJsonEdits keeps the container.
+    for (const e of entries.at(-1).applied ?? []) if (p.keepEmpty && e.keepEmpty !== p.keepEmpty) e.keepEmpty = p.keepEmpty;
     fs.writeFileSync(p.path, p.after, p.kind === 'file' ? { mode: 0o600 } : undefined);
   }
   return entries;
@@ -643,15 +647,15 @@ export function undo(entries, roots = []) {
       report.push(['restored', e.path]);
     } else if (e.kind === 'json') {
       let text = revertJsonEdits(now, e.applied ?? []);
+      // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
+      for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       const left = parse(text, [], { allowTrailingComma: true });
-      if (e.created && left && typeof left === 'object' && !Object.keys(left).length) {
+      if (e.created && !e.keepEmpty?.length && left && typeof left === 'object' && !Object.keys(left).length) {
         fs.rmSync(e.path);
         report.push(['removed', e.path]);
         removeEmptyDirs(e.dirs);
         continue;
       }
-      // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
-      for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       fs.writeFileSync(e.path, text);
       report.push(['reverted our keys', e.path]);
     } else if (e.kind === 'block') {
