@@ -8,16 +8,16 @@ Cómo desplegar lean-agents en un equipo para que todos compartan las mismas reg
 
 ## 1. Fijar una versión para todo el equipo
 
-No dejes que los compañeros elijan versiones por su cuenta, ya que esto puede introducir versiones de reglas o herramientas distintas entre máquinas. En su lugar, pon una versión exacta en las instrucciones del equipo o en los scripts del proyecto y úsala en cada comando de esta guía (`npx lean-agents@<versión>`; los ejemplos siguientes muestran `latest`, que solo trae la versión publicada actual):
+No dejes que los compañeros elijan versiones por su cuenta, ya que esto puede introducir versiones de reglas o herramientas distintas entre máquinas. En su lugar, pon una versión exacta en las instrucciones del equipo o en los scripts del proyecto y úsala en cada comando de esta guía: sustituye `<version>` de abajo por esa versión exacta.
 
 ```bash
-npx lean-agents@latest --project . --dry-run
+npx lean-agents@<version> --project . --dry-run
 ```
 
 Revisa primero con `--dry-run` para inspeccionar cada acción planeada sin tocar archivos. Tras revisarlo, aplica el plan:
 
 ```bash
-npx lean-agents@latest --project .
+npx lean-agents@<version> --project .
 ```
 
 PowerShell utiliza el mismo comando.
@@ -48,7 +48,7 @@ El estado del equipo se guarda localmente en `~/.config/lean-agents/projects/`, 
 Las herramientas opcionales (como Serena o Playwright) se pueden incluir durante la configuración con `--project` mediante `--tools`:
 
 ```bash
-npx lean-agents@latest --project . --tools serena,playwright
+npx lean-agents@<version> --project . --tools serena,playwright
 ```
 
 ## 3. Incorporación del equipo y comprobación con `--doctor`
@@ -56,14 +56,14 @@ npx lean-agents@latest --project . --tools serena,playwright
 Cuando un compañero descarga la rama con `git pull`, recibe las reglas del repositorio, subagentes y configuraciones MCP. Cada integrante instala luego las herramientas locales necesarias:
 
 ```bash
-npx lean-agents@latest --dry-run
-npx lean-agents@latest
+npx lean-agents@<version> --dry-run
+npx lean-agents@<version>
 ```
 
 Después, cada miembro del equipo comprueba su instalación con `--doctor`:
 
 ```bash
-npx lean-agents@latest --doctor
+npx lean-agents@<version> --doctor
 ```
 
 ### Qué significan los estados de doctor
@@ -74,7 +74,7 @@ npx lean-agents@latest --doctor
 | `note` | Solo información (por ejemplo, guía sobre la shell, avisos de Node del proyecto o ajustes manuales). | Ninguna (solo información, nada que corregir). |
 | `changed` | Un archivo, versión o ajuste difiere del estado instalado (por ejemplo, un archivo de reglas editado localmente tras la instalación, o una desviación de versión que indica una actualización disponible). | Revisa el cambio. Las modificaciones locales son válidas si son intencionadas; de lo contrario, ejecuta `--update`. |
 | `error` | Una herramienta requerida, binario, registro MCP o comando falló o no se encuentra, o falta un archivo gestionado. | Revisa el detalle del error reportado y reinstala o corrige el requisito que falte. |
-| `missing` | lean-agents no está instalado en esta máquina (`not installed (run the installer)`). | Ejecuta la instalación (`npx lean-agents@latest`). |
+| `missing` | lean-agents no está instalado en esta máquina (`not installed (run the installer)`). | Ejecuta la instalación (`npx lean-agents@<version>`). |
 
 También puedes pasar `--json` a `--doctor` para obtener una salida estructurada en scripts o comprobaciones automáticas.
 
@@ -87,7 +87,7 @@ Si los integrantes del equipo trabajan en máquinas corporativas detrás de un p
 - Añade `--network off` (o `--privacy strict`) si la telemetría saliente, comprobaciones automáticas de actualización o peticiones de red externas están restringidas por la política de la empresa:
 
 ```bash
-npx lean-agents@latest --project . --network off
+npx lean-agents@<version> --project . --network off
 ```
 
 ## 5. Actualizaciones en el equipo (`--update`)
@@ -96,8 +96,8 @@ Para actualizar al equipo a una versión más reciente de lean-agents:
 
 1. **El encargado actualiza el repositorio:**
    ```bash
-   npx lean-agents@latest --project . --update --dry-run
-   npx lean-agents@latest --project . --update
+   npx lean-agents@<version> --project . --update --dry-run
+   npx lean-agents@<version> --project . --update
    git add AGENTS.md .github .cursor .vscode
    git commit -m "chore: update lean-agents to <version>"
    git push
@@ -106,12 +106,12 @@ Para actualizar al equipo a una versión más reciente de lean-agents:
 2. **Los compañeros actualizan su entorno local:**
    Tras hacer `git pull`, cada miembro ejecuta:
    ```bash
-   npx lean-agents@latest --update --dry-run
-   npx lean-agents@latest --update
-   npx lean-agents@latest --doctor
+   npx lean-agents@<version> --update --dry-run
+   npx lean-agents@<version> --update
+   npx lean-agents@<version> --doctor
    ```
 
 Para eliminar todas las configuraciones añadidas por lean-agents, ejecuta la misma versión fijada con la que instaló el equipo (la del paso 1):
 ```bash
-npx lean-agents@latest --project . --uninstall
+npx lean-agents@<version> --project . --uninstall
 ```

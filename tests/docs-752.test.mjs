@@ -1,7 +1,8 @@
 // Docs audit (#748, 2.4.0): links, pins and tables in the docs stay true to the code.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,10 +42,11 @@ for (const [doc, readme] of [['docs/team-rollout.md', 'README.md'], ['docs/team-
 }
 
 test('every README flag appears in --help', () => {
-  const help = execFileSync(process.execPath, [join(ROOT, 'scripts', 'lean.mjs'), '--help'], { encoding: 'utf8' });
+  const help = execFileSync(process.execPath, [join(ROOT, 'scripts', 'lean.mjs'), '--home', mkdtempSync(join(tmpdir(), 'lean-help-')), '--help'], { encoding: 'utf8' });
   const inHelp = (flag) => new RegExp(`(?<![\\w-])${flag}(?![\\w-])`).test(help);
-  // Not engine flags: the diagnostic ones, a bench fixture, what lean-agents does not support and the id the
-  // Context Mode MCP client passes on Windows.
+  // Not engine flags: the diagnostic ones (`--help`, `--home`, `--preset`), out-of-scope features the READMEs
+  // list as unsupported (`--adopt`, `--migrate`, `--everything`), the bench fixture `--quick` and the id the
+  // Context Mode MCP client passes on Windows (`--agent opencode`).
   const HISTORICAL = new Set(['--help', '--home', '--preset', '--adopt', '--migrate', '--everything', '--quick', '--agent']);
   const unknown = [];
   for (const readme of ['README.md', 'README.es.md']) {
@@ -90,12 +92,12 @@ test('manual-install lean-update tag matches package.json', () => {
   assert.deepEqual([...new Set(tags)], [`v${pkg.version}`]);
 });
 
-// The rollout guide uses `@<version>`/`latest`, never a fixed release or a pre-2.0.0 one, and the commit message
-// names a placeholder, not a release.
-test('team-rollout never pins a fixed release', () => {
+// The rollout guide pins one version: `@<version>` everywhere, never `@latest` or a fixed release, and the commit
+// message names the placeholder too.
+test('team-rollout pins a version, never @latest or a release', () => {
   const stale = [];
   for (const f of ['docs/team-rollout.md', 'docs/team-rollout.es.md']) {
-    for (const m of read(f).matchAll(/lean-agents@\d+\.\d+\.\d+/g)) stale.push(`${f}: ${m[0]}`);
+    for (const m of read(f).matchAll(/lean-agents@(?:latest|\d+\.\d+\.\d+)/g)) stale.push(`${f}: ${m[0]}`);
     for (const m of read(f).matchAll(/lean-agents to \d+\.\d+\.\d+/g)) stale.push(`${f}: ${m[0]}`);
   }
   assert.deepEqual(stale, []);

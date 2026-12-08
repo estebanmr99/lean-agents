@@ -336,7 +336,7 @@ Dated historical verification records below (pre-2.0.0 rows may reference Linux 
 
 ## Agent install and uninstall (historical — removed in 2.0.0)
 
-Historical, no action (recorded 2026-11-12): the input for `--adopt`, which was removed in 2.0.0. Its **VERIFY** marks are kept as part of the record.
+Historical, no action (recorded 2026-11-12): the input for `--adopt`, which was removed in 2.0.0. Its unproven items are kept as part of the record.
 
 `--install-agent` and `--uninstall-agent` were removed in v2.0.0 (#663); kept as historical verification notes from 2026-11-12.
 
@@ -521,7 +521,7 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 
 ## Migration sources (historical — `--migrate` removed in 2.0.0)
 
-Historical, no action (recorded 2026-11-05): `--migrate` reads nothing today, so its **VERIFY** marks are kept as part of the record.
+Historical, no action (recorded 2026-11-05): `--migrate` reads nothing today, so its unproven items are kept as part of the record.
 
 `--migrate`, OpenCode 1.x, and Copilot CLI were removed in v2.0.0 (#663); this section is kept as historical reference from 2026-11-05.
 
@@ -676,7 +676,7 @@ Session 45 (agent-first updates, #45):
 
 ## OpenCode 1.x + 2.x side by side (historical — removed in 2.0.0)
 
-Historical, no action (spike records, 2026-11-13 to 2026-11-19): OpenCode 1.x is unsupported, so its **VERIFY** marks are kept as part of the record.
+Historical, no action (spike records, 2026-11-13 to 2026-11-19): OpenCode 1.x is unsupported, so its unproven items are kept as part of the record.
 
 OpenCode 1.x and `--upgrade-agent` were removed in v2.0.0 (#663); kept as historical spike records from 2026-11-13 to 2026-11-19.
 
@@ -747,7 +747,7 @@ Source: `tests/spike-opencode-side.sh` / `.ps1`, job `spike-opencode-side` (now 
 
 ## OpenCode 1.x to 2.x: where things live (historical — removed in 2.0.0)
 
-Historical, no action (recorded 2026-11-18): the 1.x upgrade path is gone, so its **VERIFY** mark is kept as part of the record.
+Historical, no action (recorded 2026-11-18): the 1.x upgrade path is gone, so its unproven item is kept as part of the record.
 
 OpenCode 1.x and `--upgrade-agent opencode` were removed in v2.0.0 (#663); kept as historical reference from 2026-11-18.
 
@@ -810,7 +810,7 @@ Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (
 
 ## Fresh-machine workflow (historical — removed in 2.0.0, #179 PR6, 2026-11-18)
 
-Historical, no action: `fresh-machine.yml` is gone, so its **VERIFY** notes are kept as part of the record.
+Historical, no action: `fresh-machine.yml` is gone, so its unproven notes are kept as part of the record.
 
 `fresh-machine.yml` and `--everything` were removed in v2.0.0 (#663); kept as historical notes.
 
@@ -842,7 +842,7 @@ Historical, no action: `fresh-machine.yml` is gone, so its **VERIFY** notes are 
 
 ## Agent CLI upgrades within a major (historical — removed in 2.0.0, #182 PR3, 2026-11-18)
 
-Historical, no action (recorded 2026-11-18): `--upgrade-agent` is gone, so its **VERIFY** notes are kept as part of the record.
+Historical, no action (recorded 2026-11-18): `--upgrade-agent` is gone, so its unproven notes are kept as part of the record.
 
 Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as historical notes.
 
@@ -854,7 +854,7 @@ Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as histo
 
 ## Summary page (historical — removed in 2.0.0, #181 PR3, 2026-11-18)
 
-Historical, no action (recorded 2026-11-18): `--summary` is gone, so its **VERIFY** note is kept as part of the record.
+Historical, no action (recorded 2026-11-18): `--summary` is gone, so its unproven note is kept as part of the record.
 
 `--summary` was removed in v2.0.0 (#663); kept as historical notes.
 
@@ -908,7 +908,7 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
 
 ## Release gate checkout check (historical — `scripts/release-gate.sh` removed in 2.0.0, #587, 2026-11-27)
 
-Historical, no action (recorded 2026-11-27): the script is gone, so its **VERIFY** marks are kept as part of the record.
+Historical, no action (recorded 2026-11-27): the script is gone, so its unproven items are kept as part of the record.
 
 - `scripts/release-gate.sh` runs from its own checkout (`cd` to the script's root) and uses these git features. Minimum versions, checked 2026-11-28 in the tagged git man pages (coordinator-verified):
   - `git rev-parse --show-toplevel` (git 1.7.0; #542): <https://github.com/git/git/blob/v1.7.0/Documentation/git-rev-parse.txt> lists `--show-toplevel`; the v1.6.6 page does not (both fetched 2026-11-28)
