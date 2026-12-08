@@ -137,7 +137,7 @@ test('Antigravity IDE and app rows never list antigravity-cli and isolate their 
 
 test('agy self-update newer than pin is ok, never a failure, and never downgraded', () => {
   const pin = PINS['antigravity-cli-win'].version;
-  assert.match(pin, /^1\.5\.\d+$/);
+  assert.equal(pin, '1.5.26');
 
   const newer = planHarnesses({
     update: true,

@@ -16,7 +16,7 @@ import { preset } from '../scripts/lib/network.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('the AGENT_IDS list is the 2.2.11 tarball one and every MCP client maps to an id or none', () => {
-  assert.deepEqual(CTX_AGENT_IDS, ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode', 'omp']);
+  assert.deepEqual(CTX_AGENT_IDS, ['claude-code', 'codex', 'gemini', 'qwen', 'copilot-cli', 'vscode', 'kiro', 'zcode', 'pi', 'opencode']);
   assert.equal(agentFor('vscode'), 'vscode');
   assert.equal(agentFor('opencode'), 'opencode');
   assert.equal(agentFor('claude'), 'claude-code');
