@@ -40,7 +40,7 @@ function fileState(value, fsx) {
 // Read at import, before isolate() points HOME and USERPROFILE at --home: os.homedir() at call time would be the temp home.
 const REAL_HOME = os.homedir();
 
-// %APPDATA% is only used for the real home or a directory inside it, so --home never writes outside the temp dir.
+// %APPDATA% is only used for the real home (captured at import) or a directory inside it, so --home never writes outside the temp dir.
 export function winAppData({ home, env }) {
   if (env.APPDATA) {
     const resolvedHome = path.resolve(home);

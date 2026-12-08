@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadCore } from '../scripts/lib/render.mjs';
 import { plan } from '../scripts/lib/fsops.mjs';
 import { npmSpec, PINS } from '../scripts/lib/pins.mjs';
@@ -17,9 +17,7 @@ import {
 import { antigravityAdapter } from '../scripts/lib/adapters/antigravity.mjs';
 import { cursorServers } from '../scripts/lib/adapters/cursor.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
-import { pathToFileURL } from 'node:url';
 import { winAppData } from '../scripts/lib/trust.mjs';
-import { isolate } from '../scripts/lib/system.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = loadCore(ROOT);
@@ -119,6 +117,7 @@ test('antigravity keeps serena args intact: --project-from-cwd stays last', (t) 
   const want = localServer(CORE, 'serena').command;
   assert.deepEqual(value, { command: 'uvx', args: want.slice(1) });
   assert.equal(value.args.at(-1), '--project-from-cwd');
+  assert.deepEqual(value.args.slice(-3, -1), ['--context', CORE.mcp.serena.context.default]);
 });
 
 test('cursor serena entry splits the shared localServer command into command and args', () => {
@@ -129,8 +128,8 @@ test('cursor serena entry splits the shared localServer command into command and
 });
 
 // Row 5 (P3): %APPDATA% must follow the real home, and isolate() moves HOME before adapters run, so comparing
-// os.homedir() at call time sent a temp --home run to the real %APPDATA%. The helper runs in a child with a hand-built
-// os object, standing in for import order: REAL_HOME captured before isolate, call after it.
+// os.homedir() at call time sent a temp --home run to the real %APPDATA%. The probe child imports the real os module
+// and sets HOME/USERPROFILE before it loads the helper, so the captured home is not the one the adapters see.
 test('winAppData compares the home captured at import, not the one isolate() moved', async (t) => {
   const scratch = tmp(t);
   const appData = path.join(tmp(t), 'AppData'); // outside the temp home, like a real %APPDATA%
@@ -151,12 +150,13 @@ test('winAppData compares the home captured at import, not the one isolate() mov
   `);
   const { execFileSync } = await import('node:child_process');
   const out = JSON.parse(execFileSync(process.execPath, [probe], {
-    env: { PATH: process.env.PATH, APPDATA: appData }, // HOME is set inside the probe, before it imports the helper
+    env: { ...process.env, APPDATA: appData }, // Windows needs SystemRoot/WINDIR/TEMP from the parent
   }));
   assert.deepEqual(out, { real: appData, temp: path.join(home, 'AppData', 'Roaming') });
 });
 
-// Stubbed platform: the Windows branch of each writer. The APPDATA in the environment is the temp home's own.
+// Stubbed platform: the Windows branch of each writer, as the engine calls it after isolate(). The probe test above
+// covers isolate() itself; this one only checks where the writers land.
 const win32Env = (t) => {
   const home = tmp(t);
   const appData = path.join(home, 'AppData', 'Roaming');
@@ -171,7 +171,7 @@ const win32Env = (t) => {
   return { home, appData };
 };
 
-test('win32 writers put ponytail and VS Code under the temp home %APPDATA%, not the real one', (t) => {
+test('win32 writers put ponytail and VS Code under the temp home %APPDATA%', (t) => {
   const { home, appData } = win32Env(t);
   const { actions } = opencodeV2Adapter({
     home, core: CORE, profile: null,
@@ -198,8 +198,9 @@ test('win32 configPath prefers opencode.jsonc, then opencode.json, then jsonc', 
   assert.equal(configPath(WIN_DIR), path.join(WIN_DIR, 'opencode.jsonc'));
 });
 
-test('win32 serverDcpSpecs reads opencode.jsonc then opencode.json and keeps matching specs', (t) => {
-  const dir = path.join(tmp(t), 'opencode');
+test('win32 serverDcpSpecs reads opencode.jsonc then opencode.json and keeps matching specs', () => {
+  const win = path.win32.join(WIN_DIR, 'client'); // the win32 shape; the helper still joins with the host separator
+  const dir = path.join(WIN_DIR, 'client');
   const jsonc = path.join(dir, 'opencode.jsonc');
   const json = path.join(dir, 'opencode.json');
   const fsx = memfs({ [jsonc]: JSON.stringify({ plugin: [`${DCP}@1.2.3`, DCP, 'other@1'] }) });
@@ -209,6 +210,7 @@ test('win32 serverDcpSpecs reads opencode.jsonc then opencode.json and keeps mat
   assert.deepEqual(serverDcpSpecs(dir, jsoncFirst), []);
   assert.deepEqual(serverDcpSpecs(dir, memfs({ [json]: JSON.stringify({ plugins: [`${DCP}@2.0.0`] }) })), [`${DCP}@2.0.0`]);
   assert.deepEqual(serverDcpSpecs(dir, memfs({})), []);
+  assert.equal(path.win32.basename(path.win32.join(win, 'opencode.jsonc')), 'opencode.jsonc');
 });
 
 test('win32 dcpPluginEdit targets the plugins key with the pinned spec', () => {
@@ -218,10 +220,12 @@ test('win32 dcpPluginEdit targets the plugins key with the pinned spec', () => {
   assert.deepEqual(edit.legacy, [`${DCP}@latest`, DCP]);
 });
 
+// A model carrying the config path of a Windows dir comes back byte for byte; edit.path stays a JSON key path.
 test('win32 profileEdits writes only the keys it has: no model, no agents entry', () => {
+  const model = path.win32.join(WIN_DIR, 'models', 'local');
   assert.deepEqual(profileEdits(null), []);
   assert.deepEqual(profileEdits({ context_window: 200000 }), []);
-  assert.deepEqual(profileEdits({ main_model: 'p/quota' }), [{ path: ['model'], value: 'p/quota', mode: 'setIfAbsent' }]);
+  assert.deepEqual(profileEdits({ main_model: model, primary: {} }), [{ path: ['model'], value: model, mode: 'setIfAbsent' }]);
 });
 
 // Server paths can differ from the adapter's on macOS (case-insensitive fs, symlinks), so join the server dir from the
@@ -232,8 +236,8 @@ const fakeFs = (dir, files) => {
   return memfs(out);
 };
 
-test('win32 dcpTuiActions repairs every file holding the duplicate', (t) => {
-  const dir = path.join(tmp(t), 'opencode');
+test('win32 dcpTuiActions repairs every file holding the duplicate', () => {
+  const dir = path.join(WIN_DIR, 'tui');
   const acts = dcpTuiActions(dir, {
     fsx: fakeFs(dir, {
       'opencode.jsonc': JSON.stringify({ plugin: [npmSpec('opencode-dcp')] }),
@@ -241,7 +245,7 @@ test('win32 dcpTuiActions repairs every file holding the duplicate', (t) => {
       'tui.json': JSON.stringify({ plugin: [DCP] }),
     }),
   });
-  assert.deepEqual(acts.map((a) => path.basename(a.path)), ['cli.json', 'tui.json']);
+  assert.deepEqual(acts.map((a) => path.win32.basename(a.path)), ['cli.json', 'tui.json']);
   assert.deepEqual(acts[0].edits.map((e) => [e.path, e.value]), [[['plugins'], DCP]]);
   assert.deepEqual(acts[1].edits.map((e) => [e.path, e.value]), [[['plugin'], DCP]]);
 });
