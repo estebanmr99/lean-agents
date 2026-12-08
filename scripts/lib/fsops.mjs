@@ -444,7 +444,7 @@ export function tilde(text, home, platform = process.platform) {
   // The home may end the text or be followed by a space, quote or sentence period, not by a name character (#717).
   // Also after a Windows long-path prefix `\\?\` or `//?/` (#541), which the boundary rule would otherwise block.
   const pos = String.raw`(?:(?<=//)|(?<=//\?/)|(?<=\\\\\?\\)|(?<![\\/\w.-]))`;
-  for (const h of new Set([home, home.replace(/\\/g, '/')])) out = out.replace(new RegExp(`${pos}${esc(h)}${String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_-])`}`, platform === 'win32' ? 'giu' : 'gu'), '~');
+  for (const h of new Set([home, home.replace(/\\/g, '/')])) out = out.replace(new RegExp(`${pos}${esc(h)}${String.raw`(?=[\\/\s'"\x60),;:!?\]}>]|$|\.(?:\s|$))`}`, platform === 'win32' ? 'giu' : 'gu'), '~');
   return out;
 }
 

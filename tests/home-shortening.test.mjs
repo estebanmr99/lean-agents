@@ -46,4 +46,10 @@ test('#717: tilde shortens a bare home at the end of the text or before a space,
   assert.equal(tilde('/opt/meow/x', '/opt/me', 'darwin'), '/opt/meow/x');
   assert.equal(tilde('/opt/meé/x in /opt/me.', '/opt/me', 'darwin'), '/opt/meé/x in ~.'); // literal-tilde: explicit darwin contract
   assert.equal(homeRel('c:' + home.slice(2) + '\\x', home, 'win32'), '~\\x'); // literal-tilde: explicit win32 contract
+  const lower = 'c:' + home.slice(2);
+  assert.equal(tilde(home + '\\x', lower, 'win32'), '~\\x'); // literal-tilde: explicit win32 contract (lowercase home, uppercase path)
+  assert.equal(homeRel(home + '\\x', lower, 'win32'), '~\\x'); // literal-tilde: explicit win32 contract
+  assert.equal(homeRel(home, lower, 'win32'), '~'); // literal-tilde: explicit win32 contract
+  assert.equal(tilde('run `cd /opt/me`', '/opt/me', 'darwin'), 'run `cd ~`'); // literal-tilde: explicit darwin contract
+  assert.equal(tilde('/opt/me+1/x /opt/me..bak /opt/me@x', '/opt/me', 'darwin'), '/opt/me+1/x /opt/me..bak /opt/me@x');
 });
