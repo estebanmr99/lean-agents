@@ -583,7 +583,8 @@ function prereqCommands(o, behind = new Set()) {
     for (const c of o.prior ?? []) {
       if (c.ok === false || !c.undo?.length || !nodeTools.has(c.tool)) continue;
       if (c.desc?.includes(`on Node ${o.moveLeanNodeFrom.version}`)) {
-        out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc });
+        // Carry the copy's own "is it there" probe: the undo below then finds the copy where it was installed.
+        out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc, ...(c.skipIfExists && { skipIfExists: c.skipIfExists }), ...(c.skipIfOutput && { skipIfOutput: c.skipIfOutput }) });
       }
     }
   }
@@ -947,8 +948,9 @@ async function install(o) {
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
         if (there) {
           if (!behind.has(c.tool)) continue;
-          // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
-          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
+          // Only a copy an earlier run installed is replaced; one the user put there stays theirs. An old Node copy's
+          // record holds the install desc, not the "remove ... from old Node" one.
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.removeCmdDesc ?? c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
           // Same masking as a plain step: the undo's argv and its own output can carry the home path and the user name.
           const undoBuf = [];
@@ -991,11 +993,13 @@ async function install(o) {
         else if (logFile && !ok) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
         refreshHashes(before);
         report.push({ desc: c.desc, ok, exit: codes.at(-1) ?? null });
-        if (!ok && !c.optional) errors.push(c.removeCmdDesc ? `could not remove the old ${c.desc}` : c.desc);
+        // An old Node copy's undo names the home path in its own desc; both the JSON list and the line carry that masking.
+        const why = c.removeCmdDesc ? redactText(`could not remove the old ${c.removeCmdDesc}`, { home: o.home }) : redactText(c.desc, { home: o.home });
+        if (!ok && !c.optional) errors.push(why);
         if (ui) ui.result(ok || c.optional, c.desc);
         else if (!ok && !c.optional && !logFile) console.log(c.removeCmdDesc
-          ? `  ! ${redactText(`could not remove the old ${c.desc}`, { home: o.home })}; left as it is.`
-          : `  ! failed: ${redactText(c.desc, { home: o.home })}. Run the command above by hand, then --doctor.`);
+          ? `  ! ${why}; left as it is.`
+          : `  ! failed: ${why}. Run the command above by hand, then --doctor.`);
         if (!ok && c.optional) {
           console.log(c.tool === 'gh' ? '! gh install failed; install it yourself (--no-gh skips it).'
             : c.tool === 'lean-update' ? '! lean-update skill failed to install; it is retried on the next --update.'

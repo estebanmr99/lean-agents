@@ -68,7 +68,12 @@ export function pinsAtPreviousTag(version, git = (args) => execFileSync('git', a
   try { tags = git(['tag', '--list', 'v*']).split('\n'); } catch (e) { console.log(`note: no tool-version table: git has no tags here (${e.code ?? e.message})`); return null; }
   const shallow = () => { try { return git(['rev-parse', '--is-shallow-repository']).trim() === 'true'; } catch { return false; } };
   const tag = previousTag(tags, version);
-  if (!tag && !tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) { console.log('note: no tool-version table: this checkout has no release tags (a shallow clone); the notes.md says so'); return SHALLOW_MARK; }
+  // No semver tags at all: a shallow clone explains it, a full clone simply has none (first release).
+  if (!tag && !tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) {
+    if (!shallow()) { console.log('note: no tool-version table: this checkout has no release tags'); return null; }
+    console.log('note: no tool-version table: this checkout has no release tags (a shallow clone); the notes.md says so');
+    return SHALLOW_MARK;
+  }
   try {
     return tag ? JSON.parse(git(['show', `${tag}:core/pins.json`])) : shallow() ? SHALLOW_MARK : null;
   } catch { return shallow() ? SHALLOW_MARK : null; } // shallow: the tag has no earlier pins here; otherwise a tag from before core/pins.json existed

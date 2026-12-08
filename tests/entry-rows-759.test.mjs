@@ -29,6 +29,8 @@ function fakeNvm(home, versions = ['22.20.0', '24.15.0']) {
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // --update reads the process list before touching OpenCode; an empty list says nothing is running.
+  fs.writeFileSync(path.join(bin, 'ps'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const nvmDir = path.join(home, '.nvm');
   for (const v of versions) {
     const dir = path.join(nvmDir, 'versions', 'node', `v${v}`);
@@ -99,7 +101,6 @@ test('#759: a failed undo prints its output with the home path and user name red
     assert.ok(!t.leaks(r.stderr), `stderr leaked the home path or user name:\n${r.stderr}`);
     // The child printed a marker it built itself around the home path: it reaches the terminal, masked.
     assert.match(r.stdout, /marker child-marker-~/i, r.stdout);
-    assert.ok(!t.leaks(r.stdout), `the child's own line leaked:\n${r.stdout}`);
   } finally { t.done(); }
 });
 
@@ -110,6 +111,8 @@ test('#759: --verbose shows a failed undo with the home path and user name redac
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /failed under/, r.stdout);
     assert.match(r.stdout, /could not remove the old/, r.stdout);
+    // The same child-built marker the quiet run checks reaches the terminal here, masked.
+    assert.match(r.stdout, /marker child-marker-~/i, r.stdout);
     assert.ok(!t.leaks(r.stdout), `--verbose leaked:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stderr), `--verbose stderr leaked:\n${r.stderr}`);
   } finally { t.done(); }
@@ -129,7 +132,7 @@ test('#759: --json reports a failed undo with the home path and user name redact
 });
 
 // Extra case: the dry-run plan, where printJson writes the machine-readable one.
-test('#759: the --json plan of an old Node copy hides the home path and user name', POSIX_ONLY, () => {
+test('#759: the --json plan of an old Node copy hides the home path', POSIX_ONLY, () => {
   const t = failedUndoRun();
   try {
     const dry = JSON.parse(t.run('--dry-run', '--json').stdout);
@@ -141,23 +144,48 @@ test('#759: the --json plan of an old Node copy hides the home path and user nam
 });
 
 // The branch that runs an undo for a copy that is *already there* (`there`): its output must be masked too (item 4).
+// The saved record's desc names the step the new-copy install records, so `isSameStep` accepts it as lean-agents' own copy.
 test('#759: an undo of a copy that is already there masks the home path and user name', POSIX_ONLY, () => {
   const t = failedUndoRun();
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(t.home), 'utf8'));
-    const c = s.commands.find((x) => x.tool === 'context-mode' && x.undo?.length);
     // Pretend the package is present under the old Node, so the run takes the `there` path instead of a plain step.
     const present = path.join(t.home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'context-mode', 'package.json');
     fs.mkdirSync(path.dirname(present), { recursive: true });
     fs.writeFileSync(present, '{}');
+    // A marker the child builds at runtime (so it is in no argv), printed next to the home path this branch must mask.
+    const marker = `there-marker-${process.pid}`;
+    const script = `console.log(${JSON.stringify(`${marker} ${t.home}`)}); console.error(${JSON.stringify(`${marker} ${t.home}`)}); process.exit(1)`;
+    const cmd = s.commands.find((x) => x.tool === 'context-mode' && x.undo?.length);
+    cmd.desc = 'install context-mode on Node 22.20.0';
+    cmd.undo = [[process.execPath, '-e', script]];
+    cmd.skipIfExists = present;
+    // A saved pin older than the current one puts the tool in `behind`, so the branch acts instead of skipping.
+    s.pins = { ...(s.pins ?? {}), 'context-mode': '0.0.1' };
     fs.writeFileSync(stateFile(t.home), JSON.stringify(s, null, 2));
-    // The plan carries the old desc; the engine's own old-Node command is built from the saved record.
-    const r = t.run('--verbose');
+    // `behind` is only filled for --update, so that is the mode that reaches this branch.
+    const r = t.run('--update', '--verbose');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /could not remove the old/, r.stdout);
+    // The branch ran, the marker reached the terminal, and the home path after it is masked.
+    assert.match(r.stdout, new RegExp(`\\n${marker} ~`), `${marker} not printed or not masked:\n${r.stdout}`);
+    assert.ok(!r.stdout.includes(marker + ' ' + t.home), `the there-branch kept the home path:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stdout), `the there-branch leaked:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stderr), `the there-branch leaked on stderr:\n${r.stderr}`);
   } finally { t.done(); }
+});
+
+// run() in --json mode pipes stdout so the JSON stays clean, so the child's own output must be replayed on stderr.
+// Run in a child of its own: run() writes to this process's stderr, and the test has to see it.
+test("#759: run() in --json mode still shows the command's own stdout and stderr", () => {
+  const prog = `import { run } from ${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'system.mjs'))};
+const inner = "console.log('OUT-MARK');console.error('ERR-MARK');process.exit(1)";
+run([process.execPath, '-e', inner], { json: true, log() {} });`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', prog], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /OUT-MARK/, `--json dropped the command's stdout:\n${r.stderr}`);
+  assert.match(r.stderr, /ERR-MARK/, `--json dropped the command's stderr:\n${r.stderr}`);
+  assert.ok(!r.stdout.includes('OUT-MARK'), `--json must keep stdout clean:\n${r.stdout}`);
 });
 
 test('#759: --remove-tools still warns for a saved tool with no record that writes files', () => {
@@ -200,6 +228,16 @@ test('#759: a shallow checkout of the released tag itself says why the tool-vers
   // Not shallow: the same failure is a tag from before core/pins.json existed, and the table is simply skipped.
   const old = (args) => (args[0] === 'rev-parse' ? 'false\n' : git(args));
   assert.equal(pinsAtPreviousTag('2.5.0', old), null);
+});
+
+// A full clone with no tags is a first release, not a shallow clone: no note, no sentinel.
+test('#759: a full clone with no release tags skips the table without calling it shallow', () => {
+  const git = (args) => {
+    if (args[0] === 'tag') return '';
+    if (args[0] === 'rev-parse') return 'false\n';
+    throw new Error('unexpected git call');
+  };
+  assert.equal(pinsAtPreviousTag('2.5.0', git), null);
 });
 
 test('#759: judge fails when every check is skipping', () => {

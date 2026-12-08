@@ -380,7 +380,8 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, captur
     : spawnFor(argv, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...allowedEnv(), ...env } });
   if (capture) {
     capture(r.stdout, r.stderr);
-  } else if (isSkills) {
+  } else if (piped) {
+    // Piped to keep stdout clean in --json mode, so the child's own output has to be replayed (stdout to stderr there).
     (json ? process.stderr : process.stdout).write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
   }
