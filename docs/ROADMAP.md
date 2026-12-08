@@ -71,7 +71,6 @@ Details in `CHANGELOG.md` and `audit-1.0.0.md`. Closed: the 0.8.0 audit issues (
 - [#180](https://github.com/estebanmr99/lean-agents/issues/180): install with the VS Code Copilot chat agent. Open: a logged-in run (`docs/vscode-agent-checklist.md`).
 - [#182](https://github.com/estebanmr99/lean-agents/issues/182): release train: update plan, agent CLI upgrades inside a major, `--update --undo`, self-updaters off.
 - [#160](https://github.com/estebanmr99/lean-agents/issues/160): npm publish through trusted publishing only. Open until the tag run proves it.
-- Launch: run `docs/launch.md` after the tag.
 
 ## 1.1.0 (released 2026-11-23)
 
@@ -155,5 +154,4 @@ Order matters: fix what a new visitor would hit first, then show it, then post.
 2. **After session 9:** the README shows each use case in a GIF, so a visitor sees it working in 10 seconds.
 3. **Directories and lists (low effort, lasting):** open PRs to curated lists for Claude Code, OpenCode and MCP; keep the GitHub topics current.
 4. **One write-up from real experience:** "Setting up coding agents on a corporate Windows PC behind a proxy". Issues #22, #25 and #28 are the material. Post it on dev.to or a blog and link the repo.
-5. **Posts from `docs/launch.md`:** r/ClaudeAI, r/opencodecli, LinkedIn, X; Show HN at `v1.0.0`. Read each subreddit's self-promotion rules first.
-6. **Measure:** check stars and `gh api repos/estebanmr99/lean-agents/traffic/views` a week after each step, and keep what worked.
+5. **Measure:** check stars and `gh api repos/estebanmr99/lean-agents/traffic/views` a week after each step, and keep what worked.
