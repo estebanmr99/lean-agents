@@ -71,7 +71,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
   if (version !== current) throw new Error(`version ${version} does not match package.json ${current}`);
   const releasePins = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'pins.json'), 'utf8')).pins;
-  for (const skill of ['lean-update', 'lean-team']) {
+  for (const skill of ['lean-update', 'setup-doctor', 'lean-team']) {
     const pinned = releasePins[skill]?.version;
     if (pinned !== `v${version}`) throw new Error(`core/pins.json ${skill} is ${pinned}, expected v${version}`);
   }

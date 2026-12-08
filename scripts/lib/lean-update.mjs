@@ -1,4 +1,4 @@
-// The lean-update skill (skills/lean-update) installed for every selected agent through the Skills CLI.
+// The skills that ship in this repo (skills/lean-update, skills/setup-doctor), installed for every selected agent through the Skills CLI.
 import { skillSource, skillsCli } from './pins.mjs';
 
 // Skills CLI `-a` name per lean-agents agent.
@@ -10,15 +10,19 @@ const SKILLS_AGENT = {
   antigravity: 'antigravity-cli',
 };
 
-// CI installs the skill from the checkout (LEAN_AGENTS_SKILL_SOURCE) because the pinned release tag does not exist before release.
-const source = () => process.env.LEAN_AGENTS_SKILL_SOURCE || skillSource('lean-update');
+// CI installs the skills from the checkout (LEAN_AGENTS_SKILL_SOURCE) because the pinned release tag does not exist before release.
+const source = (name) => process.env.LEAN_AGENTS_SKILL_SOURCE || skillSource(name);
 
-export const leanUpdateCommands = (agents) => [...new Set(agents.map((a) => SKILLS_AGENT[a]).filter(Boolean))].map((flag) => ({
-  tool: 'lean-update',
-  optional: true, // the pinned tag may not exist yet (before a release); the rest of the install still stands
-  desc: `lean-update skill for ${flag}`,
-  run: [['npx', '-y', skillsCli(), 'add', source(), '--skill', 'lean-update', '-a', flag, '-g', '-y']],
-  filesOnly: true,
-  // Without -a: `remove -a` keeps ~/.agents/skills while another agent may share that folder.
-  undo: [['npx', '-y', skillsCli(), 'remove', 'lean-update', '-g', '-y']],
-}));
+export const leanUpdateCommands = (agents, skills = ['lean-update']) => [...new Set(agents.map((a) => SKILLS_AGENT[a]).filter(Boolean))]
+  .flatMap((flag) => skills.map((name) => ({
+    tool: name,
+    optional: true, // the pinned tag may not exist yet (before a release); the rest of the install still stands
+    desc: `${name} skill for ${flag}`,
+    run: [['npx', '-y', skillsCli(), 'add', source(name), '--skill', name, '-a', flag, '-g', '-y']],
+    filesOnly: true,
+    // Without -a: `remove -a` keeps ~/.agents/skills while another agent may share that folder.
+    undo: [['npx', '-y', skillsCli(), 'remove', name, '-g', '-y']],
+  })));
+
+export const leanUpdateSkillCommands = (agents) => leanUpdateCommands(agents);
+export const setupDoctorCommands = (agents) => leanUpdateCommands(agents, ['setup-doctor']);

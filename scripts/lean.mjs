@@ -29,7 +29,7 @@ import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
 import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
-import { leanUpdateCommands } from './lib/lean-update.mjs';
+import { leanUpdateCommands, setupDoctorCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
 import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
@@ -508,7 +508,7 @@ function buildPlan(o) {
     commands.push(...r.commands.map((c) => ({ ...c, agent })));
     warnings.push(...(r.warnings ?? []));
   }
-  commands.push(...leanUpdateCommands(o.agents));
+  commands.push(...leanUpdateCommands(o.agents), ...setupDoctorCommands(o.agents));
   if (o.tools.includes('lean-team')) {
     actions.push(leanTeamRosterAction(o.home));
     commands.push(...leanTeamCommands(o.agents));
@@ -976,7 +976,7 @@ async function install(o) {
         else if (!ok && !c.optional && !logFile) console.log(`  ! failed: ${c.desc}. Run the command above by hand, then --doctor.`);
         if (!ok && c.optional) {
           console.log(c.tool === 'gh' ? '! gh install failed; install it yourself (--no-gh skips it).'
-            : c.tool === 'lean-update' ? '! lean-update skill failed to install; it is retried on the next --update.'
+            : c.tool === 'lean-update' || c.tool === 'setup-doctor' ? `! ${c.tool} skill failed to install; it is retried on the next --update.`
               : c.tool === 'bun' || c.tool === 'bun-path' ? '! Bun install failed; Context Mode will run on Node.'
                 : `! ${c.desc} failed; the rest of the install stands and --update retries it.`);
           optionalFailed.add(c.tool); ran.pop(); save(); continue;

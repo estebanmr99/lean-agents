@@ -22,6 +22,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 | Token usage reporting | ➖ | `opencode run --format json` (min 2.1.4; `type: "usage"` or `type: "step-finish"`) | ➖ |
 | EGM (`--tools egm`, experimental) | Claude plugin `egm@egm` at `#v0.1.1` | ➖ | Manual note only: install cannot be pinned; no command is run |
 | `lean-team` (`--tools lean-team`) | Skills CLI | Skills CLI + owned `/lean-team` command | Skills CLI |
+| `lean-update`, `setup-doctor` (default skills) | `setup-doctor` (#781) runs for every agent like `lean-update`: Skills CLI at the release tag (`estebanmr99/lean-agents#<tag>`), undone by `--uninstall`, and `scripts/release.mjs` refuses a release whose pin is not `v<version>`. It reads `npx -y lean-agents@<version> --doctor --json` and explains the statuses the doctor prints (`ok`, `error`, `missing`, `changed`, `note`, `skipped`). **VERIFY**: `tests/real-restored.sh` installs from the checkout only | `tests/setup-doctor-781.test.mjs` | 2026-12-08 |
 
 `--update` never upgrades harnesses installed by the user; `--update` and `--uninstall` manage only binaries recorded as lean-owned by `--install-harness`.
 ### Methodology and shared team skill

@@ -1,21 +1,30 @@
 ---
 name: setup-doctor
-description: Check a lean-agents install and propose exact fixes. Use when the user asks if lean-agents works, a tool seems missing, or something stopped loading after an update.
+description: Check a lean-agents install and propose exact fixes. Use when the user asks if lean-agents works, a tool seems missing, something stopped loading after an update, or before a fix or update.
 ---
 
 # setup-doctor
 
-1. Run the doctor. It changes nothing:
-   `curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/install.sh | bash -s -- --doctor`
-2. Read the table. Keep only lines marked `error`, `missing` or `changed`.
-3. For each line, say what it means in one sentence and give the exact fix:
-   - `changed` on a file you did not edit, or `i-have-adhd skill`: an update reset it. Fix: run the same command with `--update`.
-   - `missing` on a binary: name the install command from `docs/manual-install.md`.
-   - `error` on an MCP server or plugin: run the agent's own list command (`claude mcp list`, `copilot mcp list`, `agy mcp list`, `opencode debug config`) and quote the line that shows why.
-4. Ask before running any fix. Never edit a file marked `managed by lean-agents` by hand: `--update` rewrites it.
-5. Report what passed, what you fixed and what still needs the user, such as logging in.
+Read only. The engine (`scripts/lean.mjs`) is the only thing that changes files; this skill reads `--doctor` and proposes its own flags.
+
+Run `npx -y lean-agents@<version> --doctor --json` (the latest release tag, like `lean-update`: `gh release view --repo estebanmr99/lean-agents --json tagName -q .tagName`). Without npm, use the bootstrap of that release: `curl -fsSL https://github.com/estebanmr99/lean-agents/releases/download/<tag>/install.sh | bash -s -- --doctor --json` (Windows: `install.ps1`). Inside a clone, `node scripts/lean.mjs --doctor --json`. Add `--no-mcp` when the user wants no MCP server started.
+
+1. Read the JSON: `ok`, `behind` and `rows` (`item`, `status`, `detail`). Keep every row that is not `ok`; say in one sentence what it means and give its fix, quoting the `detail` line.
+2. What each status means:
+   - `error`: broken now (a missing file, a binary not found, an MCP server that does not load). It makes `ok` false.
+   - `missing`: not installed at all (no `state.json`).
+   - `changed`: something differs from the install record, such as an edited managed file, an old pin, or a 1.x setting. Fix: `lean-agents --update`.
+   - `note`: informational (a skipped probe, an app the user owns). Quote it, propose nothing.
+   - `skipped`: not checked (`--no-mcp`, network off). Say so.
+3. The safe fixes, always the script and never a hand edit:
+   - Drift, a reset file, an old pin, a stale 1.x setting: `--update`. Show `--update --dry-run --yes --json` first and run `--update --yes` on a yes.
+   - A missing tool: `--add-tools <tool> --dry-run --yes`, then `--add-tools <tool> --yes`.
+   - A tool the user does not want: `--remove-tools <tool> --dry-run --yes`, then `--remove-tools <tool> --yes` (never `--uninstall`, which removes everything).
+   - Regular use of the `lean-update` skill: its step 3 to 7 covers the dry run, the table, the backup and the read-back.
+4. Never edit a file marked `managed by lean-agents` by hand: `--update` rewrites it (and only while the user's own value is unchanged).
+5. Ask before running any fix. Report what passed, what you fixed and what is left for the user (log in, install a CLI they own, update their own tool).
 
 ## Examples
 
-- "Does lean-agents work?" → run the doctor, then quote only the `error`, `missing` and `changed` lines with one fix each.
-- "Serena stopped loading after the update." → `error` on its MCP server: run the agent's own list command, quote the reason, propose `--update` on a yes.
+- "Does lean-agents work?" → run the doctor, quote every `error`, `missing` and `changed` row with one fix each, and list the `note` rows in one line.
+- "Serena stopped loading after the update." → an `error` row names its MCP server: run `--update --dry-run --yes --json`, show what it would run, and run `--update --yes` on a yes.
