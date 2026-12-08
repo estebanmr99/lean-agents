@@ -227,6 +227,15 @@ run([process.execPath, '-e', inner], { json: true, log() {} });`;
   assert.ok(!r.stdout.includes('OUT-MARK'), `--json must keep stdout clean:\n${r.stdout}`);
 });
 
+// A piped child hits spawnSync's 1 MiB maxBuffer and is killed, where a child that inherits stderr has no limit.
+test('#759: run() in --json mode accepts a command whose output is over 1 MiB', () => {
+  const prog = `import { run } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'scripts', 'lib', 'system.mjs')).href)};
+const inner = 'process.stdout.write("x".repeat(2*1024*1024))';
+process.exit(run([process.execPath, '-e', inner], { json: true, log() {} }) ? 0 : 1);`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', prog], { encoding: 'utf8' });
+  assert.equal(r.status, 0, '--json killed a command that printed 2 MiB');
+});
+
 test('#759: --remove-tools still warns for a saved tool with no record that writes files', () => {
   const home = tempHome();
   assert.equal(run(home, ['--agents', 'claude', '--tools', 'caveman']).status, 0);

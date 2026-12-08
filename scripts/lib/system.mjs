@@ -376,7 +376,7 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, captur
   // `capture` gets the caller both streams as text, so it pipes them instead of inheriting either.
   const piped = json || Boolean(capture) || isSkills;
   const r = piped
-    ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...allowedEnv(), ...env } })
+    ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...allowedEnv(), ...env } })
     : spawnFor(argv, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...allowedEnv(), ...env } });
   if (capture) {
     capture(r.stdout, r.stderr);
