@@ -361,7 +361,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   const dupRules = instructionDuplicates(existing, rulesPath, opts.platform ?? process.platform);
   const edits = [
     { path: ['$schema'], value: 'https://opencode.ai/config.json', mode: 'setIfAbsent' },
-    { path: ['instructions'], value: rulesPath, mode: 'arrayAdd', ...(dupRules.length && { legacy: dupRules, restore: true }) },
+    { path: ['instructions'], value: rulesPath, mode: 'arrayAdd', ...(dupRules.length && { legacy: dupRules }) },
     { path: ['default_agent'], value: 'plan', mode: 'setIfAbsent' },
     { path: ['compaction', 'auto'], value: true, mode: 'setIfAbsent' },
     { path: ['compaction', 'buffer'], value: 40000, mode: 'setIfAbsent' },
