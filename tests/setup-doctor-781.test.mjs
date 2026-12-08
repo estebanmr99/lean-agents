@@ -26,8 +26,7 @@ function sandbox() {
   fs.writeFileSync(path.join(bin, 'npx.cmd'), `@echo off\r\necho %*>>"${path.win32.join(home, 'npx.log')}"\r\nexit /b 0\r\n`);
   return { home, bin, log: path.join(home, 'npx.log') };
 }
-// --no-exec plans no external command; LEAN_AGENTS_SKILL_SOURCE unset so the pin, not the checkout, is planned.
-// The child inherits PATH; LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
+// LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
 function childEnv(s) {
   const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
   delete env.LEAN_AGENTS_SKILL_SOURCE;
@@ -55,7 +54,8 @@ test('the setup-doctor pin rides along with every install, like lean-update', ()
   assert.equal(pinInUse('setup-doctor', { agents: AGENTS, tools: [] }), true);
 });
 
-test('the doctor reports pin drift for setup-doctor and records it on install', () => {
+test('the doctor reports pin drift for setup-doctor and records it on install', (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX-only stub');
   const s = sandbox();
   try {
     const r = exec(s, ['--agents', 'claude']);
@@ -65,7 +65,7 @@ test('the doctor reports pin drift for setup-doctor and records it on install', 
     assert.equal(state.pins['setup-doctor'], PINS['setup-doctor'].version);
     state.pins['setup-doctor'] = 'v0.0.1';
     fs.writeFileSync(stateFile, JSON.stringify(state));
-    const doctor = JSON.parse(spawnSync(process.execPath, [LEAN, '--home', s.home, '--doctor', '--no-exec', '--json'], { encoding: 'utf8' }).stdout);
+    const doctor = JSON.parse(spawnSync(process.execPath, [LEAN, '--home', s.home, '--doctor', '--no-exec', '--json'], { encoding: 'utf8', env: childEnv(s) }).stdout);
     assert.deepEqual(doctor.behind, [{ tool: 'setup-doctor', installed: 'v0.0.1', pinned: PINS['setup-doctor'].version }]);
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
@@ -88,8 +88,7 @@ test('--no-exec plans one setup-doctor skill step per agent at the release tag',
 });
 
 test('the real run installs and --uninstall removes one setup-doctor entry per agent', (t) => {
-  // The Skills CLI is not installed here: the fake npx is the only recorder.
-  if (!fs.existsSync('/bin/sh') && process.platform === 'win32') return t.skip('shell fake npx is POSIX only');
+  if (process.platform === 'win32') return t.skip('POSIX-only stub');
   const s = sandbox();
   try {
     const r = exec(s, ['--agents', AGENTS.join(',')]);
@@ -118,4 +117,21 @@ test('SKILL.md runs the doctor through the script and no longer points at v1 com
   assert.ok(text.includes('npx -y lean-agents@<version> --doctor --json'), 'the doctor command pins the tag and asks for JSON');
   assert.ok(!text.includes('releases/latest/download/install.sh'), 'no v1 latest-release bootstrap');
   assert.ok(!text.includes('copilot mcp list'), 'no removed agent list command');
+});
+
+test('--doctor lists a setup-doctor row: ok when the skill is installed, a note with the fix when it is not', () => {
+  const s = sandbox();
+  const doctor = (home) => JSON.parse(spawnSync(process.execPath, [LEAN, '--home', home, '--doctor', '--no-exec', '--json'], { encoding: 'utf8', env: childEnv(s) }).stdout);
+  try {
+    const r = exec(s, ['--agents', 'claude']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const row = doctor(s.home).rows.find((x) => x.item === 'setup-doctor');
+    assert.equal(row?.status, 'ok', JSON.stringify(row));
+    const missing = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'lean-agents', 'state.json'), 'utf8'));
+    missing.commands = missing.commands.filter((c) => c.tool !== 'setup-doctor');
+    fs.writeFileSync(path.join(s.home, '.config', 'lean-agents', 'state.json'), JSON.stringify(missing));
+    const note = doctor(s.home).rows.find((x) => x.item === 'setup-doctor');
+    assert.equal(note?.status, 'note');
+    assert.match(note?.detail ?? '', /skill missing; run lean-agents --update/);
+  } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
