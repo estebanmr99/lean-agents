@@ -68,6 +68,56 @@ test('lint-workflows: a download to a file that the same run block executes fail
   }
 });
 
+test('lint-workflows #759: every runnable file on a line is checked, piped or backgrounded', () => {
+  // The downloaded file is x.sh; the line runs it after a pipe, `&`, or as the `bash`/`bash -s` argument.
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'yes | bash x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'bash a.sh & ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', './a.sh | ./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'echo y | bash -s -- x.sh'), 1);
+  // An `&` inside a URL query is not an operator, so the URL is never read as a runnable file.
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'curl -fsSL "https://example.com/dl?a=1&b=x.sh"'), 0);
+});
+
+test('lint-workflows #759: an operator with no spaces around a URL still splits the line', () => {
+  // The URL does not swallow `&&`, `;` or `|`: a downloaded x.sh run right after it is caught, spaces or not.
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh&&./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh;./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh|bash x.sh'), 1);
+  // An unquoted `&` backgrounds the command even inside a URL: everything after it is a new command.
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/dl?a=1&./x.sh'), 1);
+  // An apostrophe inside a word (`it's`) does not open a quote, so the `;` after it still splits.
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh', "echo it's; ./x.sh"), 1);
+});
+
+test('lint-workflows: a sibling env: after with: ends the setup-node with: block', () => {
+  // #759: `env:` is a step key, so a key below it is not setup-node's `with:`.
+  const step = 'jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@1\n        with:\n          node-version: 22\n        env:\n          package-manager-cache: false\n';
+  assert.equal(findMissingPackageManagerCache(step).length, 1);
+});
+
+test('ci-downloads.json users include shell scripts under tests/, not test files or fixtures', () => {
+  // #759: `usedEntryText` walked only .github and scripts, so a `tests/*.sh` user (the real-*.sh scripts) was missed.
+  const ROOT2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-used-'));
+  try {
+    const files = {
+      'tests/real-check.sh': 'bash scripts/ci-download.sh only-in-sh x.tgz\n',
+      'tests/only-in-test.test.mjs': "ci-downloads['only-in-test']\n",
+      'tests/fixtures/only-in-fixture.yml': '- run: ci-download.sh only-in-fixture x\n',
+      'scripts/node_modules/only-in-modules.mjs': "'only-in-modules'\n",
+    };
+    for (const [rel, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
+      fs.writeFileSync(path.join(ROOT2, rel), body);
+    }
+    const text = usedEntryText(ROOT2);
+    assert.deepEqual(['only-in-sh', 'only-in-test', 'only-in-fixture', 'only-in-modules'].filter((k) => !entryNamed(text, k)), ['only-in-test', 'only-in-fixture', 'only-in-modules']);
+  } finally {
+    fs.rmSync(ROOT2, { recursive: true, force: true });
+  }
+});
+
 test('lint-workflows: every && segment of a run block is checked, not only the first command', () => {
   const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh && ./x.sh'), 1);
@@ -131,7 +181,8 @@ test('ci-downloads.json entries have the core/pins.json version when they map to
 });
 
 // Users of a ci-downloads entry: the workflows and the engine. A test (it names entries to check them), a fixture
-// tree (a deliberate bad example) and node_modules do not count, and a shell script does.
+// tree (a deliberate bad example) and node_modules do not count, and a shell script does. `.github`, `scripts` and
+// `tests` are walked, so a `tests/*.sh` user is not called dead.
 export function usedEntryText(root) {
   const used = [];
   const walk = (dir) => {
@@ -142,7 +193,8 @@ export function usedEntryText(root) {
       else if (/\.(ya?ml|mjs|ps1|sh)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
     }
   };
-  for (const d of ['.github', 'scripts']) walk(path.join(root, d));
+  // workflows, scripts and tests (the real-*.sh scripts) read them; fixtures and node_modules do not count.
+  for (const d of ['.github', 'scripts', 'tests']) walk(path.join(root, d));
   return used.join('\n');
 }
 const entryNamed = (text, name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm').test(text);
@@ -168,7 +220,7 @@ test('ci-downloads.json usage: test files and fixtures do not count as users, sh
       fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
       fs.writeFileSync(path.join(ROOT2, rel), body);
     }
-    // The real walk enters only .github and scripts; inside those, a test file, a fixture tree and node_modules do not count.
+    // The real walk enters .github, scripts and tests; inside those, a fixture tree and node_modules do not count.
     const text = usedEntryText(ROOT2);
     assert.deepEqual(['only-in-sh', 'only-in-mjs', 'only-in-test', 'only-in-fixture', 'only-in-modules'].filter((k) => !entryNamed(text, k)), ['only-in-test', 'only-in-fixture', 'only-in-modules']);
   } finally {
