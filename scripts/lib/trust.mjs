@@ -155,7 +155,7 @@ export function trustRows({ home, env = process.env, platform = process.platform
     {
       item: 'network trust (antigravity background server)',
       status: 'ok',
-      detail: `trust: system (reported: uses system trust, not the extension PEM setting (VERIFY)); proxy env=${proxyEnv}; ${MODEL_LIST_NOTE}`,
+      detail: `trust: system (reported by the vendor: uses system trust, not the extension PEM setting; lean-agents does not verify this); proxy env=${proxyEnv}; ${MODEL_LIST_NOTE}`,
     },
     {
       item: 'network trust (vscode-copilot extension)',
