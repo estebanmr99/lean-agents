@@ -17,10 +17,11 @@ const CURL_WRITE = /\b(?:curl|wget)\b(?:\s+[^|\s]+)*?\s(?:-o|--output|-\w*O)\s+/
 const CURL_REDIRECT = /\b(?:curl|wget)\b[^>|]*?[^0-9&]>\s*/i;
 const PS_WRITE = /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b(?:\s+[^|\s]+)*?\s-OutFile\s+/i;
 const TARGET = /(["']?)([^\s"'|&;]+)\1/;
-// A `&&`/`;` segment of a line: `basename` of the file it runs, or null. The file is the first argument of an
+// A shell line: the `basename` of every file it can run, in order. A file is the first argument of an
 // interpreter or `source` after its flags (`bash -e x`, `sh -eu x`, `pwsh -NoProfile -File x`,
 // `powershell -ExecutionPolicy Bypass -File x`, `source x`, `. x`), or the command itself (`& ./x.ps1`, `./x.ps1`).
 // A URL is a download target; `curl -o x` and `-OutFile x` are where a download goes, never a file the line runs.
+// `bash` after a `|` is still a runner: `yes | bash x.sh` runs x.sh (a pipeline does not skip it).
 const RUNNERS = /(?:^|[\s;&|(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression|source|\.)(?=\s)/gi;
 // Flags that take the next token as their value, so it is not mistaken for the file.
 const FILE_FLAGS = new Set(['-file', '--file']);
@@ -28,21 +29,45 @@ const FLAG_VALUE = new Set(['-executionpolicy', '-ep', '-command', '-c', '-f', '
 const stripQuotes = (t) => t.replace(/^["']+|["']+$/g, '');
 const urlish = (t) => /^["']?\w{2,}:\/\//.test(t);
 const fileLike = (t) => /[\\/]|\.(?:ps1|sh)$/.test(t);
+// Split on `&&`, `||`, `;`, `|`, `&` outside quotes: an unquoted `&` backgrounds the command (POSIX), even in a URL.
+const OPERATORS = new Set(['&&', '||', ';', '|', '&']);
+function shellSegments(line) {
+  const segs = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) { if (c === quote) quote = null; cur += c; continue; }
+    // A quote opens a word only at a word start (the apostrophe in `it's` is not one); `cur` is reset on operators.
+    if ((c === '"' || c === "'") && (cur === '' || /\s$/.test(cur))) { quote = c; cur += c; continue; }
+    if (c === '&' || c === '|' || c === ';') {
+      let op = c;
+      while (i + 1 < line.length && line[i + 1] === c) op += line[++i];
+      if (OPERATORS.has(op)) { segs.push(cur); cur = ''; continue; }
+      cur += op; continue;
+    }
+    cur += c;
+  }
+  segs.push(cur);
+  return segs;
+}
 export function runsPath(line) {
-  // Each runner word, then its tokens: skip flags (and a flag's value) and the first non-flag token is the file.
-  for (const m of line.matchAll(RUNNERS)) {
-    const tokens = line.slice(m.index + m[0].length).match(/[^\s;&|)]+/g) ?? [];
-    // `-File x` names the file outright; otherwise the first token that is not a flag (or a flag's value) is it.
-    const marked = tokens.findIndex((t) => FILE_FLAGS.has(t.toLowerCase()));
-    const file = marked >= 0 ? tokens[marked + 1] : tokens.find((t, i) => !(t.startsWith('-') && t !== '-') && !FLAG_VALUE.has(tokens[i - 1]?.toLowerCase()));
-    const picked = file && stripQuotes(file);
-    if (picked && fileLike(picked) && !urlish(picked)) return path.posix.basename(picked.replace(/\\/g, '/'));
-  }
-  for (const seg of line.split(/&&|\|\||;/)) {
+  const out = [];
+  for (const seg of shellSegments(line)) {
+    // Each runner word, then its tokens: skip flags (and a flag's value) and the first non-flag token is the file.
+    for (const m of seg.matchAll(RUNNERS)) {
+      const tokens = seg.slice(m.index + m[0].length).match(/[^\s;&|)]+/g) ?? [];
+      // `-File x` names the file outright; otherwise the first token that is not a flag (or a flag's value) is it.
+      const marked = tokens.findIndex((t) => FILE_FLAGS.has(t.toLowerCase()));
+      const file = marked >= 0 ? tokens[marked + 1] : tokens.find((t, i) => !(t.startsWith('-') && t !== '-') && !FLAG_VALUE.has(tokens[i - 1]?.toLowerCase()));
+      const picked = file && stripQuotes(file);
+      if (picked && fileLike(picked) && !urlish(picked)) out.push(path.posix.basename(picked.replace(/\\/g, '/')));
+    }
     const bare = stripQuotes(seg.trim().replace(/^&\s*/, '').split(/\s+/)[0]);
-    if (fileLike(bare) && !urlish(bare)) return path.posix.basename(bare.replace(/\\/g, '/'));
+    if (fileLike(bare) && !urlish(bare)) out.push(path.posix.basename(bare.replace(/\\/g, '/')));
   }
-  return null;
+  // A `| right | left` reader (`bash` alone) names no file: only a token that is a path counts.
+  return [...new Set(out)];
 }
 
 export function findPipes(text) {
@@ -76,8 +101,9 @@ export function findSameBlockRuns(text) {
     // A `|` line can download and run (`curl -o x && ./x`); a `run:` line can just run what an earlier
     // line downloaded (`chmod +x x && ./x`). Both are the same run block; `;`, `&&` and `||` all run the next.
     for (let k = 0; k < body.length; k++) {
-      const ran = body[k].split(/&&|\|\||;/).map((s) => runsPath(s)).find(Boolean);
-      if (!ran || !written.has(ran)) continue;
+      // Every command on the line runs, so every runnable file is checked (`bash a.sh & ./dl.sh` runs both).
+      const ran = runsPath(body[k]).find((r) => written.has(r));
+      if (!ran) continue;
       // Single-line `run:` keeps the `run:` prefix; a `|`/`>` block does not.
       // Point at the fix, so a reader does not look for an exemption.
       out.push(`${first + k}: ${opened[3] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block; use scripts/ci-download.sh with a pinned hash`);
@@ -93,18 +119,21 @@ export function findMissingPackageManagerCache(text) {
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (!/^\s*-?\s*uses:\s*["']?actions\/setup-node@/.test(lines[i])) continue;
-    const ind = lines[i].match(/^\s*/)[0].length;
+    // The step starts at its `-`; a key lined up with `uses:` (under the dash) is a sibling key, not inside `with:`.
+    const keyCol = lines[i].match(/^\s*/)[0].length;
     // Model the step: sibling keys (`id:`, `if:`) continue it; the next `- ` item or a smaller indent ends it.
     let ok = false;
     let inWith = false;
+    let withCol = -1;
     for (let j = i + 1; j < lines.length; j++) {
       const line = lines[j];
       if (line.trim() === '' || line.trim().startsWith('#')) continue;
       const col = line.match(/^\s*/)[0].length;
-      if (col < ind || (col === ind && /^\s*- /.test(line))) break;
-      if (/^\s*with:\s*(#.*)?$/.test(line)) inWith = true;
+      if (col < keyCol || (col === keyCol && /^\s*- /.test(line))) break;
+      // `with:` holds only deeper keys: any key at or above `with:`'s column ends it (`env:` after `with:`).
+      if (inWith && col <= withCol) break;
+      if (/^\s*with:\s*(#.*)?$/.test(line)) { inWith = true; withCol = col; }
       if (!inWith) continue;
-      if (col <= ind && !/^\s*with:/.test(line)) break;
       if (/^\s*package-manager-cache:\s*["']?false["']?\s*(#.*)?$/.test(line)) { ok = true; break; }
     }
     if (!ok) out.push(`${i + 1}: ${lines[i].trim()}`);
