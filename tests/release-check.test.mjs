@@ -60,13 +60,14 @@ const failed = (result) => result.filter((r) => !r.ok).map((r) => r.name);
 const reason = (result, name) => result.find((r) => r.name === name).reason;
 const tagResult = (gitIn) => runFixture(fixture(), gitIn).find((r) => r.name === 'tag');
 
-// A fixed identity for the throwaway repos, so no machine config is read: a HOME and global config in the temp
-// folder, no system config, and no credential helper that could reach the network.
+// The throwaway repos read no config from the machine: a temp HOME, an empty global config file and no system config.
+// The commit identity is passed per command, so it cannot reach a tracked file.
 function gitEnv(root) {
   const global = path.join(root, '.gitconfig');
-  fs.writeFileSync(global, '[user]\n\tname = t\n\temail = t@example.com\n');
+  fs.writeFileSync(global, '');
   return { ...process.env, HOME: root, USERPROFILE: root, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' };
 }
+const IDENTITY = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
 
 test('a folded release state passes every check', () => {
   const result = runFixture(fixture());
@@ -80,7 +81,7 @@ test('a leftover changelog fragment fails', () => {
 });
 
 test('a stale version in the root of the lockfile fails', () => {
-  const result = runFixture(fixture({ lockVersion: '2.4.0' }));
+  const result = runFixture(fixture({ lockVersion: '2.4.0', lockRootVersion: VERSION }));
   assert.deepEqual(failed(result), ['package-lock.json']);
   assert.match(reason(result, 'package-lock.json'), /^version is 2\.4\.0/);
 });
@@ -126,36 +127,36 @@ test('the tag check answers from git exit codes: absent skips, no origin/main fa
   assert.deepEqual(tagResult(() => ({ status: 1, out: '' })), { name: 'tag', ok: true, note: `tag v${VERSION} does not exist yet, skipped` });
   const noOrigin = (args) => (args.at(-1).startsWith('refs/tags') ? { status: 0, out: 'abc' } : { status: 1, out: '' });
   assert.deepEqual(tagResult(noOrigin), { name: 'tag', ok: false, reason: 'origin/main not found' });
-  assert.throws(() => tagResult(() => { throw new Error('git crashed'); }), /git crashed/);
+  assert.deepEqual(tagResult(() => ({ status: -1, error: 'git crashed' })), { name: 'tag', ok: false, reason: 'git crashed' });
 });
 
-// A real repository: a tag on a side branch is not an ancestor of refs/remotes/origin/main.
+// A real repository: a tag on a side branch is off refs/remotes/origin/main, which is a fixed ref pointing at main.
 test('a real tag off origin/main fails; a fixed origin/main passes', () => {
   const root = write(fixture());
-  fs.mkdirSync(path.join(root, 'scripts'));
-  fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'release-check.mjs'));
   try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'release-check.mjs'));
     const env = gitEnv(root);
     const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }).trim();
     // `git init` on a folder that already has files leaves no commit, so the first one also creates `main`.
     const commit = (name) => {
       fs.writeFileSync(path.join(root, name), '');
       git('add', '-A');
-      git('commit', '-q', '-m', name);
+      git(...IDENTITY, 'commit', '-q', '-m', name);
     };
+    const run = () => spawnSync(process.execPath, [path.join(root, 'scripts', 'release-check.mjs'), VERSION], { cwd: root, encoding: 'utf8', env });
     git('init', '-q', '-b', 'main');
-    git('symbolic-ref', 'refs/remotes/origin/main', 'refs/heads/main');
     commit('first.txt');
     git('switch', '-q', '-c', 'side');
     commit('side.txt');
     git('tag', `v${VERSION}`);
     git('switch', '-q', 'main');
     commit('main.txt');
-    const run = () => spawnSync(process.execPath, [path.join(root, 'scripts', 'release-check.mjs'), VERSION], { cwd: root, encoding: 'utf8' });
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     const offMain = run();
     assert.equal(offMain.status, 1, offMain.stdout);
     assert.match(offMain.stdout, /^FAIL tag: v2\.5\.0 is not an ancestor of origin\/main$/m);
-    git('update-ref', 'refs/remotes/origin/main', git('rev-parse', 'refs/tags/v2.5.0'));
+    git('update-ref', 'refs/remotes/origin/main', `refs/tags/v${VERSION}`);
     const onMain = run();
     assert.equal(onMain.status, 0, onMain.stdout);
   } finally {
@@ -173,13 +174,13 @@ test('the script exits 0 on a real folded clone and 1 after a version bump is mi
     const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env });
     const commit = (message) => {
       git('add', '-A');
-      git('commit', '-q', '-m', message);
+      git(...IDENTITY, 'commit', '-q', '-m', message);
     };
+    const run = () => spawnSync(process.execPath, [path.join(root, 'scripts', 'release-check.mjs'), VERSION], { cwd: root, encoding: 'utf8', env });
     git('init', '-q', '-b', 'main');
     commit('fixture');
     git('tag', `v${VERSION}`);
-    git('symbolic-ref', 'refs/remotes/origin/main', 'refs/heads/main');
-    const run = () => spawnSync(process.execPath, [path.join(root, 'scripts', 'release-check.mjs'), VERSION], { cwd: root, encoding: 'utf8' });
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     const clean = run();
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
     assert.equal(clean.stdout.trim().split('\n').every((l) => l.startsWith('ok   ')), true, clean.stdout);
@@ -191,4 +192,28 @@ test('the script exits 0 on a real folded clone and 1 after a version bump is mi
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// 2: outside a git repo every check still prints; the tag check fails instead of throwing.
+test('outside a git repo the CLI exits 1 and still prints every check', () => {
+  const root = write(fixture());
+  try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'release-check.mjs'));
+    const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'release-check.mjs'), VERSION], { cwd: root, encoding: 'utf8', env: gitEnv(root) });
+    assert.equal(run.status, 1, run.stdout);
+    assert.equal(run.stderr, '', run.stderr);
+    const lines = run.stdout.trim().split('\n');
+    assert.equal(lines.length, 7, run.stdout);
+    assert.match(lines.find((l) => l.startsWith('FAIL tag: ')), /^FAIL tag: git show-ref --verify --quiet refs\/tags\/v2\.5\.0: /);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// 5: a tag that ends a sentence keeps its closing punctuation out of the comparison.
+test('a prose sentence that ends in a tag still passes', () => {
+  const files = fixture();
+  files[MANUAL_INSTALL] += `See (lean-agents#v${VERSION}).\n`;
+  assert.deepEqual(failed(runFixture(files)), []);
 });

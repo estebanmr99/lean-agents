@@ -13,17 +13,19 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const SKILL_PINS = ['lean-update', 'lean-team'];
 // The doc row that installs lean-update at a tag: `add estebanmr99/lean-agents#<tag>`.
 export const MANUAL_INSTALL = 'docs/manual-install.md';
+// A tag in prose may end a sentence: `(lean-agents#v2.5.0).` keeps the closing punctuation out of the tag.
 const LEAN_AGENTS_TAG = /lean-agents#([^\s`'"|]+)/g;
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-// Wraps git for the checks: { status, out }, where status 0 is yes and 1 is no; any other exit code throws.
+// Wraps git for the checks: { status, out }, where status 0 is yes and 1 is no. Any other failure comes back as a
+// `reason`, so the tag check reports it and the other checks still print.
 const gitStatus = (root) => (args) => {
   try {
     return { status: 0, out: String(git(root, args) ?? '') };
   } catch (e) {
     if (e.status === 1) return { status: 1, out: String(e.stdout ?? '') };
-    throw new Error(`git ${args.join(' ')}: ${String(e.stderr ?? '').trim() || e.message}`);
+    return { status: -1, error: `git ${args.join(' ')}: ${String(e.stderr ?? '').trim() || e.message}` };
   }
 };
 
@@ -77,7 +79,7 @@ export const CHECKS = [
     name: 'manual install tag',
     run({ version, files }) {
       const text = files.find((f) => f.rel === MANUAL_INSTALL)?.text ?? '';
-      const tags = Array.from(text.matchAll(LEAN_AGENTS_TAG), (m) => m[1]);
+      const tags = Array.from(text.matchAll(LEAN_AGENTS_TAG), (m) => m[1].replace(/[.,;)]+$/, ''));
       if (!tags.length) return { ok: false, reason: `no lean-agents#v<x.y.z> in ${MANUAL_INSTALL}` };
       const stale = [...new Set(tags.filter((t) => t !== `v${version}`))];
       return stale.length ? { ok: false, reason: `${MANUAL_INSTALL} has ${stale.join(', ')}, expected only v${version}` } : { ok: true };
@@ -86,11 +88,17 @@ export const CHECKS = [
   {
     name: 'tag',
     run({ version, gitIn }) {
-      const tag = gitIn(['rev-parse', '--verify', '--quiet', `refs/tags/v${version}`]);
+      const tag = gitIn(['show-ref', '--verify', '--quiet', `refs/tags/v${version}`]);
+      if (tag.status < 0) return { ok: false, reason: tag.error };
       if (tag.status === 1) return { ok: true, note: `tag v${version} does not exist yet, skipped` };
+      const tagSha = gitIn(['rev-parse', `refs/tags/v${version}^{commit}`]);
+      if (tagSha.status < 0) return { ok: false, reason: tagSha.error };
       const origin = gitIn(['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']);
+      if (origin.status < 0) return { ok: false, reason: origin.error };
       if (origin.status === 1) return { ok: false, reason: 'origin/main not found' };
-      return gitIn(['merge-base', '--is-ancestor', tag.out.trim(), origin.out.trim()]).status === 0 ? { ok: true } : { ok: false, reason: `v${version} is not an ancestor of origin/main` };
+      const at = gitIn(['merge-base', '--is-ancestor', tagSha.out.trim(), origin.out.trim()]);
+      if (at.status < 0) return { ok: false, reason: at.error };
+      return at.status === 0 ? { ok: true } : { ok: false, reason: `v${version} is not an ancestor of origin/main` };
     },
   },
 ];
