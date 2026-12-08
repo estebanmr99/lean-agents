@@ -18,14 +18,17 @@ const PERMISSIONS = {
   'read-write': [],
 };
 
-export function renderOpenCodeAgent(agent, profile) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderOpenCodeAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const m = modelFor(profile, tier);
   const lines = ['---', `# ${OWNED_MARK} (tier: ${tier})`, `description: ${agent.description}`, 'mode: subagent'];
   if (m?.model) lines.push(`model: ${m.model}`);
   for (const [k, v] of Object.entries(m?.options ?? {})) lines.push(`${k}: ${v}`);
   const perms = [...PERMISSIONS[agent.access]];
-  if (agent.name === 'research') perms.push('  webfetch: allow');
+  // OpenCode allows a tool with no permission entry, so outbound off denies the web tools on every agent.
+  if (!web) perms.push('  webfetch: deny', '  websearch: deny');
+  else if (agent.name === 'research') perms.push('  webfetch: allow');
   if (perms.length) lines.push('permission:', ...perms);
   lines.push('---', '', agent.body, '');
   return lines.join('\n');
@@ -310,7 +313,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     }
   }
   for (const agent of core.agents) {
-    actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderOpenCodeAgent(agent, profile) });
+    actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderOpenCodeAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   if (tools.includes('rtk')) {
     commands.push({
