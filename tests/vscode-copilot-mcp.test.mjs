@@ -152,7 +152,7 @@ test('#782: user entries in mcp-config.json survive, and --uninstall removes onl
 // The undo code that keeps `mcpServers` (the harness rejects a file without it) runs on recorded edits, so drive it here.
 const keepEmptyEntry = (home, applied = []) => ({ path: j(home, '.copilot', 'mcp-config.json'), kind: 'json', created: true, backup: null, dirs: [], hash: 'a version lean no longer writes', applied, keepEmpty: [['mcpServers']] });
 
-test('#782: undo of a file the user edited keeps their entries and drops lean’s (keepEmpty undo)', (t) => {
+test('#782: undo of a file the user edited keeps their entries and drops lean’s', (t) => {
   const home = pinned(t);
   const file = j(home, '.copilot', 'mcp-config.json');
   assert.ok(!fs.existsSync(file));
@@ -164,7 +164,7 @@ test('#782: undo of a file the user edited keeps their entries and drops lean’
   fs.writeFileSync(file, JSON.stringify(doc, null, 2));
   undo([keepEmptyEntry(home, entries.find((e) => e.path === file).applied)], [home]);
   assert.ok(fs.existsSync(file), 'a file the user has must never be deleted');
-  // Both lean entries were the only children, so the empty container is the one undo has to keep; the user entry stays outside it.
+  // The user entry keeps mcpServers non-empty, so this checks entry ownership, not keepEmpty (the next tests do).
   assert.deepEqual(readJson(file).mcpServers.mine, { command: 'my-server', args: ['--x'] }, 'the user entry stays');
   assert.ok(!readJson(file).mcpServers.serena && !readJson(file).mcpServers.playwright, 'lean’s entries are gone');
 });
@@ -277,4 +277,11 @@ test('#782: --doctor keeps its rows when the install has no agent yet', (t) => {
   fs.mkdirSync(path.dirname(copilot), { recursive: true });
   fs.writeFileSync(copilot, JSON.stringify({ mcpServers: { serena: { command: 'uvx', args: ['old.mjs'] } } }, null, 2));
   assert.ok(doctorRows(home).some((r) => r.item === 'copilot-harness mcp serena pin'));
+});
+
+test('#782: revertJsonEdits keeps a keepEmpty container it created, and drops it without keepEmpty', () => {
+  const text = '{"mcpServers":{"serena":{"command":"x"}}}';
+  const edit = { path: ['mcpServers', 'serena'], value: { command: 'x' }, previous: undefined, createdParents: [['mcpServers']] };
+  assert.deepEqual(JSON.parse(revertJsonEdits(text, [{ ...edit, keepEmpty: [['mcpServers']] }])), { mcpServers: {} });
+  assert.deepEqual(JSON.parse(revertJsonEdits(text, [edit])), {});
 });
