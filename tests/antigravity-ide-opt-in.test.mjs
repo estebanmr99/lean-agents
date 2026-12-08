@@ -11,17 +11,18 @@ import { antigravityPrereqs } from '../scripts/lib/system.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-agy-opt-in-'));
 const WINGET_ABSENT = () => ({ ok: false, failed: false, status: 0x8A150014 });
-const hostHasIde = fs.existsSync('/Applications/Antigravity IDE.app');
 
-test('IDE on macOS: brew installs the antigravity-ide cask, with an uninstall undo', { skip: hostHasIde && 'IDE already installed on this host' }, () => {
-  const ide = antigravityPrereqs('brew', 'darwin', tmp(), true).filter((c) => c.run?.some((r) => r.includes('antigravity-ide')));
+// The IDE is missing on this machine: neither app folder exists, whatever the host has installed.
+const NO_APPS = () => false;
+test('IDE on macOS: brew installs the antigravity-ide cask, with an uninstall undo', () => {
+  const ide = antigravityPrereqs('brew', 'darwin', tmp(), true, undefined, NO_APPS).filter((c) => c.run?.some((r) => r.includes('antigravity-ide')));
   assert.equal(ide.length, 1);
   assert.deepEqual(ide[0].run, [['brew', 'install', '--cask', 'antigravity-ide']]);
   assert.deepEqual(ide[0].undo, [['brew', 'uninstall', '--cask', 'antigravity-ide']]);
 });
 
 test('IDE on Windows: winget installs Google.AntigravityIDE at user scope, with an uninstall undo', () => {
-  const ide = antigravityPrereqs('winget', 'win32', tmp(), true, WINGET_ABSENT).find((c) => c.run?.some((r) => r.includes('Google.AntigravityIDE')));
+  const ide = antigravityPrereqs('winget', 'win32', tmp(), true, WINGET_ABSENT, NO_APPS).find((c) => c.run?.some((r) => r.includes('Google.AntigravityIDE')));
   assert.ok(ide, 'IDE step planned');
   assert.ok(ide.run[0].includes('--scope') && ide.run[0].includes('user'));
   assert.deepEqual(ide.undo, [['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e']]);

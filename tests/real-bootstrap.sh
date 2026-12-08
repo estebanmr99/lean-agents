@@ -183,7 +183,7 @@ run_co
 [[ "$rc" == 0 && ! -e "$co/node_modules/marker" ]] || fail "changed lockfile did not reinstall: $rc $out"
 [[ "$(cat "$co/node_modules/.lean-agents-lock")" == "$(sha "$co/package-lock.json")" ]] || fail "lock stamp not updated"
 
-# The bare-PATH cases need symlinks to tools; Git Bash copies them without their DLLs. install.sh is for macOS and Linux (install.ps1 has tests/windows-install.ps1).
+# The bare-PATH cases need symlinks to tools; Git Bash copies them without their DLLs. install.sh is for macOS and Linux (the install.ps1 bootstrap has no throwaway test any more).
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "--- (k)-(n) skipped on Windows"; echo "real-bootstrap: all cases passed"; exit 0 ;; esac
 
 # install.sh finds a Homebrew in its usual places, and with it a Node.js, so a bare PATH cannot hide Node.js on a Mac that has Homebrew.

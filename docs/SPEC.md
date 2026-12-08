@@ -1,6 +1,6 @@
 # lean-agents: build specification
 
-This file is the single source of truth for building and maintaining this repository. It is written so that one coding agent (Claude Code recommended) can read it and build the whole project without further context.
+This file is the single source of truth for building and maintaining this repository. It is written so that one coding agent can read it and build the whole project without further context.
 
 ## How to use this spec as a single prompt
 
@@ -90,34 +90,29 @@ lean-agents/
 │  └─ tiers.json             # tier -> model per profile (section 9)
 ├─ agents/                   # adapters: templates + render logic per agent
 │  ├─ claude-code/
-│  ├─ opencode-v1/           # removed in 2.0.0
 │  ├─ opencode-v2/
-│  ├─ copilot-cli/
 │  └─ antigravity/
 ├─ tools/                    # one recipe per third-party tool (section 7)
 │  └─ <tool>/{README.md, install.sh, install.ps1, uninstall.sh, uninstall.ps1}
-├─ profiles/                 # dated model templates per subscription (section 9)
-├─ skills/                   # original skills (section 10)
-│  ├─ setup-doctor/SKILL.md
-│  ├─ token-audit/SKILL.md
-│  └─ update-models/SKILL.md
+├─ profiles/                 # one <name>.json per subscription/provider (section 9)
+├─ skills/                   # original skills (section 10); lean-team, lean-update and more
 ├─ scripts/
 │  ├─ doctor.sh / doctor.ps1
 │  ├─ render.mjs             # renders core/ into each agent's format (Node 22.20+)
-│  └─ check-private.sh
+│  ├─ check-private.sh
+│  └─ run-tests.mjs          # `npm test`: temp TMPDIR around node --test
 ├─ docs/
 │  ├─ SPEC.md                # this file
 │  ├─ manual-install.md      # every step by hand, per OS, per agent
 │  ├─ update.md              # update routine (ported from the original update guide)
-│  ├─ migrate-opencode-v1-to-v2.md  # removed in 2.0.0
 │  ├─ compatibility.md       # agent x feature table + "verified on" dates
+│  ├─ team-rollout.md        # team rollout guide (README.es twin: team-rollout.es.md)
 │  ├─ privacy.md             # what strict mode changes, per agent
 │  ├─ faq.md
 │  └─ assets/                # banner.svg, demo.gif, codeburn screenshots
 ├─ tests/                    # installer tests (bats for sh, Pester for ps1)
 └─ .github/
-   ├─ workflows/{ci.yml, secret-scan.yml, models-refresh.yml, release.yml}
-   ├─ ISSUE_TEMPLATE/{bug.yml, agent-support.yml}
+   ├─ workflows/{ci.yml, bench-savings.yml, secret-scan.yml, release.yml}
    └─ pull_request_template.md
 ```
 
@@ -397,14 +392,13 @@ Neutral list rendered per agent: `serena`, `playwright`, `context-mode` (MCP onl
 
 Claude Code uses the aliases `haiku`, `sonnet`, `opus`, which already track the latest model, so the Claude profile never needs IDs.
 
-### 9.2 Profiles (`profiles/<name>/profile.json`)
+### 9.2 Profiles (`profiles/<name>.json`)
 
-Each file has `name`, `verified_on` (date), `provider`, `notes` (cost, context window, data-training policy), `tiers`, and optional per-agent overrides (OpenCode `title` agent = fast). Ship v1 with: `claude-pro-max`, `vertex-gemini` (reference: plan/debug = strongest Gemini, high reasoning; build/research/review = latest Flash; explore/title = latest Flash-Lite), `github-copilot`, `opencode-go`, `anthropic-api`, `openai-api`. Fill model IDs by checking each provider's current model list on the build date. Exclude models whose terms allow training on user data when `--privacy strict`.
+Each file has `name`, `description`, `verified_on` (date), `agents`, and a `tiers` map. Ship: `claude-subscription`, `vertex-gemini` (reference: plan/debug = strongest Gemini, high reasoning; build/research/review = latest Flash; explore/title = latest Flash-Lite), `github-copilot`, `opencode-go`, `anthropic-api`, `openai-api`, `antigravity`. Fill model IDs by checking each provider's current model list on the build date. Exclude models whose terms allow training on user data when `--privacy strict`.
 
-### 9.3 `update-models` skill + monthly workflow
+### 9.3 `update-models` skill
 
-- The skill (section 10) refreshes the user's local mapping.
-- `.github/workflows/models-refresh.yml` runs monthly (`cron: '0 9 1 * *'`) and on `workflow_dispatch`. It must not need secrets for v1: it fetches public model lists/changelogs where available (**VERIFY** endpoints), compares with `profiles/*/profile.json`, and opens a PR with proposed bumps and links. If no public list exists for a provider, the workflow opens an issue reminder instead.
+The skill (section 10) refreshes the user's local mapping. The monthly `models-refresh.yml` workflow was removed in 2.0.0.
 
 ## 10. Original skills (`skills/`)
 
@@ -433,7 +427,7 @@ Strict mode also: forbids profiles using providers that train on prompts, shows 
 
 - `scripts/check-private.sh`: fails if any tracked file matches the denylist. The denylist lives outside the repo: local file `.private-denylist` (gitignored) and, in CI, the `PRIVATE_DENYLIST` repository secret (newline-separated regexes). Always-on generic patterns committed in the script: `/Users/[a-z0-9._-]+/` and `C:\\Users\\[^\\%]+\\` (except `<username>` placeholders), email addresses, `AKIA[0-9A-Z]{16}`, `ghp_[A-Za-z0-9]{36}`, `sk-[A-Za-z0-9-]{20,}`, `AIza[0-9A-Za-z_-]{35}`, `xox[baprs]-`, private key headers.
 - `secret-scan.yml`: gitleaks on push and PR + `check-private.sh`.
-- `ci.yml` matrix `macos-latest`, `windows-latest` (and `ubuntu-latest` for shellcheck): shellcheck, PSScriptAnalyzer, bats tests, Pester tests, `render.mjs` snapshot tests, and an end-to-end `--dry-run --yes --all-tools` in a temporary `HOME`/`USERPROFILE` asserting no file outside it changes. A second job installs for real in a temp home with `--no-tools` and runs the doctor.
+- `ci.yml` jobs `lint` (macOS: shellcheck, workflow lint, private-data check), `test (macos-latest)` and `test (windows-latest)` (`npm test`), PSScriptAnalyzer, bats tests, Pester tests, `render.mjs` snapshot tests, and an end-to-end `--dry-run --yes --all-tools` in a temporary `HOME`/`USERPROFILE` asserting no file outside it changes. A second job installs for real in a temp home with `--no-tools` and runs the doctor.
 - `release.yml`: on tag `v*`, build release notes from CHANGELOG and attach a tarball/zip.
 - Branch protection suggestion in CONTRIBUTING: CI green required.
 
@@ -455,7 +449,7 @@ Order of `README.md`:
 
 GitHub settings to suggest to the owner: description = pitch, topics `claude-code`, `opencode`, `github-copilot`, `ai-agents`, `agents-md`, `mcp`, `token-optimization`, `dotfiles`, `developer-tools`; social preview image from the banner; Discussions on.
 
-Launch kit (`docs/launch.md`, not linked from README): posts for X, LinkedIn, Reddit (r/ClaudeAI, r/opencode, r/LocalLLaMA, r/ChatGPTCoding), Show HN title + first comment, list of awesome-lists to submit to (awesome-claude-code, awesome-opencode, awesome-mcp), and tags for each upstream author.
+Launch kit (`docs/launch.md`, removed in 2.0.0).
 
 ## 14. Build sessions
 

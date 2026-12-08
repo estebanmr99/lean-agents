@@ -4,6 +4,34 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-08
+
+### Added
+- `tests/docs-752.test.mjs` fails when a README flag is missing from `--help`, when the README EN/ES support tables stop matching, or when a docs pin or anchor goes stale (#752)
+- `npm run check` runs the local gate in order and skips shellcheck or the privacy check with a note when the tool is missing (#753)
+- `node scripts/pr-green.mjs <pr>` exits 0 only when every CI check of a pull request passes (#753)
+
+### Changed
+- Every shipped `SKILL.md` now opens its `description` with what it does and a `Use when ...` line with trigger words, and ends with short `## Examples`; `lean-team` and `lean-update` descriptions are tightened (#749)
+- `core/pins.json` notes narrow "not yet green in CI" to what is still unproven for the jobs `ci.yml` runs (#752)
+
+### Docs
+- The `coordinate` skill is removed from the repository: its playbook was deleted in 2.0.0 and it never was an engine file action, so the engine is unchanged; a copy written by a 1.x install stays until the user runs `npx skills remove coordinate` (#749)
+- The `parallel-sessions` status words and the `lean-update` exit-code and `opencode service stop` wording match what the helper and the engine print; `update-models` uses the real `opencode models` command (#749)
+- `skills/README.md` lists the shipped skills and marks `release-train` as dev-only; the `coordinate` skill row is gone from `skills/README.md` (#749)
+- Removed the dead Windows bootstrap test script: the Windows bootstrap is now documented as a manual check, not run in CI (#750)
+- Docs audit: the team rollout anchors and pinned version and the `lean-update` tag now match the code; `docs/compatibility.md` labels the removed-feature sections as dated historical records and keeps every VERIFY mark on claims no test or CI job proves (`grep -o '\*\*VERIFY\*\*' docs/compatibility.md | wc -l` gives 210 on `origin/main` and 210 on this branch); the READMEs are unchanged (#752)
+
+### Fixed
+- CI hardening (#748): every `actions/setup-node` step disables the package-manager cache (zizmor `cache-poisoning`), the Windows RTK zip is checked against its SHA256 and must contain `rtk.exe` (its `tests/ci-downloads.json` version must match `core/pins.json`), `scripts/lint-workflows.mjs` also fails on a download run in the same `run:` block and on `setup-node` without `package-manager-cache: false`, `tests/ci-downloads.json` keeps only the entries CI uses and its rtk entries match their `core/pins.json` pins, and `docs/branch-protection.md` lists the live required checks with a test that keeps them in sync with the jobs (#748)
+- `state.json` is now replaced atomically, so a crash or full disk mid-write no longer truncates the undo record (#748)
+- a JSON or JSONC settings file that does not parse is skipped and reported instead of being rewritten as `{}` (#748)
+- A new test checks every `SKILL.md`: `name` equals its folder, `description` has `Use when` and at most 1024 characters, and the body has an `## Examples` heading (#749)
+- The Antigravity and restored-engine tests no longer depend on what the host has installed or running, so they run on every machine instead of skipping (#750)
+
+### Security
+- With outbound off, lean-agents grants no web tool to the subagents it writes: Antigravity `research` drops `search_web` and `read_url_content`, and every OpenCode 2 subagent denies `webfetch` and `websearch`. Agents without a tool list keep their harness defaults; the full denial is tracked in https://github.com/estebanmr99/lean-agents/issues/765 (#748)
+
 ## [2.3.0] - 2026-12-08
 
 ### Added

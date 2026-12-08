@@ -133,9 +133,10 @@ export function agyCandidates(home, platform = process.platform, env = process.e
   return [env.LOCALAPPDATA && path.win32.join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe'), path.win32.join(home, '.gemini', 'bin', 'agy.exe')].filter(Boolean);
 }
 
-// PATH first, then the candidates above. Returns a command that can be spawned, or null.
-export function findAgy(home, platform = process.platform, env = process.env) {
-  return which('agy') ? 'agy' : agyCandidates(home, platform, env).find(exists) ?? null;
+// PATH first, then the candidates above; `ex` says whether a candidate exists (tests inject it). Returns a command that can be spawned, or null.
+export function findAgy(home, platform = process.platform, env = process.env, ex = exists) {
+  // The PATH lookup uses process.env (which() has no env argument): callers pass their own env for the candidate folders only.
+  return which('agy') ? 'agy' : agyCandidates(home, platform, env).find(ex) ?? null;
 }
 
 // Antigravity IDE folders and the VS Code extension, by existence only (#216): nothing is read or written.
@@ -240,10 +241,10 @@ const WINGET_NONE = [0x8A150014, 0x8A150014 - 2 ** 32];
 export const wingetAnswer = (r) => (r.ok ? 'present' : !r.failed && WINGET_NONE.includes(r.status) ? 'absent' : 'unknown');
 
 // `ide` is the opt-in Antigravity IDE (Google.AntigravityIDE / cask antigravity-ide), not the agent platform app (#1).
-export function antigravityPrereqs(pm, platform, home, ide = false, q = quiet) {
+export function antigravityPrereqs(pm, platform, home, ide = false, q = quiet, ex = exists) {
   const out = [];
   const winApp = pm === 'winget' && platform === 'win32';
-  if (!findAgy(home, platform)) {
+  if (!findAgy(home, platform, process.env, ex)) {
     out.push(platform === 'darwin' && pm === 'brew'
       ? { desc: `install agy (${BREW_AGY_LIMIT})`, run: [['brew', 'install', '--cask', 'antigravity-cli']] }
       : { desc: `agy is missing: install it from https://antigravity.google/docs/getting-started`, run: [], manual: true });
@@ -252,7 +253,7 @@ export function antigravityPrereqs(pm, platform, home, ide = false, q = quiet) {
   const listed = winApp ? wingetAnswer(q(['winget', 'list', '--id', 'Google.AntigravityIDE', '-e'])) : null;
   if (listed === 'unknown') { out.push({ desc: 'could not check for the Antigravity IDE (winget list gave no answer): install it from https://antigravity.google/download', note: true }); return out; }
   const ideInstalled = platform === 'darwin'
-    ? exists('/Applications/Antigravity IDE.app') || exists(path.join(home, 'Applications', 'Antigravity IDE.app'))
+    ? ex('/Applications/Antigravity IDE.app') || ex(path.join(home, 'Applications', 'Antigravity IDE.app'))
     : listed === 'present';
   if (!ideInstalled) {
     if (platform === 'darwin' && pm === 'brew') out.push({ desc: 'install the Antigravity IDE app', run: [['brew', 'install', '--cask', 'antigravity-ide']], undo: [['brew', 'uninstall', '--cask', 'antigravity-ide']] });

@@ -109,7 +109,7 @@ When the agents run, they also reach their own model providers, and MCP servers 
 
 ## Third-party tools
 
-Each one comes from its upstream source; see the README "Credits" table for links and licenses.
+Each one comes from its upstream source; the README "Credits" paragraph links each one's repository or package. Upstream licenses are not vendored here: check each project's repository before redistributing it.
 
 | Tool | Default | Phones home? |
 | --- | --- | --- |

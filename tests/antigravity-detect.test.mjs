@@ -19,6 +19,7 @@ test('agy candidates: install.sh folder on POSIX, install.ps1 and #211 folders o
 // A shell script cannot be the fake on Windows; the pure test above covers the paths there.
 test('a fake agy outside PATH is found and its version read; absent is missing', { skip: process.platform === 'win32' && 'POSIX shell script fake' }, () => {
   const home = tmp();
+  // An empty temp folder as PATH, set in process.env because which() reads it: a host agy must not decide this test.
   const oldPath = process.env.PATH;
   process.env.PATH = tmp();
   try {
