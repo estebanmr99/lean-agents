@@ -1,6 +1,6 @@
 ---
 name: release-train
-description: Cut a lean-agents release end to end in one session with the same gated steps: preflight, specs, worktrees, review, merge gate, release PR, publish and retro. Use when the user says "cut a release", "start the release train", "ship v<version>", or opens a release session.
+description: Cut a lean-agents release end to end in one session with the same gated steps (preflight, specs, worktrees, review, merge gate, release PR, publish and retro). Use when the user says "cut a release", "start the release train", "ship v<version>", or opens a release session.
 ---
 
 Run one release per session. Read the private details (models, budget, workspace

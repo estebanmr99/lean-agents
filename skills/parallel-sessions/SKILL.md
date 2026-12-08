@@ -18,5 +18,5 @@ You are the coordinator. Workers do the edits; you read status files and short o
 
 ## Examples
 
-- "Run these two tasks in parallel." → write `a.md` and `b.md`, run `start a.md b.md`, poll `status` until both say `done`, then merge one at a time.
-- "Is worker a stuck?" → run `status`: `blocked: <question>` means it is waiting for the user, `failed: ...` means it never started.
+- "Run these two tasks in parallel." → write `a.md` and `b.md`, run `start a.md b.md`, poll `status` until a worker says `done`; then ask the user before that one merge and run `merge <task> --yes`, one worker at a time.
+- "Is worker a stuck?" → run `status`: `blocked: <question>` means it waits for the user's answer; `failed: ...` is the worker's last line, so a worker or launch failure.

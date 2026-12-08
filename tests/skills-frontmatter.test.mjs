@@ -30,6 +30,12 @@ for (const { folder, file } of SKILLS) {
     assert.equal(front.name, folder, 'name equals the folder');
     assert.ok(front.description, 'has a description');
     assert.match(front.description, /\bUse when\b/, 'description says when to use it');
+    // A plain YAML scalar cannot hold `: ` or open with an indicator; a quoted value can.
+    const raw = front.description;
+    if (!/^(['"])/.test(raw)) {
+      assert.ok(!raw.includes(': '), 'an unquoted description has no colon-space');
+      assert.doesNotMatch(raw, /^[\[\]{}&*!|>%@`#?'"-]/, 'an unquoted description does not open with a YAML indicator');
+    }
     assert.ok(front.description.length <= LIMIT, `description is ${front.description.length} chars, over ${LIMIT}`);
     assert.match(text.slice(m[0].length), /^## Examples$/m, 'body has an ## Examples heading');
   });

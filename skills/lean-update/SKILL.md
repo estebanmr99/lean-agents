@@ -1,6 +1,6 @@
 ---
 name: lean-update
-description: Update a lean-agents install through its script: detect what is outdated, ask in plain words, show a table, back up and run only on yes, then read the result back. Use when the user says "update lean-agents", "update my tools", "what is outdated", or wants a hand-made install taken over by the script.
+description: Update a lean-agents install through its script. It detects what is outdated, asks in plain words, shows a table, backs up and runs only on yes, then reads the result back. Use when the user says "update lean-agents", "update my lean-agents tools", "what lean-agents tools are outdated", or wants a hand-made install taken over by the script.
 ---
 
 # lean-update
