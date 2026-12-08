@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { sha, homeRel, userHash, hasMark } from './fsops.mjs';
+import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
 import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { agentFor } from './context-mode.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
@@ -87,25 +88,30 @@ function checkContextModeAgent(nodes, add, { home, platform }) {
 }
 
 function expectedMcpCommand(name, client) {
+  if (!Object.hasOwn(CORE_MCP, name)) return null;
   const server = CORE_MCP[name];
-  if (!server) return null;
   const cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
   if (name === 'serena') {
     const ctx = client === 'claude' ? server.context['claude-code'] : server.context.default;
     cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', ctx);
   }
   if (name === 'context-mode') {
-    const agentId = client === 'claude' ? 'claude-code' : client === 'opencode' ? 'opencode' : (client === 'vscode' || client === 'vscode-insiders') ? 'vscode' : null;
+    const agentId = agentFor(client);
     if (agentId) cmd.push('--agent', agentId);
   }
   return cmd;
 }
 
+function stripCmdPrefix(cmd) {
+  if (cmd.length >= 2 && /^cmd(\.exe)?$/i.test(cmd[0].replace(/^.*[\\/]/, '')) && /^\/c$/i.test(cmd[1])) return cmd.slice(2);
+  return cmd;
+}
+
 function isDirectContextMode(cmd, client) {
   if (cmd.length < 3) return false;
-  const base = path.basename(cmd[0]).replace(/\.exe$/i, '').toLowerCase();
+  const base = cmd[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
   if (base !== 'node' || !/[\\/]context-mode[\\/]cli\.mjs$/i.test(cmd[1]) || cmd[2] !== 'server') return false;
-  const agentId = client === 'claude' ? 'claude-code' : client === 'opencode' ? 'opencode' : (client === 'vscode' || client === 'vscode-insiders') ? 'vscode' : null;
+  const agentId = agentFor(client);
   return !agentId || (cmd.length === 5 && cmd[3] === '--agent' && cmd[4] === agentId);
 }
 
@@ -120,12 +126,15 @@ function checkMcpPins({ home, env, platform, fsx }, add) {
       seen.add(id);
       const expected = expectedMcpCommand(s.name, client);
       if (!expected) continue;
-      const matches = (s.command.length === expected.length && s.command.every((a, i) => a === expected[i]))
-        || (s.name === 'context-mode' && isDirectContextMode(s.command, client));
+      const effective = stripCmdPrefix(s.command);
+      const matches = (effective.length === expected.length && effective.every((a, i) => a === expected[i]))
+        || (s.name === 'context-mode' && isDirectContextMode(effective, client));
       if (matches) continue;
       const actual = s.command.length ? redactText(s.command.join(' '), { home, env }) : (s.url ? 'remote URL' : 'no command');
+      const legacy = CORE_MCP[s.name]?.legacy;
+      const hint = legacy && isLegacy(effective, legacy, { win: platform === 'win32' }) ? '; run --update' : '';
       add(`${client} mcp ${s.name} pin`, 'note',
-        `command differs from pinned launch (${actual}); expected: ${expected.join(' ')} (${homeRel(file, home, platform)})`);
+        `command differs from pinned launch (${actual}); expected: ${expected.join(' ')}${hint} (${homeRel(file, home, platform)})`);
     }
   }
 }
@@ -157,7 +166,7 @@ function checkEgm({ home, o, platform, fsx }, add) {
     const base = path.join(home, '.gemini', 'config', 'plugins');
     const found = ['egm', 'elephant-goldfish-model'].map((d) => path.join(base, d, 'plugin.json')).find((p) => exists(p));
     const fix = 'agy plugin install https://github.com/google/elephant-goldfish-model';
-    add('agy plugin egm', found ? 'ok' : 'missing', found ? homeRel(found, home, platform) : `not installed; fix: ${fix}`);
+    add('agy plugin egm', found ? 'ok' : 'note', found ? homeRel(found, home, platform) : `not installed; fix: ${fix}`);
   }
 }
 

@@ -58,7 +58,7 @@ test('egm active on claude and antigravity: present plugins report ok', () => {
   }
 });
 
-test('egm active on claude and antigravity: missing plugins report missing with fix commands', () => {
+test('egm active on claude and antigravity: missing claude reports missing, missing antigravity reports note', () => {
   const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-egm-miss-'));
   try {
     const report = runDoctor(home, { agents: ['claude', 'antigravity'], tools: ['egm'] });
@@ -69,9 +69,22 @@ test('egm active on claude and antigravity: missing plugins report missing with 
     assert.equal(claudeRow.status, 'missing');
     assert.ok(claudeRow.detail.includes(`claude plugin marketplace add ${marketplaceSource('egm')}`), claudeRow.detail);
     assert.ok(claudeRow.detail.includes('claude plugin install egm@egm'), claudeRow.detail);
-    assert.equal(agyRow.status, 'missing');
+    assert.equal(agyRow.status, 'note');
     assert.ok(agyRow.detail.includes('agy plugin install https://github.com/google/elephant-goldfish-model'), agyRow.detail);
     assert.equal(report.ok, false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('egm active on antigravity only: absent plugin is a note and does not fail doctor', () => {
+  const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-egm-agy-note-'));
+  try {
+    const report = runDoctor(home, { agents: ['antigravity'], tools: ['egm'] });
+    const agyRow = report.rows.find((r) => r.item === 'agy plugin egm');
+    assert.ok(agyRow, 'expected agy plugin egm row');
+    assert.equal(agyRow.status, 'note');
+    assert.equal(report.ok, true);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

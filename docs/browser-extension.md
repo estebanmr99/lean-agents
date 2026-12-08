@@ -25,7 +25,7 @@ Use it with OpenCode, Copilot CLI, VS Code Copilot and Cursor. Claude Code and C
 
 ## Claude Code when Claude in Chrome is blocked
 
-On machines where Claude in Chrome is blocked by policy, the Playwright Extension is the signed-in-browser route for Claude Code. Today, lean-agents' `--tools playwright-extension` does not register `playwright-extension` for Claude Code, so add it by hand with the pinned version from `core/pins.json`:
+On machines where Claude in Chrome is blocked by policy, the Playwright Extension is the signed-in-browser route for Claude Code. Today, lean-agents' `--tools playwright-extension` does not register `playwright-extension` for Claude Code, so add it by hand using the version in `core/pins.json` (currently `0.0.85`):
 
 ```sh
 claude mcp add --scope user playwright-extension -- npx -y @playwright/mcp@0.0.85 --extension

@@ -138,3 +138,49 @@ test('non-lean server names are ignored even when unpinned', () => {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('user server named constructor or __proto__ does not crash doctor', () => {
+  const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-mcp-proto-'));
+  try {
+    fs.writeFileSync(j(home, '.claude.json'), '{"mcpServers":{"constructor":{"command":"npx","args":["-y","foo"]},"__proto__":{"command":"npx","args":["-y","bar"]}}}');
+    const report = runDoctor(home);
+    const pinRows = report.rows.filter((r) => r.item.endsWith(' pin') && r.item.includes(' mcp '));
+    assert.deepEqual(pinRows, []);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('leading cmd /c before a pinned launch emits no false note', () => {
+  const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-mcp-cmdc-'));
+  try {
+    const pwPin = pinSpec('playwright-mcp');
+    writeJson(j(home, '.claude.json'), {
+      mcpServers: { playwright: { command: 'cmd', args: ['/c', 'npx', '-y', pwPin] } },
+    });
+    writeJson(j(home, '.cursor', 'mcp.json'), {
+      mcpServers: { 'playwright-extension': { command: 'CMD.EXE', args: ['/C', 'npx', '-y', pwPin, '--extension'] } },
+    });
+    const report = runDoctor(home);
+    const pinRows = report.rows.filter((r) => r.item.endsWith(' pin') && r.item.includes(' mcp '));
+    assert.deepEqual(pinRows, []);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('entry matching a core/mcp.json legacy command suggests run --update', () => {
+  const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-mcp-legacy-'));
+  try {
+    writeJson(j(home, '.config', 'opencode', 'opencode.jsonc'), {
+      mcp: { servers: { 'context-mode': { type: 'local', command: ['npx', '-y', 'context-mode@2.1.4', 'server', '--agent', 'opencode'] } } },
+    });
+    const report = runDoctor(home, ['opencode-v2']);
+    const row = report.rows.find((r) => r.item === 'opencode mcp context-mode pin');
+    assert.ok(row, 'expected opencode mcp context-mode pin row');
+    assert.equal(row.status, 'note');
+    assert.match(row.detail, /run --update/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
