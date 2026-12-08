@@ -23,6 +23,16 @@ Use it with OpenCode, Copilot CLI, VS Code Copilot and Cursor. Claude Code and C
 
 `--uninstall` removes the MCP entry. Remove the extension from `chrome://extensions` yourself.
 
+## Claude Code when Claude in Chrome is blocked
+
+On machines where Claude in Chrome is blocked by policy, the Playwright Extension is the signed-in-browser route for Claude Code. Today, lean-agents' `--tools playwright-extension` does not register `playwright-extension` for Claude Code, so add it by hand with the pinned version from `core/pins.json`:
+
+```sh
+claude mcp add --scope user playwright-extension -- npx -y @playwright/mcp@0.0.85 --extension
+```
+
+Then install the Playwright Extension from the Chrome Web Store above. Remove the server later with `claude mcp remove --scope user playwright-extension`.
+
 ## Optional: skip the approval with a token
 
 The extension shows a token that lets the MCP server connect without asking. It is a recommendation for people who approve many sessions a day, not a requirement. **lean-agents never asks for, stores or prints this token.** You set it yourself.
