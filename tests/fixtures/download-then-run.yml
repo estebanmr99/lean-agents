@@ -1,0 +1,30 @@
+# Fixture for scripts/lint-workflows.mjs: every run line below must be reported. Not a real workflow.
+jobs:
+  bad:
+    steps:
+      - run: curl -fsSL https://example.com/install | bash
+      - run: curl https://example.com/install -fsS | sh
+      - run: powershell -NoProfile -Command "irm example.com/install.ps1 | iex"
+  download-then-run:
+    steps:
+      # Download to a file, then run that file in the same block.
+      - run: |
+          curl -fsSL -o /tmp/x.sh https://example.com/x.sh
+          bash /tmp/x.sh --yes
+      - run: |
+          wget -qO x.sh https://example.com/y.sh && sh x.sh
+      # PowerShell: iwr/irm to a file, then run it.
+      - run: |
+          iwr https://example.com/z.ps1 -OutFile z.ps1
+          iex z.ps1
+      - run: |
+          Invoke-RestMethod https://example.com/w.ps1 -OutFile w.ps1
+          powershell -File w.ps1
+      # Not a download: running a checked-in file must not be reported.
+      - run: |
+          bash scripts/ci-download.sh rtk-macos-arm64 rtk.tar.gz
+          bash "$RUNNER_TEMP/rtk.tar.gz"
+      # Download to one file, run a different one: not this rule.
+      - run: |
+          curl -fsSL -o a.sh https://example.com/a.sh
+          bash b.sh

@@ -12,3 +12,11 @@ function Invoke-RetryDownload($Uri, $Out) {
     }
   }
 }
+
+# Verifies a downloaded file against a pinned SHA256 (#748): Get-FileHash prints uppercase hex, the pin is lowercase,
+# so both sides are lowercased before comparing (a 5.1 -eq string compare is already case-insensitive).
+function Assert-FileSha256($Path, $Expected) {
+  if (-not (Test-Path $Path)) { throw "$Path is missing" }
+  $actual = (Get-FileHash $Path -Algorithm SHA256).Hash
+  if ($actual.ToLowerInvariant() -ne $Expected.ToLowerInvariant()) { throw "$Path sha256 $actual does not match $Expected" }
+}
