@@ -13,7 +13,8 @@ const REAL_HOME = os.homedir();
 const TOOLS = {
   'read-only': ['read', 'search'],
   'git-read': ['read', 'search', 'execute'],
-  'read-write': null,
+  // Documented Copilot aliases without `web` (code.visualstudio.com/docs/agents/reference/custom-agent-file-reference).
+  'read-write': ['execute', 'read', 'edit', 'search', 'todo'],
 };
 
 export function renderCopilotAgent(agent, profile, web) {

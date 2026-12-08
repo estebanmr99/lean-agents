@@ -15,13 +15,14 @@ const CTX_MCP = 'Context Mode MCP server (user scope)';
 const TOOLS = {
   'read-only': 'Read, Grep, Glob',
   'git-read': 'Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*)',
-  'read-write': null,
+  'read-write': 'Read, Grep, Glob, Bash, Edit, Write',
 };
 
 // Web tools are dropped when other outbound calls are off.
 export function renderClaudeAgent(agent, profile, web) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model ?? 'inherit';
+  // A read-write agent inherits every tool, so with outbound off it lists the built-in tools without WebFetch/WebSearch.
   let tools = TOOLS[agent.access];
   if (agent.name === 'research' && tools && web) tools += ', WebFetch, WebSearch';
   const lines = [
@@ -79,6 +80,14 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const edits = Object.entries(env).map(([k, v]) => ({ path: ['env', k], value: v, mode: 'setIfAbsent' }));
   edits.unshift({ path: ['model'], value: profile?.main_model ?? 'sonnet', mode: 'setIfAbsent' });
   const net = opts.network;
+  // Documented `permissions.deny` (code.claude.com/docs/en/permissions): a bare tool name removes the tool. A `set`
+  // replaces the value, so the user's own deny rules are read from the file and kept in front of ours.
+  if (net.outbound === 'off') {
+    let prior;
+    try { prior = parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'), [], { allowTrailingComma: true })?.permissions?.deny; } catch {}
+    const ours = ['WebFetch', 'WebSearch'];
+    edits.push({ path: ['permissions', 'deny'], value: [...(Array.isArray(prior) ? prior.filter((d) => !ours.includes(d)) : []), ...ours], mode: 'set', keepIfChanged: true });
+  }
   const off = [
     ...(net.telemetry === 'off' ? ['DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING'] : []),
     ...(net.outbound === 'off' ? ['DISABLE_BUG_COMMAND'] : []),

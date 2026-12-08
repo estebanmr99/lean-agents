@@ -13,6 +13,17 @@ const TOOLS = {
 };
 const WEB = ['search_web', 'read_url_content'];
 
+// Documented CLI denies (antigravity.google/docs/permissions): read_url covers web page reads, execute_url browser opens.
+const DENY = ['read_url(*)', 'execute_url(*)'];
+
+// A whole-list `set` keeps the user's rules in front; `keepIfChanged` hashes our list, so --uninstall takes back only ours.
+function denyEdit(file) {
+  let prior;
+  try { prior = JSON.parse(fs.readFileSync(file, 'utf8'))?.permissions?.deny; } catch {}
+  const value = [...(Array.isArray(prior) ? prior.filter((r) => !DENY.includes(r)) : []), ...DENY];
+  return { path: ['permissions', 'deny'], value, mode: 'set', keepIfChanged: true };
+}
+
 // Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
 export function renderAntigravityAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
@@ -59,6 +70,9 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
     actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderAntigravityAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   const edits = [];
+  // The CLI reads its fine-grained permissions from ~/.gemini/antigravity-cli/settings.json.
+  const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  if (opts.network?.outbound === 'off') actions.push({ kind: 'json', path: settings, edits: [denyEdit(settings)] });
   for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
     const [command, ...args] = localServer(core, name).command;
     edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });

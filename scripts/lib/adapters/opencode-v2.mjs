@@ -382,6 +382,14 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   actions.push(...dcpTuiActions(dir));
   if (opts.terminals?.includes('warp')) edits.push({ path: ['plugins'], value: npmSpec('warp-opencode'), mode: 'arrayAdd', legacy: ['@warp-dot-dev/opencode-warp'] });
   if (opts.network.outbound === 'off') edits.push({ path: ['share'], value: 'disabled', mode: 'set' });
+  // Documented V2 `permissions` rules (opencode.ai/docs/permissions): the last matching rule wins, so ours sit last.
+  // A `set` builds the whole list (the user's rules stay in front): an arrayAdd of a list under a new key nests it, and
+  // an arrayAdd of one rule would flatten the user's.
+  if (opts.network.outbound === 'off') {
+    const prior = existing?.permissions;
+    const ours = ['webfetch', 'websearch'].map((action) => ({ action, resource: '*', effect: 'deny' }));
+    edits.push({ path: ['permissions'], value: [...(Array.isArray(prior) ? prior.filter((r) => !ours.some((o) => JSON.stringify(o) === JSON.stringify(r))) : []), ...ours], mode: 'set', keepIfChanged: true });
+  }
   if (updaterMode(opts)) edits.push({ path: ['update'], value: 'disable', mode: updaterMode(opts) });
   if (opts.network.outbound === 'off' && profile?.provider !== 'opencode') {
     edits.push({ path: ['policies'], value: { effect: 'deny', action: 'provider.use', resource: 'opencode' }, mode: 'arrayAdd' });

@@ -131,7 +131,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--no-core` | Omite `rtk` y `context-mode`; instala solo las `--tools` indicadas |
 | `--privacy standard\|strict` | Igual que `--network on` (`standard`) o `--network off` (`strict`) |
 | `--network on\|off` | Preajuste de telemetría, auto-updates y otras llamadas salientes |
-| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red |
+| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red. `--outbound off` también deniega las herramientas web de cada harness (Claude Code, OpenCode 2, Antigravity CLI); Cursor no documenta una denegación web, así que su sesión principal es una fila VERIFY en `docs/compatibility.md` |
 | `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot` o `none`). Con `none`, pon `model` en cada subagente (`agents.<name>.model` en `~/.config/opencode/opencode.jsonc`). Cualquier otro nombre, también uno guardado al usar `--update`, termina con código 1 sin cambiar nada |
 | `--lang en\|es` | Idioma de reglas y respuestas |
 | `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |

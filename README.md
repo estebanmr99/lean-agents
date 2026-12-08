@@ -130,7 +130,7 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--no-core` | Omit `rtk` and `context-mode`; install only the `--tools` you list |
 | `--privacy standard\|strict` | Same as `--network on` (`standard`) or `--network off` (`strict`) |
 | `--network on\|off` | Preset for telemetry, auto-updates, and other outbound calls |
-| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Override a single network category |
+| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Override a single network category. `--outbound off` also denies each harness's web tools (Claude Code, OpenCode 2, Antigravity CLI); Cursor documents no web deny, so its main session is a VERIFY row in `docs/compatibility.md` |
 | `--profile <name>` | Model profile for OpenCode 2 (`github-copilot` or `none`). With `none`, set `model` on each subagent yourself (`agents.<name>.model` in `~/.config/opencode/opencode.jsonc`). Any other name, including a saved one on `--update`, stops with exit code 1 and changes nothing |
 | `--lang en\|es` | Language for rules and replies |
 | `--terminal warp\|orca\|both\|none` | Agent integrations for a terminal you already have |
