@@ -1,0 +1,87 @@
+// #748: every agent file a client reads must lose its web tools when outbound calls are off (temp HOME only).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NAMES = ['debug', 'explore', 'planner', 'research', 'review'];
+
+// Front matter only: the agent body describes web research whatever the tool list says.
+// (The description line also names web research in every client, so it is not a grant.)
+const frontMatter = (text) => {
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  return m ? m[1].split('\n').filter((l) => !l.startsWith('description:')).join('\n') : '';
+};
+
+// A tool name, a permission or a boolean key that grants the web. Matched whole.
+const WEB = /\b(search_web|read_url_content|WebFetch|WebSearch|webfetch|web)\b/g;
+const grantsWeb = (text) => [...frontMatter(text).matchAll(WEB)].map((m) => m[0]);
+
+// Every adapter that renders agent files, and its folder inside the home (the path each adapter writes).
+// Cursor's agents carry no tool list: its research agent is already `readonly: true`, so it has no web tool to drop.
+const ADAPTERS = {
+  claude: path.join('.claude', 'agents'),
+  'opencode-v2': path.join('.config', 'opencode', 'agents'),
+  antigravity: path.join('.gemini', 'config', 'agents'),
+  'vscode-copilot': path.join('.copilot', 'agents'),
+  cursor: path.join('.cursor', 'agents'),
+};
+const AGENT_FILE = /^(debug|explore|planner|research|review)\.(agent\.)?md$/;
+
+function readAgents(home) {
+  const files = {};
+  for (const [name, rel] of Object.entries(ADAPTERS)) {
+    const dir = path.join(home, rel);
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
+      if (f.isFile() && AGENT_FILE.test(f.name)) files[`${name}/${f.name}`] = fs.readFileSync(path.join(dir, f.name), 'utf8');
+    }
+    for (const n of NAMES) assert.ok(files[`${name}/${n}.md`] ?? files[`${name}/${n}.agent.md`], `${name} rendered no ${n} agent in ${dir}`);
+  }
+  return files;
+}
+
+function plan(flags) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-web-'));
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--agents', Object.keys(ADAPTERS).join(','), ...flags], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  return readAgents(home);
+}
+
+const research = (files, name) => files[`${name}/research.md`] ?? files[`${name}/research.agent.md`];
+
+test('outbound off: no agent front matter grants a web tool', () => {
+  for (const flags of [['--network', 'off'], ['--privacy', 'strict'], ['--outbound', 'off']]) {
+    const files = plan(flags);
+    for (const [file, text] of Object.entries(files)) {
+      assert.deepEqual(grantsWeb(text), [], `${file} keeps a web tool with ${flags.join(' ')}`);
+    }
+  }
+});
+
+// Not `--network off --outbound on`: the engine rejects a category flag combined with a preset.
+test('outbound on: the research agent keeps the web tools it had', () => {
+  for (const flags of [[], ['--network', 'on'], ['--telemetry', 'off']]) {
+    const files = plan(flags);
+    assert.match(research(files, 'claude'), /\bWebFetch\b/, `claude research with ${flags.join(' ')}`);
+    assert.match(research(files, 'vscode-copilot'), /"web"/, `copilot research with ${flags.join(' ')}`);
+    assert.match(research(files, 'opencode-v2'), /^\s*webfetch:\s*allow$/m, `opencode-v2 research with ${flags.join(' ')}`);
+    assert.match(research(files, 'antigravity'), /^- search_web$/m, `antigravity research with ${flags.join(' ')}`);
+  }
+});
+
+test('--project: outbound off drops the web tools from the repository agents too', () => {
+  const agents = (flags) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-web-'));
+    const repo = path.join(home, 'repo');
+    fs.mkdirSync(repo);
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--project', repo, ...flags], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    return [path.join(repo, '.github', 'agents'), path.join(repo, '.cursor', 'agents')].flatMap((d) => fs.readdirSync(d).filter((f) => AGENT_FILE.test(f)).map((f) => fs.readFileSync(path.join(d, f), 'utf8')));
+  };
+  for (const text of agents(['--network', 'off'])) assert.deepEqual(grantsWeb(text), [], 'a project agent keeps a web tool');
+  assert.match(agents([]).find((t) => /name: research/.test(t)), /"web"/);
+});

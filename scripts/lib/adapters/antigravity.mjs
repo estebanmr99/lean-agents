@@ -13,9 +13,10 @@ const TOOLS = {
 };
 const WEB = ['search_web', 'read_url_content'];
 
-export function renderAntigravityAgent(agent, profile) {
+// Web tools are dropped when other outbound calls are off.
+export function renderAntigravityAgent(agent, profile, web) {
   const tier = tierFor(profile, agent.name, agent.tier);
-  const tools = [...TOOLS[agent.access], ...(agent.name === 'research' ? WEB : [])];
+  const tools = [...TOOLS[agent.access], ...(agent.name === 'research' && web ? WEB : [])];
   return [
     '---',
     `# ${OWNED_MARK} (tier: ${tier})`,
@@ -55,7 +56,7 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   const commands = [];
 
   for (const agent of core.agents) {
-    actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderAntigravityAgent(agent, profile) });
+    actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.md`), content: renderAntigravityAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   const edits = [];
   for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
