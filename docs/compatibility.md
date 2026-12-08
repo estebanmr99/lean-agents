@@ -43,7 +43,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 | --- | --- | --- | --- |
 | Rules | marked block in `~/.copilot/copilot-instructions.md` | ➖ user rules live in the settings UI | marked block in `AGENTS.md`; `.github/copilot-instructions.md` and `.cursor/rules/lean-agents.mdc` point to it |
 | Subagents | `~/.copilot/agents/*.agent.md` | `~/.cursor/agents/*.md` (`model: inherit`, `readonly`) | `.github/agents/*.agent.md`, `.cursor/agents/*.md` |
-| MCP | user `mcp.json` (`servers`, `type: stdio`) next to `settings.json`, and `mcp-config.json` (`mcpServers`, `${VAR}`) for the Copilot harness, both next to each other under `~/.copilot` | `~/.cursor/mcp.json` (`mcpServers`) | `.vscode/mcp.json`, `.mcp.json` (`mcpServers` for the Copilot harness), `.cursor/mcp.json` |
+| MCP | user `mcp.json` (`servers`, `type: stdio`) next to `settings.json` for the Local harness, and, for the Copilot harness, `mcp-config.json` (`mcpServers`, `${VAR}`) under `~/.copilot` (or `$COPILOT_HOME`) | `~/.cursor/mcp.json` (`mcpServers`) | `.vscode/mcp.json`, `.mcp.json` (`mcpServers` for the Copilot harness), `.cursor/mcp.json` |
 | Context Mode | MCP (`--agent vscode`) verified against 2.1.7 | ➖ skipped: no Cursor id in Context Mode 2.1.7 `AGENT_IDS` (reported) | MCP (`--agent vscode`) verified against 2.1.7; Cursor skipped (no id) |
 | RTK | shares the Copilot CLI hook (`rtk init -g --copilot`) only when copilot-cli is installed | `rtk init -g --agent cursor` | ➖ per user |
 | Skills | `npx skills add … -a github-copilot -g` | `npx skills add … -a cursor -g` | ➖ per user |

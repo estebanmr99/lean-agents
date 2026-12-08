@@ -39,16 +39,26 @@ export function clients(home) {
   const code = vscodeUserDir(home);
   const insiders = vscodeUserDir(home, 'Code - Insiders');
   const copilot = envDir(home, 'COPILOT_HOME', j(home, '.copilot'));
-  return [
+  // #782: --doctor runs from the home, so a project file is read as .mcp.json in the current folder (only when it holds lean servers).
+  const project = j(process.cwd(), '.mcp.json');
+  const harness = [{ client: 'copilot-harness', file: j(copilot, 'mcp-config.json'), keyPath: ['mcpServers'] }, ...(projectHasLeanServers(project) ? [{ client: 'copilot-harness-project', file: project, keyPath: ['mcpServers'] }] : [])];
+  const list = [
     { client: 'claude', file: j(home, '.claude.json'), keyPath: ['mcpServers'] },
     { client: 'cursor', file: j(home, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] },
     { client: 'vscode', file: j(code, 'mcp.json'), keyPath: ['servers'] },
     { client: 'vscode-insiders', file: j(insiders, 'mcp.json'), keyPath: ['servers'] },
-    // #782: the Copilot harness reads its own file, not the profile mcp.json above.
-    { client: 'copilot-harness', file: j(copilot, 'mcp-config.json'), keyPath: ['mcpServers'] },
+    ...harness,
     { client: 'opencode', file: oc, keyPath: ['mcp', 'servers'] },
     { client: 'antigravity', file: j(home, '.gemini', 'config', 'mcp_config.json'), keyPath: ['mcpServers'] },
   ];
+  return list;
+}
+
+// A .mcp.json is shared with the team, so doctor reads it only when it holds a server lean-agents writes there.
+function projectHasLeanServers(file) {
+  let json;
+  try { json = parse(fs.readFileSync(file, 'utf8'), [], { allowTrailingComma: true }); } catch { return false; }
+  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].some((name) => json?.mcpServers?.[name]);
 }
 
 const VERSION_DIR = /[\\/]v(\d+\.\d+\.\d+)(?=[\\/])/;
