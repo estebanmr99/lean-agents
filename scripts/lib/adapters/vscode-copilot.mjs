@@ -43,8 +43,11 @@ export function vscodeUserDir(home, edition = 'Code') {
 }
 
 export function vscodeUserDirs(home) {
+  const stable = vscodeUserDir(home);
   const insiders = vscodeUserDir(home, 'Code - Insiders');
-  return [vscodeUserDir(home), ...(fs.existsSync(path.dirname(insiders)) ? [insiders] : [])];
+  const hasInsiders = fs.existsSync(path.dirname(insiders));
+  // Stable only when it is there too, or when Insiders is not (#718: no stray stable mcp.json on an Insiders-only PC).
+  return [...(!hasInsiders || fs.existsSync(path.dirname(stable)) ? [stable] : []), ...(hasInsiders ? [insiders] : [])];
 }
 
 export function vscodeServers(core, tools) {

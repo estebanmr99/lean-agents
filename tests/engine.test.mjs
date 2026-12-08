@@ -1006,7 +1006,7 @@ test('Cursor: subagents, MCP, kept user values, no global rules, full uninstall'
   assert.deepEqual(after, before);
 });
 
-test('VS Code Insiders: its user dir gets MCP and strict settings when it exists, stable too, full uninstall', () => {
+test('VS Code Insiders: its user dir gets MCP and strict settings when it exists, stable only if it exists too (#718), full uninstall', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const args = ['--yes', '--no-exec', '--agents', 'vscode-copilot', '--tools', 'serena', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'];
   lean(home, args);
@@ -1019,10 +1019,12 @@ test('VS Code Insiders: its user dir gets MCP and strict settings when it exists
   const mine = () => Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
   const before = mine();
   lean(home, args);
-  for (const user of [vscodeUserDir(home), insiders]) {
+  assert.ok(!fs.existsSync(path.dirname(vscodeUserDir(home))), 'uninstall left no stable folder');
+  for (const user of [insiders]) {
     assert.equal(parse(fs.readFileSync(path.join(user, 'mcp.json'), 'utf8')).servers.serena.type, 'stdio', user);
     assert.equal(parse(fs.readFileSync(path.join(user, 'settings.json'), 'utf8'))['telemetry.telemetryLevel'], 'off', user);
   }
+  assert.ok(!fs.existsSync(path.join(vscodeUserDir(home), 'mcp.json')), 'no stray stable mcp.json (#718)');
   assert.equal(parse(fs.readFileSync(path.join(insiders, 'settings.json'), 'utf8'))['editor.fontSize'], 13);
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   assert.deepEqual(mine(), before);

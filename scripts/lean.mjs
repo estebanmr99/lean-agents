@@ -946,7 +946,7 @@ async function install(o) {
     console.log('Next: restart your agents, log in to your providers, then run --doctor.');
     const shell = shellNotice();
     if (shell) console.log(shell.text);
-    const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents });
+    const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents, exec: o.exec }).filter((t) => !t.check?.());
     if (todo.length) console.log(`Still needed from you:\n${todo.map((t) => `  - ${t.text}`).join('\n')}`);
     if (o.tools.includes('playwright-extension')) console.log(`Signed-in browser: ${EXTENSION_NOTE}`);
     if (o.gh) console.log('GitHub CLI: run `gh auth login` yourself; lean-agents never handles tokens.');
