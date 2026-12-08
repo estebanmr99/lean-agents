@@ -145,9 +145,9 @@ test('--uninstall leaves the user\'s JSONC comment and rule and takes back only 
       agent: 'claude',
       file: path.join('.claude', 'settings.json'),
       setup: '{\n  // mine\n  "permissions": { "deny": ["Bash(rm -rf *)"], "allow": ["Read"] }\n}\n',
-      still: (h) => { const m = /\/\/ mine/.test(fs.readFileSync(path.join(h, '.claude', 'settings.json'), 'utf8')); return { ...m && { comment: true }, deny: claudeDeny(h) }; },
+      still: (h) => { const f = path.join(h, '.claude', 'settings.json'); return { comment: /\/\/ mine/.test(fs.readFileSync(f, 'utf8')), permissions: json(f).permissions }; },
       afterInstall: (h) => assert.deepEqual(claudeDeny(h), ['Bash(rm -rf *)', 'WebFetch', 'WebSearch'], 'the user rule must come first and stay'),
-      afterUndo: { comment: true, deny: ['Bash(rm -rf *)'] },
+      afterUndo: { comment: true, permissions: { deny: ['Bash(rm -rf *)'], allow: ['Read'] } },
     },
     {
       agent: 'opencode-v2',
