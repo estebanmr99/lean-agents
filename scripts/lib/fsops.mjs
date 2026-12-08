@@ -207,9 +207,6 @@ export function applyJsonEdits(original, edits, owned = []) {
         if (own !== undefined) { kept.push({ path: e.path, value: own }); continue; }
       }
       const target = Array.isArray(current) ? [...e.path, -1] : e.path;
-      // jsonc-parser wraps what it gets in a list of its own (#765): a value that is already an array would land as a
-      // nested array, so an array never goes through arrayAdd.
-      if (Array.isArray(e.value)) throw new Error(`arrayAdd on ${JSON.stringify(e.path)} needs one value, not a list`);
       const value = Array.isArray(current) ? e.value : [e.value];
       text = applyEdits(text, modify(text, target, value, { ...FORMAT, isArrayInsertion: true }));
       applied.push(e);

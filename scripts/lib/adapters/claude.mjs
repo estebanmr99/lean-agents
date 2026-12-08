@@ -18,8 +18,8 @@ const TOOLS = {
   'read-write': null,
 };
 
-// Web tools are dropped when other outbound calls are off.
-export function renderClaudeAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderClaudeAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model ?? 'inherit';
   let tools = TOOLS[agent.access];

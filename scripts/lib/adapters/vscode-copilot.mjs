@@ -16,7 +16,8 @@ const TOOLS = {
   'read-write': null,
 };
 
-export function renderCopilotAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderCopilotAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model.replace('github-copilot/', '');
   // A read-write agent inherits every tool, so with outbound off it lists the documented aliases without `web`

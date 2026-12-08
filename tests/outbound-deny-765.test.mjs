@@ -10,8 +10,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// Every temp HOME this file makes is removed after the suite, none of them leaks into the runner's temp folder.
+const MADE = [];
+test.after(() => { for (const d of MADE) fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 function home() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'lean-deny-'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-deny-'));
+  MADE.push(d);
+  return d;
 }
 
 function lean(home, agents, flags) {
@@ -120,6 +125,55 @@ test('Antigravity: the user\'s settings file keeps its deny rule and the user\'s
   assert.match(fs.readFileSync(file, 'utf8'), /\/\/ mine/, 'the user comment is gone');
   assert.deepEqual(after.permissions, { deny: ['command(rm -rf)', 'read_url(*)', 'execute_url(*)'], allow: ['command(git)'], ask: ['command(*)'] }, `the user rules must stay: ${JSON.stringify(after.permissions)}`);
   assert.deepEqual(after.trustedWorkspaces, ['/x']);
+});
+
+// Both renderers are exported: an older two-argument call must still mean "web on", never the outbound-off agent.
+test('a two-argument render of debug keeps the agent inheriting every tool', async () => {
+  const { renderClaudeAgent } = await import('../scripts/lib/adapters/claude.mjs');
+  const { renderCopilotAgent } = await import('../scripts/lib/adapters/vscode-copilot.mjs');
+  const agent = { name: 'debug', access: 'read-write', tier: 'balanced', description: 'debug', body: 'body' };
+  const claude = renderClaudeAgent(agent, null);
+  assert.doesNotMatch(claude, /^disallowedTools:/m, 'a two-argument call must not deny a tool');
+  assert.doesNotMatch(claude, /^tools:/m, 'a two-argument call must not narrow the agent');
+  assert.doesNotMatch(renderCopilotAgent(agent, null), /^tools:/m, 'copilot: a two-argument call must not narrow the agent');
+});
+
+// Each JSON adapter: a real JSONC user file (comment + own rule) survives install and --uninstall, and ours go.
+test('--uninstall leaves the user\'s JSONC comment and rule and takes back only lean-agents\' rules', () => {
+  const cases = [
+    {
+      agent: 'claude',
+      file: path.join('.claude', 'settings.json'),
+      setup: '{\n  // mine\n  "permissions": { "deny": ["Bash(rm -rf *)"], "allow": ["Read"] }\n}\n',
+      still: (h) => { const m = /\/\/ mine/.test(fs.readFileSync(path.join(h, '.claude', 'settings.json'), 'utf8')); return { ...m && { comment: true }, deny: claudeDeny(h) }; },
+      afterInstall: (h) => assert.deepEqual(claudeDeny(h), ['Bash(rm -rf *)', 'WebFetch', 'WebSearch'], 'the user rule must come first and stay'),
+      afterUndo: { comment: true, deny: ['Bash(rm -rf *)'] },
+    },
+    {
+      agent: 'opencode-v2',
+      file: OC,
+      setup: '{\n  // mine\n  "permissions": [ { "action": "shell", "resource": "*", "effect": "ask" } ]\n}\n',
+      still: (h) => ({ comment: /\/\/ mine/.test(fs.readFileSync(path.join(h, OC), 'utf8')), permissions: ocRules(h) }),
+      afterInstall: (h) => assert.ok(denies(ocRules(h), 'webfetch') && denies(ocRules(h), 'websearch'), 'both web actions must be denied'),
+      afterUndo: { comment: true, permissions: [{ action: 'shell', resource: '*', effect: 'ask' }] },
+    },
+    {
+      agent: 'antigravity',
+      file: path.join('.gemini', 'antigravity-cli', 'settings.json'),
+      setup: '{\n  // mine\n  "permissions": { "deny": ["command(rm -rf)"], "allow": ["command(git)"] }\n}\n',
+      still: (h) => { const f = path.join(h, '.gemini', 'antigravity-cli', 'settings.json'); return { comment: /\/\/ mine/.test(fs.readFileSync(f, 'utf8')), permissions: json(f).permissions }; },
+      afterInstall: (h) => assert.deepEqual(json(path.join(h, '.gemini', 'antigravity-cli', 'settings.json')).permissions, { deny: ['command(rm -rf)', 'read_url(*)', 'execute_url(*)'], allow: ['command(git)'] }, 'the user rules must stay'),
+      afterUndo: { comment: true, permissions: { deny: ['command(rm -rf)'], allow: ['command(git)'] } },
+    },
+  ];
+  for (const c of cases) {
+    const h = home();
+    write(path.join(h, c.file), c.setup);
+    lean(h, [c.agent], ['--outbound', 'off']);
+    c.afterInstall(h);
+    lean(h, [c.agent], ['--uninstall']);
+    assert.deepEqual(c.still(h), c.afterUndo, `${c.agent}: --uninstall left ${JSON.stringify(c.still(h))}`);
+  }
 });
 
 // (b) A rule the user adds after the install must survive --uninstall: only lean-agents' own two go.
