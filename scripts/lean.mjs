@@ -236,7 +236,6 @@ const NODE_TOOLS = [['context-mode', 'context-mode']];
 const NETWORK_INFO = { telemetry: 'telemetry and error reports', autoUpdate: 'auto-updates', outbound: 'other outbound calls (session sharing, feedback, built-in providers)' };
 
 async function chooseNetwork(o, saved, p) {
-  let perCategory = null;
   let base = o.networkPreset ? preset(o.networkPreset) : fromPrivacy(o.privacy) ?? saved?.network ?? fromPrivacy(saved?.privacy);
   if (!base && !Object.keys(o.networkFlags).length) {
     const a = await p.select({
@@ -253,11 +252,10 @@ async function chooseNetwork(o, saved, p) {
     else if (a === 'choose') {
       base = {};
       for (const c of CATEGORIES) base[c] = yesNo(await p.ask(`Keep ${NETWORK_INFO[c]} on?`, 'y')) ? 'on' : 'off';
-      perCategory = base;
     } else throw new Error(`network takes off, on or choose, not "${a}"`);
   }
   o.network = { ...(base ?? preset('on')), ...o.networkFlags };
-  o.keepUpdater = o.network.autoUpdate === 'on' && (o.networkFlags.autoUpdate === 'on' || perCategory?.autoUpdate === 'on' || (!o.networkPreset && !!saved?.keepUpdater));
+  o.keepUpdater = o.network.autoUpdate === 'on';
   o.privacy = privacyOf(o.network);
 }
 
