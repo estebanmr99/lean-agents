@@ -29,8 +29,7 @@ const FLAG_VALUE = new Set(['-executionpolicy', '-ep', '-command', '-c', '-f', '
 const stripQuotes = (t) => t.replace(/^["']+|["']+$/g, '');
 const urlish = (t) => /^["']?\w{2,}:\/\//.test(t);
 const fileLike = (t) => /[\\/]|\.(?:ps1|sh)$/.test(t);
-// Split on `&&`, `||`, `;`, `|`, `&` outside quotes. A single `&` is kept only inside the query of the current
-// unquoted URL token (`?a=1&x.sh`): after a `?`, no whitespace since the last `://` in that token, and a lone `&`.
+// Split on `&&`, `||`, `;`, `|`, `&` outside quotes: an unquoted `&` backgrounds the command (POSIX), even in a URL.
 const OPERATORS = new Set(['&&', '||', ';', '|', '&']);
 function shellSegments(line) {
   const segs = [];
@@ -39,15 +38,11 @@ function shellSegments(line) {
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (quote) { if (c === quote) quote = null; cur += c; continue; }
-    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    // A quote opens a word only at a word start (the apostrophe in `it's` is not one); `cur` is reset on operators.
+    if ((c === '"' || c === "'") && (cur === '' || /\s$/.test(cur))) { quote = c; cur += c; continue; }
     if (c === '&' || c === '|' || c === ';') {
       let op = c;
       while (i + 1 < line.length && line[i + 1] === c) op += line[++i];
-      // A lone `&` in the query of the current URL token is data, not an operator.
-      const token = cur.slice(cur.lastIndexOf(' ') + 1);
-      const urlStart = token.lastIndexOf('://');
-      const inUrlQuery = op === '&' && urlStart >= 0 && token.indexOf('?', urlStart) >= 0 && !/\s/.test(token.slice(urlStart));
-      if (inUrlQuery) { cur += op; continue; }
       if (OPERATORS.has(op)) { segs.push(cur); cur = ''; continue; }
       cur += op; continue;
     }

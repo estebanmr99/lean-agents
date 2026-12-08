@@ -85,8 +85,10 @@ test('lint-workflows #759: an operator with no spaces around a URL still splits 
   assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh&&./x.sh'), 1);
   assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh;./x.sh'), 1);
   assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh|bash x.sh'), 1);
-  // An unquoted `&` in a URL query is data, and the token after it is x.sh itself, so this must not flag.
-  assert.equal(runs('curl -fsSL -o x.sh https://e.com/dl?a=1&x.sh'), 0);
+  // An unquoted `&` backgrounds the command even inside a URL: everything after it is a new command.
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/dl?a=1&./x.sh'), 1);
+  // An apostrophe inside a word (`it's`) does not open a quote, so the `;` after it still splits.
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh', "echo it's; ./x.sh"), 1);
 });
 
 test('lint-workflows: a sibling env: after with: ends the setup-node with: block', () => {
