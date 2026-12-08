@@ -94,6 +94,23 @@ test('lint-workflows: PowerShell -Command with iwr/irm to a file then iex fails'
   assert.equal(findSameBlockRuns('jobs:\n  a:\n    steps:\n      - run: pwsh -Command "iwr https://x/y.ps1 -OutFile y.ps1; Write-Host y.ps1"').length, 0);
 });
 
+test('lint-workflows: a download run through a flag-carrying interpreter, source, . or a redirect is caught', () => {
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  const fetched = 'curl -fsSL -o x.sh https://example.com/x.sh';
+  assert.equal(runs(fetched, 'bash -e x.sh'), 1);
+  assert.equal(runs(fetched, 'sh -eu x.sh'), 1);
+  assert.equal(runs(fetched, 'source x.sh'), 1);
+  assert.equal(runs(fetched, '. ./x.sh'), 1);
+  assert.equal(runs('iwr https://example.com/x.ps1 -OutFile x.ps1', 'pwsh -NoProfile -File x.ps1'), 1);
+  assert.equal(runs('iwr https://example.com/x.ps1 -OutFile x.ps1', 'powershell -ExecutionPolicy Bypass -File x.ps1'), 1);
+  // A shell redirect names the written file; `2>/dev/null` is not one.
+  assert.equal(runs('curl -fsSL https://example.com/x.sh > x.sh', 'bash x.sh'), 1);
+  assert.equal(runs('wget -q https://example.com/x.sh > x.sh', 'bash x.sh'), 1);
+  assert.equal(runs('curl -fsSL https://example.com/x.sh 2>/dev/null', 'bash x.sh'), 0);
+  // A quoted uses: value is still the setup-node action.
+  assert.deepEqual(findMissingPackageManagerCache('jobs:\n  a:\n    steps:\n      - uses: "actions/setup-node@v6"\n'), ['4: - uses: "actions/setup-node@v6"']);
+});
+
 test('ci-downloads.json entries have the core/pins.json version when they map to one', () => {
   const dl = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'ci-downloads.json'), 'utf8'));
   const pins = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'pins.json'), 'utf8')).pins;
@@ -113,9 +130,9 @@ test('ci-downloads.json entries have the core/pins.json version when they map to
   }
 });
 
-test('ci-downloads.json: every entry is used by a workflow or script, and every pin maps to one', () => {
-  const dl = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'ci-downloads.json'), 'utf8'));
-  // Only the workflows and the engine count as users: a test that names an entry is not a user, so the check can fail.
+// Users of a ci-downloads entry: the workflows and the engine. A test (it names entries to check them), a fixture
+// tree (a deliberate bad example) and node_modules do not count, and a shell script does.
+export function usedEntryText(root) {
   const used = [];
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return;
@@ -125,41 +142,35 @@ test('ci-downloads.json: every entry is used by a workflow or script, and every 
       else if (/\.(ya?ml|mjs|ps1|sh)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
     }
   };
-  for (const d of ['.github', 'scripts']) walk(path.join(ROOT, d));
-  const text = used.join('\n');
-  const nameMatch = (name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm');
-  const unused = Object.keys(dl).filter((k) => k !== 'note' && !nameMatch(k).test(text));
+  for (const d of ['.github', 'scripts']) walk(path.join(root, d));
+  return used.join('\n');
+}
+const entryNamed = (text, name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm').test(text);
+
+test('ci-downloads.json: every entry is used by a workflow or script', () => {
+  const dl = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'ci-downloads.json'), 'utf8'));
+  const text = usedEntryText(ROOT);
+  const unused = Object.keys(dl).filter((k) => k !== 'note' && !entryNamed(text, k));
   assert.deepEqual(unused, [], `unused ci-downloads.json entries: ${unused.join(', ')}`);
 });
 
-test('ci-downloads.json usage: test files, fixtures and test scripts do not count as users', () => {
+test('ci-downloads.json usage: test files and fixtures do not count as users, shell scripts do', () => {
   const ROOT2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-used-'));
   try {
     const files = {
       'scripts/real.sh': 'bash scripts/ci-download.sh only-in-sh x.tgz\n',
-      'tests/only-in-test.test.mjs': "ci-downloads['only-in-test']\n",
-      'tests/fixtures/only-in-fixture.yml': '- run: ci-download.sh only-in-fixture x\n',
       'scripts/only-in-mjs.mjs': "'only-in-mjs'\n",
+      'scripts/only-in-test.test.mjs': "ci-downloads['only-in-test']\n",
+      'scripts/fixtures/only-in-fixture.yml': '- run: ci-download.sh only-in-fixture x\n',
+      'scripts/node_modules/only-in-modules.mjs': "'only-in-modules'\n",
     };
     for (const [rel, body] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(ROOT2, rel)), { recursive: true });
       fs.writeFileSync(path.join(ROOT2, rel), body);
     }
-    // Same walk as the test above, run against the fixture tree.
-    const used = [];
-    const walk = (dir) => {
-      if (!fs.existsSync(dir)) return;
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'fixtures') walk(p); }
-        else if (/\.(ya?ml|mjs|ps1|sh)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) used.push(fs.readFileSync(p, 'utf8'));
-      }
-    };
-    for (const d of ['.github', 'scripts', 'tests']) walk(path.join(ROOT2, d));
-    const text = used.join('\n');
-    const nameMatch = (name) => new RegExp(`(^|[\\s"'/_-])${name}($|[\\s"'])`, 'm');
-    const unused = ['only-in-sh', 'only-in-mjs', 'only-in-test', 'only-in-fixture'].filter((k) => !nameMatch(k).test(text));
-    assert.deepEqual(unused, ['only-in-test', 'only-in-fixture']);
+    // The real walk enters only .github and scripts; inside those, a test file, a fixture tree and node_modules do not count.
+    const text = usedEntryText(ROOT2);
+    assert.deepEqual(['only-in-sh', 'only-in-mjs', 'only-in-test', 'only-in-fixture', 'only-in-modules'].filter((k) => !entryNamed(text, k)), ['only-in-test', 'only-in-fixture', 'only-in-modules']);
   } finally {
     fs.rmSync(ROOT2, { recursive: true, force: true });
   }

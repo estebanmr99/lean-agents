@@ -14,8 +14,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // `${{ matrix.os }}` becomes `test (macos-latest)`; a name without the interpolation gets GitHub's ` (<value>)` suffix.
 export function jobCheckNames(text) {
   const out = [];
-  const lines = text.split('\n');
+  // Only the `jobs:` section: trigger keys (`push:`, `pull_request:`) are two-space keys too, but not jobs.
+  const start = text.search(/^jobs:\s*$/m);
+  if (start < 0) return out;
+  const lines = text.slice(start + 6).split('\n');
   for (let i = 0; i < lines.length; i++) {
+    if (/^\S/.test(lines[i])) break;
     const key = lines[i].match(/^ {2}([A-Za-z0-9_-]+):\s*$/)?.[1];
     if (!key) continue;
     // The job's own keys: 4 spaces, blank lines and comments included; the next 2-space key ends it.
@@ -44,12 +48,17 @@ test('jobCheckNames keeps a matrix name without interpolation, the GitHub suffix
   assert.deepEqual(jobCheckNames(interp), ['test (macos-latest)']);
 });
 
+test('jobCheckNames reads only the jobs: section, so trigger keys are not jobs', () => {
+  const text = 'name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  lint:\n    runs-on: ubuntu-latest\n';
+  assert.deepEqual(jobCheckNames(text), ['lint']);
+});
+
 test('branch-protection.md lists exactly the live required checks', () => {
   const block = doc.match(/```bash\n([\s\S]*?)```/);
   assert.ok(block, 'no bash block');
   const json = JSON.parse(block[1].replace(/^gh api[^\n]*<<'JSON'\n/, '').replace(/\n*JSON\n?$/, ''));
   const contexts = json.required_status_checks.checks.map((c) => c.context);
-  // Live list, read 2026-12-08 from the repo's branch protection.
+  // A copy of the live list, read from the repo's branch protection on 2026-12-08; not read live by the test.
   assert.deepEqual(contexts.slice().sort(), ['lint', 'real-macos', 'real-windows', 'release-build', 'scan', 'test (macos-latest)', 'test (windows-latest)']);
 });
 

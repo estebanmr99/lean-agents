@@ -1,7 +1,8 @@
 // Fails on a download piped straight into a shell in a workflow or composite action (#75):
 // `curl ... | bash`, `wget ... | sh`, `irm ... | iex`. Download to a file, check its SHA256, then run it (scripts/ci-download.sh).
-// Also fails on a download written to a file and then run in the same step (#748 item 3a), and on actions/setup-node
-// without `package-manager-cache: false`, which v5+ caches by default (zizmor cache-poisoning, #748 item 1).
+// Fails on ANY download to a file that the same run block then runs, however it was fetched (`-o`, `>`, `-OutFile`) or
+// run (`bash`, `.`, `./x`): the fix is always scripts/ci-download.sh with a pinned hash (#748 item 3a). Also fails on
+// actions/setup-node without `package-manager-cache: false`, which v5+ caches by default (zizmor cache-poisoning, #748 item 1).
 // Exports findPipes (line rules), findSameBlockRuns (a file downloaded and run in one step) and findMissingPackageManagerCache.
 //   node scripts/lint-workflows.mjs [files...]    (default: .github/workflows and .github/actions)
 import fs from 'node:fs';
@@ -12,18 +13,33 @@ const PIPE = /\b(curl|wget|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n]*\
 // `curl -o x` / `wget -O x` (the usual `-qO`): the file is the next token, and the `-o` flag needs a space
 // before it (`chmod +x x.sh` is not a write). `irm/iwr ... -OutFile x` is the PowerShell form.
 const CURL_WRITE = /\b(?:curl|wget)\b(?:\s+[^|\s]+)*?\s(?:-o|--output|-\w*O)\s+/i;
+// `curl URL > x.sh`: no flag, the shell redirect names the file.
+const CURL_REDIRECT = /\b(?:curl|wget)\b[^>|]*?[^0-9&]>\s*/i;
 const PS_WRITE = /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b(?:\s+[^|\s]+)*?\s-OutFile\s+/i;
 const TARGET = /(["']?)([^\s"'|&;]+)\1/;
-// A `&&`/`;` segment of a line: `basename` of the file it runs, or null. The argument of an
-// interpreter (`bash x`, `sh x`, `pwsh -File x`, `iex x`) or the command itself (`& ./x.ps1`, `./x.ps1`).
+// A `&&`/`;` segment of a line: `basename` of the file it runs, or null. The file is the first argument of an
+// interpreter or `source` after its flags (`bash -e x`, `sh -eu x`, `pwsh -NoProfile -File x`,
+// `powershell -ExecutionPolicy Bypass -File x`, `source x`, `. x`), or the command itself (`& ./x.ps1`, `./x.ps1`).
 // A URL is a download target; `curl -o x` and `-OutFile x` are where a download goes, never a file the line runs.
-const EXEC_ARG = /(?:^|[\s;&|(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression)\s+(?:-File\s+|--file\s+)?["']?([^\s"';&|)]+)["']?/gi;
+const RUNNERS = /(?:^|[\s;&|(])(?:bash|sh|zsh|pwsh|powershell|iex|Invoke-Expression|source|\.)(?=\s)/gi;
+// Flags that take the next token as their value, so it is not mistaken for the file.
+const FILE_FLAGS = new Set(['-file', '--file']);
+const FLAG_VALUE = new Set(['-executionpolicy', '-ep', '-command', '-c', '-f', '-outputformat', '-of', '-configuration', '-conf', '-encodedcommand', '-ec']);
+const stripQuotes = (t) => t.replace(/^["']+|["']+$/g, '');
 const urlish = (t) => /^["']?\w{2,}:\/\//.test(t);
 const fileLike = (t) => /[\\/]|\.(?:ps1|sh)$/.test(t);
 export function runsPath(line) {
-  for (const m of line.matchAll(EXEC_ARG)) if (fileLike(m[1]) && !urlish(m[1])) return path.posix.basename(m[1].replace(/\\/g, '/'));
+  // Each runner word, then its tokens: skip flags (and a flag's value) and the first non-flag token is the file.
+  for (const m of line.matchAll(RUNNERS)) {
+    const tokens = line.slice(m.index + m[0].length).match(/[^\s;&|)]+/g) ?? [];
+    // `-File x` names the file outright; otherwise the first token that is not a flag (or a flag's value) is it.
+    const marked = tokens.findIndex((t) => FILE_FLAGS.has(t.toLowerCase()));
+    const file = marked >= 0 ? tokens[marked + 1] : tokens.find((t, i) => !(t.startsWith('-') && t !== '-') && !FLAG_VALUE.has(tokens[i - 1]?.toLowerCase()));
+    const picked = file && stripQuotes(file);
+    if (picked && fileLike(picked) && !urlish(picked)) return path.posix.basename(picked.replace(/\\/g, '/'));
+  }
   for (const seg of line.split(/&&|\|\||;/)) {
-    const bare = seg.trim().replace(/^&\s*/, '').split(/\s+/)[0].replace(/^["']|["']$/g, '');
+    const bare = stripQuotes(seg.trim().replace(/^&\s*/, '').split(/\s+/)[0]);
     if (fileLike(bare) && !urlish(bare)) return path.posix.basename(bare.replace(/\\/g, '/'));
   }
   return null;
@@ -52,7 +68,7 @@ export function findSameBlockRuns(text) {
     // One file per download verdict; `curl ... && curl ...` is not the shape CI uses.
     const written = new Set();
     for (const line of body) {
-      const flag = CURL_WRITE.exec(line) ?? PS_WRITE.exec(line);
+      const flag = CURL_WRITE.exec(line) ?? PS_WRITE.exec(line) ?? CURL_REDIRECT.exec(line);
       const target = flag && TARGET.exec(line.slice(flag.index + flag[0].length));
       if (target) written.add(path.posix.basename(target[2].replace(/\\/g, '/')));
     }
@@ -63,7 +79,8 @@ export function findSameBlockRuns(text) {
       const ran = body[k].split(/&&|\|\||;/).map((s) => runsPath(s)).find(Boolean);
       if (!ran || !written.has(ran)) continue;
       // Single-line `run:` keeps the `run:` prefix; a `|`/`>` block does not.
-      out.push(`${first + k}: ${opened[3] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block`);
+      // Point at the fix, so a reader does not look for an exemption.
+      out.push(`${first + k}: ${opened[3] ? '' : 'run:'}${body[k].trim()} runs ${ran}, downloaded in the same run block; use scripts/ci-download.sh with a pinned hash`);
       break;
     }
   }
@@ -75,7 +92,7 @@ export function findMissingPackageManagerCache(text) {
   const out = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    if (!/^\s*-?\s*uses: actions\/setup-node@/.test(lines[i])) continue;
+    if (!/^\s*-?\s*uses:\s*["']?actions\/setup-node@/.test(lines[i])) continue;
     const ind = lines[i].match(/^\s*/)[0].length;
     // Model the step: sibling keys (`id:`, `if:`) continue it; the next `- ` item or a smaller indent ends it.
     let ok = false;

@@ -25,7 +25,7 @@ gh api -X PUT repos/estebanmr99/lean-agents/branches/main/protection --input - <
 JSON
 ```
 
-To read the live list: `gh api repos/estebanmr99/lean-agents/branches/main/protection/required_status_checks -q .contexts` (checked 2026-12-08).
+To read the live list: `gh api repos/<owner>/<repo>/branches/main/protection/required_status_checks -q .contexts` (checked 2026-12-08).
 
 - `scan` is the job of the **Secret scan** workflow (GitHub names a check after its job).
 - A conditional job that GitHub skips (`if:` false) counts as passing for its required check, so a skipped `real-*` job does not block a PR. (VERIFY against the current GitHub docs.)
