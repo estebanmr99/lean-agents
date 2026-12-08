@@ -68,8 +68,8 @@ export function isInside(child, root, { platform = process.platform, realpath = 
       }
     } catch { return null; }
   };
-  // `..` is collapsed here before symlinks are resolved, but after them by the OS: such a child cannot be checked.
-  if (child.split(win ? /[\\/]/ : '/').includes('..')) return false;
+  // `..` is collapsed here before symlinks are resolved, but after them by the OS: such a path cannot be checked.
+  if ([child, root].some((p) => p.split(win ? /[\\/]/ : '/').includes('..'))) return false;
   const childCanon = canon(child);
   const rootCanon = canon(root);
   if (!childCanon || !rootCanon) return false;

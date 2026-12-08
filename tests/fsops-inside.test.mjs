@@ -157,3 +157,24 @@ test('findNvm: NVM_DIR with a `..` segment after a link is not used', (t) => {
     { win: false, dir: path.join(home, '.nvm') },
   );
 });
+
+test('isInside: a root with a `..` segment is not trusted either', (t) => {
+  const root = tmp(t);
+  fs.mkdirSync(path.join(root, 'sub'));
+  assert.equal(isInside(path.join(root, 'f'), [root, 'sub', '..'].join(path.sep)), false);
+});
+
+test('isInside: win32 UNC prefix, another server or share is outside and the prefix is case-insensitive', () => {
+  const opts = { platform: 'win32', realpath: (p) => p };
+  const root = '\\\\srv\\share\\d';
+  assert.equal(isInside('\\\\?\\UNC\\other\\share\\d\\f', root, opts), false);
+  assert.equal(isInside('\\\\?\\UNC\\srv\\other\\d\\f', root, opts), false);
+  assert.equal(isInside('\\\\?\\unc\\srv\\share\\d\\f', root, opts), true);
+});
+
+test('isInside: a dangling link that points inside the root still fails closed', (t) => {
+  const root = tmp(t);
+  if (!canSymlink(t, root)) return t.skip('symlink creation needs developer mode on Windows');
+  fs.symlinkSync(path.join(root, 'gone'), path.join(root, 'link'));
+  assert.equal(isInside(path.join(root, 'link', 'f'), root), false);
+});
