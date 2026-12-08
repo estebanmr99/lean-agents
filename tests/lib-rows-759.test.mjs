@@ -27,6 +27,12 @@ test('duplicateMcp: a version or dist-tag suffix is ignored, a git ref is kept (
     assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['a', 'b']], 'the same git URL is one server');
     write({ main: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@0123abc'] }, fork: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@4567def'] } });
     assert.deepEqual(duplicateMcp(home), [], 'different commit pins are not duplicates');
+    // An all-digit ref is still a git ref: different refs are different installs.
+    write({ a: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@1234567'] }, b: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@7654321'] } });
+    assert.deepEqual(duplicateMcp(home), [], 'different all-digit git refs are not duplicates');
+    // A scoped package keeps its name: two versions of it are one server.
+    write({ one: { command: 'npx', args: ['-y', '@scope/pkg@1.0.0'] }, two: { command: 'npx', args: ['-y', '@scope/pkg@2.0.0'] } });
+    assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['one', 'two']], 'two versions of a scoped package are one package');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -78,7 +84,7 @@ test('lean-team roster: install and uninstall resolve team.json in the same dir 
     const stateTeam = path.join(home, '.config', 'lean-agents', 'team.json');
     assert.ok(fs.existsSync(stateTeam), 'the roster is written where state.json lives, next to it');
     assert.ok(!fs.existsSync(path.join(xdg, 'lean-agents', 'team.json')), 'not in an outside XDG_CONFIG_HOME');
-    const u = run(['--uninstall', '--yes']);
+    const u = run(['--uninstall', '--yes', '--no-exec']);
     assert.equal(u.status, 0, u.stderr || u.stdout);
     assert.ok(!fs.existsSync(stateTeam), '--uninstall removes the roster it wrote');
     assert.ok(!fs.existsSync(path.join(xdg, 'lean-agents', 'team.json')), 'and leaves nothing in the outside XDG dir');
