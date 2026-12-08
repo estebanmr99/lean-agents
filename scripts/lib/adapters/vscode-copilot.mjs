@@ -64,7 +64,8 @@ export function vscodeServers(core, tools) {
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
 // read the user's home, not the fake one.
 export function copilotHarnessServers(core, tools, home) {
-  const root = home === os.homedir() && process.platform !== 'win32' ? home : null;
+  // Resolved, so a HOME with a trailing or doubled slash still matches the joined paths.
+  const root = home && process.platform !== 'win32' && path.resolve(home) === path.resolve(os.homedir()) ? path.resolve(home) : null;
   // VS Code's `${env:NAME}` is the harness's `${NAME}`, in every string including env values and headers.
   const port = (v) => {
     if (typeof v === 'string') return v.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, '${$1}').replace(root && new RegExp(`^${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\\\/])`), '${HOME}');

@@ -286,3 +286,12 @@ test('#782: revertJsonEdits keeps a keepEmpty container it created, and drops it
   assert.deepEqual(JSON.parse(revertJsonEdits(text, [{ ...edit, keepEmpty: [['mcpServers']] }])), { mcpServers: {} });
   assert.deepEqual(JSON.parse(revertJsonEdits(text, [edit])), {});
 });
+
+test('#782: a home with a trailing slash still becomes ${HOME}', { skip: process.platform === 'win32' && 'Windows keeps absolute paths (see the win32 test)' }, () => {
+  // macOS TMPDIR ends with '/', so a HOME built from it can carry '//' or a trailing '/'; the joined paths never do.
+  const home = os.homedir();
+  const core = structuredClone(CORE);
+  core.mcp['context-mode'].command = [j(home, '.local', 'node24', 'node'), 'server'];
+  const edit = copilotHarnessServers(core, ['context-mode'], `${home}/`)[0];
+  assert.equal(edit.value.command, '${HOME}/.local/node24/node');
+});
