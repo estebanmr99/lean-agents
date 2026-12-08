@@ -208,6 +208,10 @@ test('AGENTS.es.md mirrors the English rules line for line, placeholders include
   assert.deepEqual(slots(es), slots(en), 'placeholders sit on the same lines');
   assert.match(en.find((line) => line.startsWith('Checks:')) ?? '', /^Checks:/);
   assert.match(es.find((line) => line.startsWith('Comprobaciones:')) ?? '', /^Comprobaciones:/);
+  const seguridad = es.find((line) => line.startsWith('Seguridad:')) ?? '';
+  for (const word of ['secretos', 'irreversible', 'revisión de seguridad']) {
+    assert.ok(seguridad.includes(word), `Seguridad line keeps "${word}"`);
+  }
   assert.ok(fs.statSync(path.join(ROOT, 'core', 'AGENTS.es.md')).size <= 2200, 'core/AGENTS.es.md stays within the 2,200-byte limit');
 });
 
@@ -880,7 +884,8 @@ test('gh installs at user scope with brew or winget, only when asked for', () =>
     }
     if (process.platform !== 'win32') return { PATH: bin, NVM_DIR: path.join(home, '.nvm'), HOME: home };
     // `where` matches winget.cmd only through PATHEXT, and needs SystemRoot to start.
-    const { SystemRoot, PATHEXT } = process.env;
+    const SystemRoot = process.env.SystemRoot || 'C:\\Windows';
+    const { PATHEXT } = process.env;
     return { PATH: `${bin}${path.delimiter}${path.join(SystemRoot, 'System32')}`, NVM_DIR: path.join(home, '.nvm'), HOME: home, SystemRoot, PATHEXT };
   };
   const install = prereqFor('gh', process.platform === 'win32' ? 'winget' : 'brew').install[0];
