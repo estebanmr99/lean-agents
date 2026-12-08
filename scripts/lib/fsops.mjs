@@ -5,7 +5,7 @@
 //   block - a marked block inside a text file the user owns (CLAUDE.md, AGENTS.md);
 //           toml: true uses # markers and puts the block first, so its keys stay top-level;
 //           id: '<name>' uses # markers named by id (shell rc files: several blocks per file, and HTML markers break the shell)
-import fs, { renameSync, unlinkSync } from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -15,7 +15,7 @@ import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-
 // Rename that waits out a file another process holds for a moment (Windows antivirus or indexer: EBUSY, EPERM, EACCES on a file
 // just written). Retries `tries` times, `ms` apart; if it still fails, the error says so and keeps its code.
 const waitMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-export function renameRetry(from, to, { rename = renameSync, sleep = waitMs, tries = 8, ms = 250 } = {}) {
+export function renameRetry(from, to, { rename = fs.renameSync, sleep = waitMs, tries = 8, ms = 250 } = {}) {
   for (let i = 1; ; i++) {
     try { return rename(from, to); } catch (e) {
       if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
@@ -110,7 +110,7 @@ export function writePrivateAtomic(file, text, { rename = renameRetry } = {}) {
     rename(tmp, file);
   } catch (e) {
     if (fd !== undefined) try { fs.closeSync(fd); } catch { /* already failing */ }
-    try { unlinkSync(tmp); } catch { /* never created, or already renamed */ }
+    try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ }
     throw e;
   }
   fs.chmodSync(file, 0o600);
