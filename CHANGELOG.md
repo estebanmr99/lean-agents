@@ -4,6 +4,54 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-08
+
+### Added
+- `--doctor` now lists separate network trust rows for each CLI (`claude`, `opencode-v2`, `antigravity`, `cursor`) and each known IDE extension service (Antigravity extension PEM setting, Antigravity background server system trust, and VS Code Copilot extension), reporting only set/not set/file exists, redacted failure classes for failed probes, and a reminder that model listing is not an inference check (#565)
+- `--remove-agents a,b` undoes the files and commands only those agents use, and drops their records; a run with fewer `--agents` points to it (#719)
+- `--doctor --no-mcp` runs no `mcp list`, `opencode debug config` or `npx codeburn`; those rows say skipped (#725)
+- `--dry-run --json` lists each JSON file's key edits (`key`, `mode`, `old`, `new`), with home paths shortened and secrets redacted (#725)
+- With the OpenCode profile `none`, the install output and the summary page show the step to set a model on each subagent (#725)
+- `--doctor` adds a `note` row with the expected pinned command when a lean MCP server entry in Claude Code, OpenCode, Antigravity, Cursor, or VS Code differs from the pinned launch (#729)
+- `--doctor` checks for the EGM plugin on Claude Code (`egm@egm` in `~/.claude/plugins/installed_plugins.json`, `missing` when absent) and Antigravity (`~/.gemini/config/plugins/egm/plugin.json`, `note` when absent) when `egm` is active, showing the install command (#731)
+
+### Changed
+- **Breaking:** the OpenCode profiles `anthropic-api`, `openai-api`, `opencode-go` and `vertex-gemini` are removed; only `github-copilot` and `none` remain. A removed name, passed or saved, stops with exit code 1 and changes nothing: run `--update --profile none` and set the models yourself, or `--update --profile github-copilot` (#725)
+- The **All on** network preset (`--network on`, `--privacy standard`, and the `--yes` default) now leaves agent self-updaters on (no `DISABLE_AUTOUPDATER=1` in Claude Code, no `update: "disable"` in OpenCode 2), matching `--auto-update on`; when a machine that previously had those keys written by lean-agents switches to **All on** / `--network on` / `--auto-update on` (or runs `--update` under **All on**), lean-agents removes its recorded keys via `retireOwned` while keeping any user-set value untouched (#726)
+- The managed rules header now names each agent's personal-rules location and drops the upstream `core/AGENTS.md` note (#726)
+
+### Docs
+- Documented each agent's personal-rules location, which external-CLI paths are outside lean-agents' backups (`rtk init`, Skills CLI, `claude plugin`, `claude mcp add` → `~/.claude.json`), `DISABLE_AUTOUPDATER` and the restricted vs. **All on** presets, and that `~/.copilot` is shared with VS Code Copilot while `--uninstall` removes only lean-agents' entries in `README.md`, `README.es.md`, `docs/privacy.md`, and `docs/compatibility.md` (#726)
+- Document the manual Playwright Extension setup for Claude Code when Claude in Chrome is blocked by policy (#729)
+- Document in `docs/compatibility.md` why EGM is gated to Claude Code and Antigravity (#731)
+
+### Fixed
+- `--update` keeps a retired file that you edited or that cannot be read, or a folder in its place, and says so instead of deleting it or failing (#622)
+- `--update` no longer takes a retired key out of a symlinked `settings.json`: it reports the file so you can edit it by hand (#622)
+- `--remove-tools` matches untagged command descriptions on whole hyphenated tool names so `playwright` never matches `playwright-extension`, rewords the no-record warning (`no per-tool record; any files stay until --uninstall`), and prints `Nothing to remove.` with exit 0 in the warn-only case to match the absent-tool path (the old path-hint/cross-drive `path.relative` fallback and `--dry-run` prompt no longer apply after #663) (#629)
+- Guard the Windows `dir()` helper in `tests/engine.test.mjs` against an unset `SystemRoot` and assert the Spanish `Seguridad:` rule keeps `secretos`, `irreversible`, and `revisión de seguridad` (`Pide confirmación` left as is; `scripts/release-gate.sh` no longer applies after removal in #663) (#629)
+- VS Code: `mcp.json` is no longer written for stable VS Code on a PC that has only Insiders (#718)
+- The Orca "Install CLI & Skills" reminder no longer shows once `orca` is on PATH (#718)
+- `--doctor` no longer marks a Warp or Orca app you installed yourself as lean-owned, and no longer calls `vscode` missing when VS Code Insiders was installed after the last run (#718)
+- `--update` drops records of files that are gone and that no current agent or tool plans, so `--doctor` no longer reports them as missing (#719)
+- `--doctor` shows a deleted file that no configured agent uses, or a deleted stale OpenCode `tui.json`, as a note instead of a missing-file error (#719)
+- `--remove-tools` no longer crashes when one of the tool's files was already deleted by hand (#719)
+- A tool retired in 2.0 no longer claims "removing its settings" unless it had settings; `--remove-tools` accepts it while its records remain (#719)
+- `--update` keeps the record of the 1.2.x OpenCode 1 side-by-side install (`opencode1`), `--doctor` lists its leftovers, and `--uninstall` removes the copied binary and its user PATH entry; its data, state and config folders are kept (#720)
+- `--doctor` now lists files left behind by GSD, Oh My OpenAgent and Graphify, one row per tool, and never deletes them; a stale OpenCode `plugins/gsd-core.js` is an error because it stops OpenCode from starting (#721)
+- `--doctor` notes when a second copy of an agent binary on PATH is shadowed by the one that runs (#722)
+- `--doctor` notes a rules import in `~/.claude/CLAUDE.md` outside the lean-agents block, which loads the rules twice; the file is not edited (#722)
+- `--doctor` reports one MCP server registered under two names in the same client file as `changed` (#722)
+- `--doctor` matches `claude mcp list` by exact server name, so `playwright-extra` no longer counts as `playwright` (#722)
+- Warp's Claude Code plugin is now pinned by commit SHA (`warp-claude-plugin` in `core/pins.json`), moving an existing unpinned `claude-code-warp` marketplace entry in `~/.claude/settings.json` to the pinned ref before install (#723)
+- EGM's manual Antigravity install notice now prints the pinned version from `core/pins.json` (#723)
+- `--update` no longer re-runs a Claude plugin, `rtk init` or Skills CLI step that succeeded before when its pin did not move; on a seeded Claude Code + OpenCode 2 setup with all tools the `--no-exec` dry run plans 2 commands instead of 11. The steps run again after a lean-agents upgrade, after a failed run, or with a plain re-run without `--update` (#724)
+- The summary page no longer lists a tool the run skipped, counts a rewritten file twice, promises cheap subagents where they inherit the main model, or says auto-update is off when you kept it on (#725)
+
+### Security
+- A folder variable with a `..` segment (`XDG_*_HOME`, `COPILOT_HOME`, `NVM_DIR`) is ignored under `--home`, a dangling symlink no longer counts as inside the home or project, and Windows `\\?\UNC\` paths are compared as `\\server\share` (#678)
+- `--json` output no longer shows the home folder when Windows reports it with the drive letter in a different case, or as a bare folder at the end of a line (#717)
+
 ## [2.2.1] - 2026-12-06
 
 ### Fixed
