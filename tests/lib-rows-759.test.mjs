@@ -27,6 +27,9 @@ test('duplicateMcp: a version or dist-tag suffix is ignored, a git ref is kept (
     assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['a', 'b']], 'the same git URL is one server');
     write({ main: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@0123abc'] }, fork: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@4567def'] } });
     assert.deepEqual(duplicateMcp(home), [], 'different commit pins are not duplicates');
+    // A bare leading-@ name is the whole name, not a version: `@foo` and `@foo@1.0.0` are one package.
+    write({ foo: { command: 'npx', args: ['-y', '@foo'] }, pinned: { command: 'npx', args: ['-y', '@foo@1.0.0'] } });
+    assert.deepEqual(duplicateMcp(home).map((d) => d.names), [['foo', 'pinned']], 'a bare @name keeps its name');
     // An all-digit ref is still a git ref: different refs are different installs.
     write({ a: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@1234567'] }, b: { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena@7654321'] } });
     assert.deepEqual(duplicateMcp(home), [], 'different all-digit git refs are not duplicates');
