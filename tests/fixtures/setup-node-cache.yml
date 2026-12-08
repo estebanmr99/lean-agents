@@ -1,0 +1,13 @@
+# Fixture for scripts/lint-workflows.mjs cache-poisoning rule: the first setup-node step has no
+# package-manager-cache key, the second disables it. Not a real workflow.
+jobs:
+  bad:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/setup-node@1111111111111111111111111111111111111111 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/setup-node@2222222222222222222222222222222222222222 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
