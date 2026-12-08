@@ -8,12 +8,12 @@ Off by default. The installer asks one network question with three answers:
 
 For `--yes` runs, set one category with `--telemetry on|off`, `--auto-update on|off` or `--outbound on|off`. These override the preset. The choice is saved in `~/.config/lean-agents/state.json` (`options.network`), and `--update` reuses it.
 
-| Category | Claude Code | OpenCode 2 | OpenCode 1 | Copilot CLI | While installing |
-| --- | --- | --- | --- | --- | --- |
-| telemetry | `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DO_NOT_TRACK` | ➖ | `experimental.openTelemetry: false` | reminder only | `DO_NOT_TRACK=1`, `HOMEBREW_NO_ANALYTICS=1`, `GH_TELEMETRY=false` |
-| auto-update | `DISABLE_AUTOUPDATER` | `update: "disable"` | `autoupdate: false` | `autoUpdate: false` | |
-| outbound | `DISABLE_BUG_COMMAND` | `share`, deny the `opencode` provider | `share`, `disabled_providers` | | |
-| all three off | also `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | | | | |
+| Category | Claude Code | OpenCode 2 | While installing |
+| --- | --- | --- | --- |
+| telemetry | `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DO_NOT_TRACK` | ➖ | `DO_NOT_TRACK=1`, `HOMEBREW_NO_ANALYTICS=1`, `GH_TELEMETRY=false` |
+| auto-update | `DISABLE_AUTOUPDATER` | `update: "disable"` | |
+| outbound | `DISABLE_BUG_COMMAND` | `share`, deny the `opencode` provider | |
+| all three off | also `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | | |
 
 With auto-update off (`--network off`, `--privacy strict`, or `--auto-update off`), lean-agents sets `DISABLE_AUTOUPDATER=1` for Claude Code and `update: "disable"` for OpenCode 2 so harness versions move only with lean-agents releases (an org-managed binary is left alone). With the **All on** preset (`--network on`, `--privacy standard`, or the `--yes` default) or `--auto-update on`, lean-agents writes no updater switch and leaves each tool's own updater on; a self-updated harness is left as it is and `--update` never downgrades it. If a machine previously had `DISABLE_AUTOUPDATER=1` or `update: "disable"` written by lean-agents (from an earlier run with updates off or an older "All on" run) and now runs with **All on**, `--network on`, `--auto-update on`, or `--update`, lean-agents removes those recorded keys while leaving any user-set value untouched.
 
@@ -25,8 +25,6 @@ The table below is the "all off" (strict) result per agent.
 | --- | --- |
 | Claude Code | `env`: `DISABLE_AUTOUPDATER=1`, `DISABLE_TELEMETRY=1`, `DISABLE_ERROR_REPORTING=1`, `DISABLE_BUG_COMMAND=1`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DO_NOT_TRACK=1`. Manual step: turn off "Help improve Claude" in your claude.ai privacy settings. |
 | OpenCode 2 | `"share": "disabled"`, `"update": "disable"`, and a policy that denies the built-in `opencode` provider unless your profile uses it. |
-| OpenCode 1 | `"share": "disabled"`, `"autoupdate": false`, `"experimental": { "openTelemetry": false }`, and `"disabled_providers": ["opencode"]` unless your profile uses that provider. |
-| Copilot CLI | `"autoUpdate": false` in `~/.copilot/settings.json`. Telemetry has no setting: start Copilot with `--disable-client-telemetry`. Strict mode prints this reminder and cannot do it for you. |
 | Antigravity CLI | Nothing on disk: telemetry is an account setting, and no auto-update setting is documented. Manual step: turn off "Enable Telemetry" in Antigravity settings. Strict mode prints this reminder. |
 | VS Code Copilot | `telemetry.telemetryLevel: "off"` and `update.mode: "none"` in the VS Code user `settings.json`. |
 | Cursor | Nothing on disk: Privacy Mode is stored on your account. Manual step: turn it on in Cursor settings. Strict mode prints this reminder. |

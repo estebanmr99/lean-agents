@@ -336,6 +336,8 @@ Dated historical verification records below (pre-2.0.0 rows may reference Linux 
 
 ## Agent install and uninstall (historical — removed in 2.0.0)
 
+Historical, no action (recorded 2026-11-12): the input for `--adopt`, which was removed in 2.0.0. Its unproven items are kept as part of the record.
+
 `--install-agent` and `--uninstall-agent` were removed in v2.0.0 (#663); kept as historical verification notes from 2026-11-12.
 
 Opt-in, plan first. Install downloads the pinned script (`core/pins.json`), checks its SHA256 with `verify-sha256.mjs`, runs it, and records the new files (SHA256, or the link target) of the install dirs in `~/.config/lean-agents/agents.json`. Uninstall deletes only a recorded file that still matches, then the emptied dirs; it never runs an agent's own uninstaller and never touches config, caches or data an agent made by running. Proven by `tests/real-agent-lifecycle.mjs` (install, `--version`, uninstall, binary and recorded files gone, user file unchanged, nothing the install put down left behind). Upstream uninstall docs were not re-read for this session: each "upstream" cell is **VERIFY**.
@@ -519,6 +521,8 @@ The network question (`--network`, `--telemetry`, `--auto-update`, `--outbound`)
 
 ## Migration sources (historical — `--migrate` removed in 2.0.0)
 
+Historical, no action (recorded 2026-11-05): `--migrate` reads nothing today, so its unproven items are kept as part of the record.
+
 `--migrate`, OpenCode 1.x, and Copilot CLI were removed in v2.0.0 (#663); this section is kept as historical reference from 2026-11-05.
 
 What `--migrate` reads (session 19, issue #34). Sources were collected by the `research` subagent on 2026-11-05 from the upstream docs named below. Cells marked **VERIFY** are not proven upstream: the path is reported as "unsupported source path" when it exists and is never read. User scope is relative to the home folder, project scope to the repository (or the folder given to `--project`). `lean-agents` never reads MCP `env` or header values, only their names, and never reads secrets.
@@ -672,6 +676,8 @@ Session 45 (agent-first updates, #45):
 
 ## OpenCode 1.x + 2.x side by side (historical — removed in 2.0.0)
 
+Historical, no action (spike records, 2026-11-13 to 2026-11-19): OpenCode 1.x is unsupported, so its unproven items are kept as part of the record.
+
 OpenCode 1.x and `--upgrade-agent` were removed in v2.0.0 (#663); kept as historical spike records from 2026-11-13 to 2026-11-19.
 
 Spike for #80 (job `spike-opencode-side`, PR #143, CI run 43350726437, 2026-11-13; ubuntu-latest and windows-latest, throwaway HOME, 1.19.0 from npm and 2.2.5 from the pinned installer with `--no-modify-path`). Both spike jobs passed. A local macOS run (not in CI) saw the same numbers.
@@ -741,6 +747,8 @@ Source: `tests/spike-opencode-side.sh` / `.ps1`, job `spike-opencode-side` (now 
 
 ## OpenCode 1.x to 2.x: where things live (historical — removed in 2.0.0)
 
+Historical, no action (recorded 2026-11-18): the 1.x upgrade path is gone, so its unproven item is kept as part of the record.
+
 OpenCode 1.x and `--upgrade-agent opencode` were removed in v2.0.0 (#663); kept as historical reference from 2026-11-18.
 
 Source: `--upgrade-agent opencode` translation table (`scripts/lib/opencode-upgrade.mjs`, removed in 2.0.0), checked 2026-11-18. "Docs only" means [opencode.ai/docs/migrate-v1](https://opencode.ai/docs/migrate-v1) says so and no binary proved it.
@@ -802,6 +810,8 @@ Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (
 
 ## Fresh-machine workflow (historical — removed in 2.0.0, #179 PR6, 2026-11-18)
 
+Historical, no action: `fresh-machine.yml` is gone, so its unproven notes are kept as part of the record.
+
 `fresh-machine.yml` and `--everything` were removed in v2.0.0 (#663); kept as historical notes.
 
 `.github/workflows/fresh-machine.yml` ran nightly (05:23 UTC) and on `workflow_dispatch` only, never on a pull request. It packs the release files once, then runs the real `install.sh` / `install.ps1 --everything --yes` and `--doctor` (must exit 0) from `LEAN_AGENTS_DIST`, into a throwaway HOME, on `macos-latest`, `windows-latest` and an `ubuntu:24.04` container. A failure opens or comments one `version-watch` issue, "Fresh-machine install breaks". `force-fail` tests the report.
@@ -832,6 +842,8 @@ Versions of the agent CLIs come from `<bin> --version` run with a scratch HOME (
 
 ## Agent CLI upgrades within a major (historical — removed in 2.0.0, #182 PR3, 2026-11-18)
 
+Historical, no action (recorded 2026-11-18): `--upgrade-agent` is gone, so its unproven notes are kept as part of the record.
+
 Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as historical notes.
 
 `--update` runs, after the one confirm, one command per plan row with action `update` for an agent lean-agents installed (`agents.json`): Claude Code `claude-installer.sh <pin>`, OpenCode 2 `opencode-installer.sh --version <pin> --no-modify-path`, Copilot CLI `npm install -g [--prefix] @github/copilot@<pin>`. The installer scripts are the same sha256-pinned ones as `--install-agent`. `state.json` keeps `from` and `reinstall` (the same command at the previous version) next to each command; `--uninstall` does not run it. Never moved: OpenCode 1.x, another major, an agent you installed, the VS Code Copilot extension, Cursor (its installer takes no version) and Antigravity (no pin). Proof: `tests/agent-upgrade.test.mjs` (synthetic rows, temp HOME, no binaries).
@@ -841,6 +853,8 @@ Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as histo
 **VERIFY** (no real binary yet; the nightly proof is PR6): that the Claude and OpenCode installers accept a version older than the installed one (downgrade, needed by the undo) and a newer one over an existing install; that the Windows installers (not offered yet) behave the same; `npm install -g` over an older Copilot CLI behind a proxy.
 
 ## Summary page (historical — removed in 2.0.0, #181 PR3, 2026-11-18)
+
+Historical, no action (recorded 2026-11-18): `--summary` is gone, so its unproven note is kept as part of the record.
 
 `--summary` was removed in v2.0.0 (#663); kept as historical notes.
 
@@ -893,6 +907,8 @@ The model writes one script that runs several tool calls and returns a summary. 
 Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit sets `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` to `1` in the user `~/.claude/settings.json` only when absent, never a managed-settings value; the plan and the summary print the resume, terminal and login limits; `--uninstall` removes only the value lean-agents wrote. Verified 2026-11-23 on Claude Code 2.1.331: RTK rewrites and context-mode MCP calls work inside a Code Mode script (#304).
 
 ## Release gate checkout check (historical — `scripts/release-gate.sh` removed in 2.0.0, #587, 2026-11-27)
+
+Historical, no action (recorded 2026-11-27): the script is gone, so its unproven items are kept as part of the record.
 
 - `scripts/release-gate.sh` runs from its own checkout (`cd` to the script's root) and uses these git features. Minimum versions, checked 2026-11-28 in the tagged git man pages (coordinator-verified):
   - `git rev-parse --show-toplevel` (git 1.7.0; #542): <https://github.com/git/git/blob/v1.7.0/Documentation/git-rev-parse.txt> lists `--show-toplevel`; the v1.6.6 page does not (both fetched 2026-11-28)
