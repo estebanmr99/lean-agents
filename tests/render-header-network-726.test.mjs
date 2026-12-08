@@ -11,7 +11,7 @@ import { preset, updaterMode } from '../scripts/lib/network.mjs';
 import { sha } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--no-core', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'anthropic-api'];
+const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--no-core', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'github-copilot'];
 
 function runLean(home, args) {
   const env = { ...process.env, HOME: home };
@@ -120,7 +120,7 @@ test('seeded older All on state with recorded updater keys: --update removes the
       gh: false,
       terminals: [],
       lang: 'en',
-      profile: 'anthropic-api',
+      profile: 'github-copilot',
       bun: false,
       shell: 'default',
     },
