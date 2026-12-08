@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { plan, apply, undo, retireOwned, sha, OWNED_MARK } from '../scripts/lib/fsops.mjs';
 import { opencodeV2Adapter } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { loadCore } from '../scripts/lib/render.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = (p = 'rows755-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const opts = (extra = {}) => ({ tools: [], network: preset('on'), terminals: [], platform: 'win32', env: {}, shell: 'default', ...extra });
 
