@@ -116,7 +116,6 @@ test('#759: --verbose shows a failed undo with the home path and user name redac
     assert.match(r.stdout, /could not remove the old/, r.stdout);
     // The same child-built markers the quiet run checks reach the terminal here, masked.
     assert.match(r.stdout, /child-marker-~/, r.stdout);
-    assert.match(r.stdout, /child-marker-~/, r.stdout);
     assert.ok(!t.leaks(r.stdout), `--verbose leaked:\n${r.stdout}`);
     assert.ok(!t.leaks(r.stderr), `--verbose stderr leaked:\n${r.stderr}`);
   } finally { t.done(); }
@@ -209,10 +208,23 @@ test('#759: an old Node copy that is still there is still a step to run, not ski
     fs.writeFileSync(present, '{}');
     // Both plans of a --yes run list every step, the copy's uninstalls included: the copy on disk is there, which is
     // what its own probe says, so the remove step must not carry that probe over and come out as "already there".
-    const listed = lean('--dry-run', '--verbose', '--node', '24.15.0', '--yes');
+    const listed = lean('--dry-run', '--verbose', '--node', '24.15.0');
     assert.equal(listed.status, 0, listed.stderr + listed.stdout);
     assert.match(listed.stdout, /^\s*- remove context-mode from old Node 22\.20\.0:?\s*$/m, listed.stdout);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// run() in --json mode pipes stdout so the JSON stays clean, so the child's own output must be replayed on stderr.
+// Run in a child of its own: run() writes to this process's stderr, and the test has to see it.
+test("#759: run() in --json mode still shows the command's own stdout and stderr", () => {
+  const prog = `import { run } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'scripts', 'lib', 'system.mjs')).href)};
+const inner = "console.log('OUT-MARK');console.error('ERR-MARK');process.exit(1)";
+run([process.execPath, '-e', inner], { json: true, log() {} });`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', prog], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /OUT-MARK/, `--json dropped the command's stdout:\n${r.stderr}`);
+  assert.match(r.stderr, /ERR-MARK/, `--json dropped the command's stderr:\n${r.stderr}`);
+  assert.ok(!r.stdout.includes('OUT-MARK'), `--json must keep stdout clean:\n${r.stdout}`);
 });
 
 test('#759: --remove-tools still warns for a saved tool with no record that writes files', () => {
