@@ -20,7 +20,8 @@ const managedSettings = (platform) => platform === 'win32'
 
 function firstLine(out) { return String(out ?? '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? ''; }
 function versionFrom(out) { return String(out ?? '').match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?/)?.[0] ?? null; }
-// The probe is kept for Linux only, and only when no package.json is found.
+// VS Code reads its install's package.json: `code --version` can start the editor on Windows (#3, #10). Only Linux, where
+// no package.json is found, asks the binary, matching detectAgents in system.mjs.
 function vscodeVersion(p, platform, q) {
   const fromInstall = vscodeInstallVersion(p, platform);
   if (fromInstall || platform !== 'linux') return fromInstall;
