@@ -137,7 +137,7 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot` o `none`). Con `none`, pon `model` en cada subagente (`agents.<name>.model` en `~/.config/opencode/opencode.jsonc`). Cualquier otro nombre, también uno guardado al usar `--update`, termina con código 1 sin cambiar nada |
 | `--lang en\|es` | Idioma de reglas y respuestas |
 | `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |
-| `--install-terminal warp\|orca\|both` | Experimental: además instala la app (Windows: versión fijada y SHA256 verificado; macOS: cask de Homebrew, que sigue a upstream) y la mantiene al día con `--update` |
+| `--install-terminal warp\|orca\|both` | Experimental: además instala la app (macOS y Windows; versión fijada y SHA256 verificado, salvo Warp en macOS con el cask de Homebrew) y la mantiene al día con `--update` |
 | `--install-harness claude,opencode-v2,antigravity` | Experimental: opta por instalar harnesses ausentes con sus pins (instalador nativo de Claude Code, zip de release de OpenCode 2 verificado con SHA256, Antigravity CLI) y configurarlos; solo los binarios que lean-agents posee se actualizan o eliminan |
 | `--ponytail-mode lite\|full\|ultra\|off` | Modo por defecto de Ponytail (por defecto: `lite`). Solo se escribe con `opencode-v2`: fija `defaultMode` en `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` en Windows) si aún no existe; un modo que ya elegiste se respeta |
 | `--adhd-always` / `--no-adhd-always` | Cargar i-have-adhd en cada respuesta (por defecto: sí) |

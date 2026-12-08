@@ -8,14 +8,16 @@ import { terminalCommands } from '../scripts/lib/terminals.mjs';
 import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 import { egmCommands } from '../scripts/lib/egm.mjs';
 
-test('warp-claude-plugin pin uses commit ref and marketplaceSource returns the SHA (claude-code 2.1.332+ clones a SHA)', () => {
+test('warp-claude-plugin pin uses commit ref and marketplaceSource returns repo#branch (Claude Code 2.1.322 cannot clone a SHA)', () => {
   const pin = PINS['warp-claude-plugin'];
   assert.ok(pin, 'warp-claude-plugin must exist in core/pins.json');
   assert.equal(pin.kind, 'marketplace');
   assert.equal(pin.source, 'warpdotdev/claude-code-warp');
   assert.equal(pin.ref, 'commit');
   assert.match(pin.sha, /^[0-9a-f]{40}$/);
-  assert.equal(marketplaceSource('warp-claude-plugin'), `${pin.source}#${pin.sha}`);
+  assert.equal(pin.branch, 'main');
+  assert.equal(marketplaceSource('warp-claude-plugin'), `${pin.source}#main`);
+  assert.doesNotMatch(marketplaceSource('warp-claude-plugin'), /#[0-9a-f]{40}$/);
 });
 
 test('pinInUse and behindPins track warp-claude-plugin including same-version sha bumps', () => {
@@ -91,7 +93,7 @@ test('claudeAdapter plans Warp plugin with pinned source and plugin-only undo; t
     const mp = settings.ignore.find((e) => e.path[0] === 'extraKnownMarketplaces' && e.path[1] === 'claude-code-warp');
     assert.ok(mp);
     assert.equal(mp.repo, PINS['warp-claude-plugin'].source);
-    assert.equal(mp.ref, PINS['warp-claude-plugin'].sha);
+    assert.equal(mp.ref, PINS['warp-claude-plugin'].branch);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -127,7 +129,7 @@ test('claudeAdapter sets source.ref before marketplace add when existing Warp ma
     const refEdit = settings.edits.find((e) => e.path.join('.') === 'extraKnownMarketplaces.claude-code-warp.source.ref');
     assert.deepEqual(refEdit, {
       path: ['extraKnownMarketplaces', 'claude-code-warp', 'source', 'ref'],
-      value: PINS['warp-claude-plugin'].sha,
+      value: PINS['warp-claude-plugin'].branch,
       mode: 'set',
       marketplace: 'claude-code-warp',
       keepIfChanged: true,
