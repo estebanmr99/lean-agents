@@ -85,6 +85,38 @@ export function pinOf(argv) {
   return null;
 }
 
+// What an MCP entry starts: its pin, else the npx/bunx/uvx package without a version, else its URL. null: not comparable.
+// URL arguments stay in the key, so two `mcp-remote` entries for different servers differ.
+function serverKey({ command, url }) {
+  if (!command.length) return url ? url.replace(/\/+$/, '') : null;
+  const base = (a = '') => a.split(/[\\/]/).pop().replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+  const argv = base(command[0]) === 'cmd' && /^\/c$/i.test(command[1]) ? command.slice(2) : command;
+  const runner = base(argv[0]);
+  let pkg = pinOf(argv);
+  if (!pkg && ['npx', 'bunx', 'uvx'].includes(runner)) {
+    const from = argv.findIndex((a) => (runner === 'uvx' ? ['--from'] : ['-p', '--package']).includes(a));
+    const valued = runner === 'uvx' ? ['-p', '--python', '--with'] : [];
+    const spec = from > 0 ? argv[from + 1] : argv.find((a, n) => n > 0 && !a.startsWith('-') && !valued.includes(argv[n - 1]));
+    pkg = spec?.replace(/(.)(@[^/@]*|[=<>~!]=.*)$/, '$1');
+  }
+  return pkg ? [pkg, ...argv.filter((a) => /^https?:\/\//.test(a))].join(' ') : null;
+}
+
+// One server under two or more names in one client's file. The same server in two clients is normal.
+export function duplicateMcp(home) {
+  return clients(home).flatMap(({ client, file, keyPath }) => {
+    const groups = new Map();
+    for (const s of mcpServers(file, keyPath)) {
+      const key = serverKey(s);
+      if (key) groups.set(key, [...(groups.get(key) ?? []), s.name]);
+    }
+    return [...groups.values()].filter((names) => names.length > 1).map((names) => ({ client, file, names }));
+  });
+}
+
+// `claude mcp list` prints one "<name>: <command or url> - <status>" line per server.
+export const mcpListed = (out, name) => String(out ?? '').split(/\r?\n/).some((line) => line.startsWith(`${name}: `));
+
 const FRAGILE = new Set(['symlink', 'path', 'npx-path', 'npx-absolute']);
 
 export function classify(launch, pinKey) {

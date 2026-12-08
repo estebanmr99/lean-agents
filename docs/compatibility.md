@@ -898,3 +898,14 @@ Shipped as `--tools code-mode` (opt-in, never in `--all-tools`): a `json` edit s
 | OpenCode 2 (`opencode-v2`, pin `2.2.7`) | Download `opencode-{darwin-arm64,darwin-x64,windows-x64,windows-arm64}.zip` from `anomalyco/opencode` tag `v2.2.7`, verify SHA256, extract binary, write `.lean-owner` hash marker (+ HKCU `Path` edit on Windows). **VERIFY** in CI (`tests/real-native.sh`, `tests/real-native.ps1`) | Release `SHA256SUMS` / GitHub asset digests in `core/pins.json` | `~/.opencode/bin/opencode` (Windows `%USERPROFILE%\.opencode\bin\opencode.exe`) | Remove binary only if its SHA256 still matches `.lean-owner` (plus `.lean-path` on Windows) | `gh api repos/anomalyco/opencode/releases/tags/v2.2.7` | 2026-12-05 |
 
 On macOS, lean-agents also adds a reversible marked `PATH` block for `~/.local/bin` and `~/.opencode/bin` to `~/.zshrc` and `~/.bashrc` (removed by `--uninstall`).
+
+## Duplicate checks in `--doctor` (#722)
+
+Checked 2026-12-07.
+
+| Fact | Source | Status |
+| --- | --- | --- |
+| `claude mcp list` prints `Checking MCP server health…`, a blank line, then one `<name>: <command or url> - <status>` line per server; HTTP entries add `(HTTP)`; a name may contain spaces; no login needed | `claude` 2.1.339 on macOS, throwaway HOME with a hand-written `.claude.json` | Verified on macOS; **VERIFY** on Windows |
+| `which -a <name>` (macOS) and `where.exe <name>` list every PATH hit, first one first | existing `where` handling (#707); `which -a` run by the engine | **VERIFY** on a real PC with two copies |
+| Claude Code loads the rules twice when `CLAUDE.md` imports the same file on two lines | issue #722 report | **VERIFY** |
+

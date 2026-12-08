@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launchOf, pinOf, classify, skillDirs, duplicateSkills, clients } from '../scripts/lib/inventory.mjs';
+import { launchOf, pinOf, classify, skillDirs, duplicateSkills, clients, duplicateMcp, mcpListed } from '../scripts/lib/inventory.mjs';
+import { doctor } from '../scripts/lib/doctor.mjs';
 
 // A fake file system: `files` exist, `links` maps a path to its real path.
 const fsx = (files = [], links = {}) => ({ existsSync: (p) => files.includes(p) || p in links, realpathSync: (p) => links[p] ?? p });
@@ -159,4 +160,45 @@ test('duplicateSkills: an unreadable skill file gives the unreadable marker inst
   assert.deepEqual(d.shas.map((s) => s === 'unreadable'), [false, true]);
   assert.equal(d.unreadable, true);
   assert.equal(d.differs, true);
+});
+
+test('two names for one MCP server in one file are grouped; across clients they are not (#722)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-mcp-dup-'));
+  const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(data)); };
+  const [claude, cursor] = clients(home);
+  try {
+    write(claude.file, { mcpServers: {
+      playwright: { command: 'npx', args: ['-y', '@playwright/mcp@1.0.0'] },
+      'microsoft/playwright-mcp': { command: 'cmd', args: ['/c', 'npx', '@playwright/mcp@latest'] },
+      a: { command: 'uvx', args: ['some-server==1.0'] },
+      b: { command: 'uvx', args: ['some-server'] },
+      c: { url: 'https://example.com/mcp' },
+      d: { type: 'http', url: 'https://example.com/mcp/' },
+      e: { command: 'npx', args: ['-y', 'mcp-remote', 'https://one.example/mcp'] },
+      f: { command: 'npx', args: ['-y', 'mcp-remote', 'https://two.example/mcp'] },
+      g: { command: 'node', args: ['one.js'] },
+      h: { command: 'node', args: ['two.js'] },
+    } });
+    write(cursor.file, { mcpServers: { other: { command: 'npx', args: ['-y', '@playwright/mcp'] } } });
+    assert.deepEqual(duplicateMcp(home).map((d) => [d.client, d.names]), [
+      ['claude', ['playwright', 'microsoft/playwright-mcp']],
+      ['claude', ['a', 'b']],
+      ['claude', ['c', 'd']],
+    ]);
+    const rows = [];
+    doctor({ home, state: null, exec: false, collect: rows });
+    const dup = rows.filter((r) => r.item === 'claude mcp duplicate');
+    assert.equal(dup.length, 3);
+    assert.equal(dup[0].status, 'changed');
+    assert.match(dup[0].detail, /playwright and microsoft\/playwright-mcp/);
+    assert.equal(rows.some((r) => r.item === 'cursor mcp duplicate'), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('claude mcp list is matched by exact server name (#722)', () => {
+  // Line format of claude 2.1.339: "<name>: <command or url> - <status>".
+  const out = 'Checking MCP server health\u2026\n\nplaywright-extra: npx playwright - \u2718 Failed to connect\r\nserena: uvx serena - \u2714 Connected\r\n';
+  assert.equal(mcpListed(out, 'playwright'), false);
+  assert.equal(mcpListed(out, 'serena'), true);
+  assert.equal(mcpListed(out, 'playwright-extra'), true);
 });

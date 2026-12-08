@@ -233,3 +233,32 @@ test('engine dry run includes the pinned harness install command only for the re
     assert.match(r.stderr, /Harness installs need the real home/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('a second copy on PATH is reported as shadowed; one copy changes nothing (#722)', () => {
+  const home = path.join(os.tmpdir(), 'lean-harness-shadow');
+  const winner = path.join(home, 'managed', 'claude');
+  const other = path.join(home, '.local', 'bin', 'claude');
+  const detect = (hits) => detectHarnesses({
+    home, platform: 'darwin', system: true, env: {}, exists: () => false, realpath: (file) => file,
+    q: (argv) => {
+      if (argv[0] === 'which') return argv.at(-1) === 'claude' ? { ok: true, out: `${(argv.includes('-a') ? hits : hits.slice(0, 1)).join('\n')}\n` } : { ok: false, out: '' };
+      return argv[0] === winner && argv[1] === '--version' ? { ok: true, out: '2.1.339' } : { ok: false, out: '' };
+    },
+  }).claude;
+  const two = detect([winner, other, winner]);
+  assert.equal(two.path, winner);
+  assert.deepEqual(two.shadowed, [other]);
+  const rows = harnessDoctorRows({ claude: two }, PINS, new Set(), 'darwin', home).filter((r) => r.item === 'claude copies');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, 'note');
+  assert.ok(rows[0].detail.includes(`~${path.sep}${path.join('managed', 'claude')}`), rows[0].detail);
+  assert.ok(rows[0].detail.includes(`~${path.sep}${path.join('.local', 'bin', 'claude')}`), rows[0].detail);
+  const one = detect([winner]);
+  assert.equal('shadowed' in one, false);
+  assert.equal(harnessDoctorRows({ claude: one }, PINS, new Set(), 'darwin', home).length, 1);
+});
+
+test('locate all: every where hit in order, duplicates and non-executables dropped (#722)', () => {
+  const q = () => ({ ok: true, out: 'C:\\a\\claude\r\nC:\\a\\claude.exe\r\nC:\\b\\claude.cmd\r\nc:\\A\\claude.exe\r\n' });
+  assert.deepEqual(locate('claude', { platform: 'win32', cwd: 'C:\\work', q, all: true }), ['C:\\a\\claude.exe', 'C:\\b\\claude.cmd']);
+});

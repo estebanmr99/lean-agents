@@ -9,7 +9,7 @@ import { PINS, behindPins, nodeRange, npmSpec, rtkPin, rtkTooOld } from './pins.
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
-import { mcpLaunches, classify, duplicateSkills, skillDirs } from './inventory.mjs';
+import { mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
 import { stillNeeded, shellNotice } from './terminals.mjs';
 import { proxyReport, childEnv, fromPrivacy } from './network.mjs';
 import { leftovers } from './parallel.mjs';
@@ -102,6 +102,7 @@ function checkInventory({ home, exec, run, env, platform, fsx, state }, add) {
     add(`node for ${where}`, status, detail);
     return { client: m.client, name: m.name, file: rel(m.file), pin: m.pin, style: launch.style, node: rel(launch.node), nodeVersion, range: v.range, status, hasAgent: m.hasAgent };
   });
+  for (const d of duplicateMcp(home)) add(`${d.client} mcp duplicate`, 'changed', `${d.names.join(' and ')} in ${rel(d.file)} start the same server; keep one`);
   const ORCA = new Set(['orca-cli', 'orchestration', 'computer-use']);
   const bySkill = new Map();
   for (const agent of ['claude', 'opencode', 'cursor', 'copilot']) {
@@ -158,6 +159,27 @@ export function projectNode({ cwd, home, nodeVersion, fsx = fs }) {
   }
 }
 
+// A hand-written rules import next to the managed block loads the rules twice (#722). Read-only.
+function checkClaudeRulesImport({ home, platform, fsx }, add) {
+  let text;
+  try { text = fsx.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'); } catch { return; }
+  const norm = (p) => {
+    const s = p.replace(/\\/g, '/').replace(/^~(?=\/)/, home.replace(/\\/g, '/'));
+    return platform === 'win32' ? s.toLowerCase() : s;
+  };
+  const want = norm(path.join(home, '.config', 'lean-agents', 'AGENTS.md'));
+  let inside = false;
+  let managed = false;
+  const outside = [];
+  text.split(/\r?\n/).forEach((raw, n) => {
+    const line = raw.trim();
+    if (line === '<!-- lean-agents:start -->') inside = managed = true;
+    else if (line === '<!-- lean-agents:end -->') inside = false;
+    else if (!inside && line.startsWith('@') && norm(line.slice(1)) === want) outside.push(n + 1);
+  });
+  if (managed && outside.length) add('claude rules import', 'note', `rules imported twice (line ${outside.join(', ')} outside the lean-agents block); delete that line`);
+}
+
 export function doctor(opts) {
   if (!opts.exec) return doctorChecks(opts);
   const guard = serviceGuard({ agents: opts.state?.options?.agents });
@@ -211,6 +233,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     const nodeNote = o.tools.includes('context-mode') && !leanNode && !satisfies(nodeVersion, nodeRange('context-mode')) ? nodeSkipLine('context-mode', nodeRange('context-mode'), nodeVersion) : '';
     if (nodeNote) o.tools = o.tools.filter((t) => t !== 'context-mode');
 
+    if (o.agents.includes('claude')) checkClaudeRulesImport({ home, platform, fsx }, add);
     const rulesFile = state.files.find((f) => /AGENTS\.md|CLAUDE\.md|copilot-instructions\.md|instructions/i.test(f.path) && fsx.existsSync(f.path));
     const rulesSize = rulesFile ? fsx.statSync(rulesFile.path).size : 0;
     const subagentsCount = state.files.filter((f) => f.path.replace(/\\/g, '/').includes('/agents/') && f.path.endsWith('.md')).length;
@@ -346,7 +369,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
         for (const s of ['serena', 'playwright'].filter((t) => o.tools.includes(t))) {
-          add(`claude mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
+          add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
       }
       if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx);
@@ -361,7 +384,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       }
     }
   }
-  for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform)) add(row.item, row.status, row.detail);
+  for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform, home)) add(row.item, row.status, row.detail);
   checkAntigravityIde({ home, exec, run, platform, fsx }, add);
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
   checkContextModeAgent(nodes, add, { home, platform });
