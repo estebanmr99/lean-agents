@@ -42,10 +42,16 @@ Run inside the repository (or pass `--repo <dir>`).
 ## Agents
 
 - **Orca** (when `orca agent-context --json` answers): `orca worktree create`; the helper renames Orca's branch to `lean/<task>`. VERIFY: unproven in CI.
-- **Claude Code**: `claude --bg -n <task> --permission-mode plan --model <alias>`.
-- **OpenCode**: `opencode run --title <task> --agent plan -m <model> -f <file>`, started with the worktree as working directory.
-- **Anything else, or no binary**: the helper prints the command to paste into a new terminal. Copilot CLI and Antigravity stay print-only (VERIFY).
+- **Claude Code**: `claude --bg -n <task> --model <alias> --permission-mode acceptEdits <instruction>`: accepts edits so it can commit, still asks before other tools.
+- **OpenCode**: `opencode run --title <task> --agent plan -m <model> -f <file>`, started with the worktree as working directory: its `plan` agent, its model from `-m`.
+- **Anything else, or no binary**: the helper prints the command to paste into a new terminal. Copilot CLI stays print-only (VERIFY).
 
-Workers start in plan mode (Claude Code `--permission-mode plan`, OpenCode `--agent plan`): approve a worker's plan in its session before it edits and commits.
+So only the direct OpenCode worker starts in its `plan` agent, and the direct Claude Code worker starts in `acceptEdits`. A Claude worker launched through Orca does not get `acceptEdits`: it runs with Orca's permission default (Settings > Agents), which is `own` and adds no flag, so it can stop on edit prompts until the user approves them in Orca. Set Orca's permission default for Claude to `acceptEdits` (or similar) if the worker should edit on its own.
+
+### Harness behind Orca
+
+`--orca-agent claude|opencode|antigravity` (default `claude`) picks the agent Orca launches, with the ids `orca agent installed` prints: `claude`, `opencode2`, `antigravity`. Only Claude gets `--model <alias>`; for the other two the worker records no model and prints none. An empty or unknown value is an error and changes nothing. Passing it with another `--agent` prints a note and is ignored.
+
+After each Orca launch the helper reads the worker terminal (`orca terminal read`: `result.terminal.tail`, which may wrap the prompt across lines; up to three reads two seconds apart) and reports `delivery check failed: ...` when the prompt is not there. That is a warning: the worker still runs, so read its terminal.
 
 Prompt, status and log files live in `<git dir>/lean-agents/<task>/`, so they are never committed. `clean` removes them; `--doctor` lists workers left in the current repo. Facts and sources: `docs/compatibility.md`.
