@@ -85,6 +85,9 @@ export function pinOf(argv) {
   return null;
 }
 
+// A version or dist-tag suffix on a package (`@1.0.0`, `@latest`, `=1.2`), dropped so two versions compare equal.
+// A git ref after `@` (`git+https://host/repo@<sha>`) is a different commit, not a version: it stays, so two pins differ.
+const VERSION_SUFFIX = /(.)(@v?\d+(?:\.\d+)*|@(?:latest|next|beta|alpha|rc|canary)(?![\w.])|[=<>~!]=.*)$/;
 // What an MCP entry starts: its pin, else the npx/bunx/uvx package without a version, else its URL. null: not comparable.
 // A package with no pin keeps its arguments in the key: another folder or URL is another server.
 function serverKey({ command, url }) {
@@ -98,7 +101,7 @@ function serverKey({ command, url }) {
     const from = argv.findIndex((a) => (runner === 'uvx' ? ['--from'] : ['-p', '--package']).includes(a));
     const valued = runner === 'uvx' ? ['-p', '--python', '--with'] : [];
     const at = from > 0 ? from + 1 : argv.findIndex((a, n) => n > 0 && !a.startsWith('-') && !valued.includes(argv[n - 1]));
-    const pkg = at > 0 ? argv[at]?.replace(/(.)(@[^/@]*|[=<>~!]=.*)$/, '$1') : null;
+    const pkg = at > 0 ? argv[at]?.replace(VERSION_SUFFIX, '$1') : null;
     return pkg ? JSON.stringify([pkg, ...argv.slice(at + 1)]) : null;
   }
   return null;

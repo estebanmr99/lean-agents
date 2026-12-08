@@ -20,12 +20,9 @@ const managedSettings = (platform) => platform === 'win32'
 
 function firstLine(out) { return String(out ?? '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? ''; }
 function versionFrom(out) { return String(out ?? '').match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?/)?.[0] ?? null; }
-// The probe is kept for Linux only, and only when no package.json is found.
-function vscodeVersion(p, platform, q) {
-  const fromInstall = vscodeInstallVersion(p, platform);
-  if (fromInstall || platform !== 'linux') return fromInstall;
-  const r = q([p, '--version']);
-  return r.ok ? versionFrom(r.out) : null;
+// VS Code reads its install's package.json: `code --version` can start the editor on Windows (#3, #10). macOS and Windows only.
+function vscodeVersion(p, platform) {
+  return vscodeInstallVersion(p, platform);
 }
 function pathSource(id, file, platform, brewPrefix, realpath, exists = fs.existsSync) {
   const values = [String(file ?? '')];
@@ -98,7 +95,7 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
       if (!p) continue;
       // VS Code reads its install's package.json: `code --version` can start the editor on Windows (#3, #10).
       const r = id.startsWith('vscode') ? null : q([p, '--version']);
-      const version = r ? (r.ok ? versionFrom(r.out) : null) : vscodeVersion(p, platform, q);
+      const version = r ? (r.ok ? versionFrom(r.out) : null) : vscodeVersion(p, platform);
       hit = { version, path: p, source: id === 'claude' && system && managed && exists(managed) ? 'managed' : pathSource(id, p, platform, brewPrefix, realpath, exists) };
       // A PATH folder listed twice, or a link to the winner, is not a second copy (#722).
       const fileKey = (file) => {
