@@ -17,6 +17,7 @@ import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotM
 import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
 import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
+import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -375,6 +376,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   openCodeTuiRows({ home, state, platform, fsx }, add);
+  const oc1 = opencode1Leftovers({ home, state, fsx });
+  if (oc1.paths.length || oc1.pathEntry) {
+    const rel = (p) => homeRel(p, home, platform);
+    add('opencode1 (OpenCode 1, retired in 2.0)', 'note', `left: ${[...oc1.paths.map(rel), ...(oc1.pathEntry ? ['a user PATH entry'] : [])].join(', ')}. ${oc1.record ? '`lean-agents --uninstall` removes it' : `delete ${rel(oc1.root)} by hand (its data folder holds your OpenCode 1 sessions) and remove ${rel(path.join(oc1.root, 'bin'))} from your user PATH`}`);
+  }
   const left = leftovers(process.cwd());
   if (left.length) add('parallel workers', 'changed', `left in this repo: ${left.join(', ')} (merge them, then run scripts/parallel.mjs clean)`);
   const netRows = proxyReport();
