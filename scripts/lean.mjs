@@ -877,6 +877,8 @@ async function install(o) {
   };
   const pendingRec = () => (deferred.length ? { since: previous?.pending?.since ?? new Date().toISOString(), steps: deferred.map(({ file, ...d }) => d) } : finished ? undefined : previous?.pending);
   const pendingJson = () => (deferred.length ? pendingRec() : undefined);
+  // #728: Orca's installer writes the copies itself, so its undo gets the plan (`-- <JSON>`, last argv) instead of Plan #1.
+  const withPlan = (argv, planText) => (argv.at(-1) === '--undo' && /orca-skills-apply\.mjs$/.test(argv[1] ?? '') ? [...argv, ...planText] : argv);
   const save = () => {
     const state = {
       version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
@@ -958,7 +960,15 @@ async function install(o) {
         const before = snap();
         tail.length = 0;
         const out = (l) => console.log(tilde(l, o.home));
-        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail }); });
+        let planText = null;
+        const ok = c.run.every((argv) => {
+          tail.length = 0;
+          const ok = run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail });
+          // The plan the child printed is what its undo needs (the engine saves state.json again after every step).
+          if (ok && c.planOf) planText = c.planOf(tail);
+          return ok;
+        });
+        if (planText) { c.undo = c.undo.map((argv) => withPlan(argv, planText)); Object.assign(rec, { undo: c.undo }); }
         // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
         const newBin = !ok ? null
           : c.harness === 'claude' && c.harnessSource === 'native' ? path.join(o.home, '.local', 'bin')

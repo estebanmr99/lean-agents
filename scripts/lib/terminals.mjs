@@ -17,8 +17,10 @@ const APP_INFO = {
   warp: { label: 'Warp', mac: 'Warp.app', win: 'Warp' },
   orca: { label: 'Orca', mac: 'Orca.app', win: 'Orca' },
 };
-// Skills CLI agent ids; VS Code Copilot reads ~/.copilot/skills like Copilot CLI.
-const ORCA_SKILL_AGENT = { claude: 'claude-code', 'opencode-v2': 'opencode', 'vscode-copilot': 'github-copilot', cursor: 'cursor', antigravity: 'antigravity-cli' };
+// Orca's own --agent ids (#728, from a real `orca skills install --dry-run --json`).
+export const ORCA_SKILL_AGENT = { claude: 'claude', 'opencode-v2': 'opencode2', 'vscode-copilot': 'copilot', cursor: 'cursor', antigravity: 'antigravity' };
+// The skills every selected agent needs: orchestration for lean-team, orca-cli for `orca`, orca-computer-use for computer use.
+export const ORCA_SKILLS = ['orca-cli', 'orchestration', 'orca-computer-use'];
 // Orca's hooks POST status to 127.0.0.1; Windows curl sends loopback to the proxy unless NO_PROXY lists it.
 const LOOPBACK = ['localhost', '127.0.0.1', '::1'];
 const ORCA_TELEMETRY_ENV = ['DO_NOT_TRACK', 'ORCA_TELEMETRY_DISABLED'];
@@ -247,18 +249,100 @@ mv "$TARGET.new" "$TARGET"
   if (terminals.includes('orca')) {
     const as = [...new Set(agents.map((a) => ORCA_SKILL_AGENT[a]).filter(Boolean))];
     if (as.length) {
-      commands.push({
-        tool: 'orca',
-        desc: 'Orca skill orca-cli',
-        run: [['npx', '-y', skillsCli(), 'add', skillSource('orca-cli'), '--skill', 'orca-cli', '-a', ...as, '-g', '-y']],
-        filesOnly: true, // #546: the add and its remove only copy skill files; no running OpenCode to wait for
-        undo: [['npx', '-y', skillsCli(), 'remove', 'orca-cli', '-g', '-y']],
-      });
+      // A failed dry run says nothing about a different copy, so the plain step stays (no --force on a guess).
+      const left = orcaSkillsToReplace({ home, agents: as, platform, env }) ?? [];
+      if (left.length) {
+        commands.push({ tool: 'orca', desc: ORCA_MIGRATION_DESC, run: [], undo: [] });
+        // One line in the plan lists only the step: say why it would run, and that the probe above changed nothing.
+        const names = [...new Set(left.map((c) => c.skill))].join(' ');
+        console.log(`Orca skills: ${names} in ~/.agents/skills came from another tool (the Skills CLI). The install leaves them alone unless you run LEAN_AGENTS_ORCA_SKILL_FORCE=1; Orca then moves them to ~/.agents/.orca-skill-backups first. The probe is a dry run: it writes nothing.`);
+      }
+      commands.push(...orcaSkillCommands({ bin: orcaCliPath({ platform, env }), agents: as, force: !!(env.LEAN_AGENTS_ORCA_SKILL_FORCE === '1' && left.length) }));
     }
     if (platform === 'win32' && system) commands.push(...orcaWindowsCommands({ network, env, readEnv }));
   }
   return commands;
 }
+
+// #728: Orca's own installer writes its bundled copy into ~/.agents/skills and links it into each selected agent folder
+// (Antigravity included), and Orca's "Update skills" only refreshes copies Orca wrote.
+export function orcaSkillCommands({ agents = [], force = false, bin = process.env.LEAN_AGENTS_ORCA_CLI || 'orca' } = {}) {
+  return [{
+    tool: 'orca',
+    desc: 'Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install`',
+    run: [
+      // `orca` is on PATH only after Orca's "Install CLI & Skills": plan with the path its installer ships, or the bare name.
+      [bin, 'skills', 'install', ...ORCA_SKILLS.flatMap((s) => ['--skill', s]), '--agent', agents.join(','), ...(force ? ['--force'] : []), '--json'],
+    ],
+    filesOnly: true, // #546: the install and its undo only copy skill files; no running OpenCode to wait for
+    // What Orca reported goes on the undo's command line (lean.mjs, `planOf`), so --uninstall takes back only those copies, unchanged.
+    planOf: orcaPlanArg,
+    undo: [['node', path.join(path.dirname(VERIFY), 'orca-skills-apply.mjs'), '--undo']],
+  }];
+}
+
+// --update re-runs this when a --force migration is due, which the user cannot see coming: the plan says so (#728).
+export const ORCA_MIGRATION_DESC = 'Replace the orca-cli copy lean-agents installed with the Skills CLI (Orca moves it to ~/.agents/.orca-skill-backups)';
+
+// The shared ~/.agents/skills copies an install would have to replace (Orca's dry run says `replace`). Read-only at plan time.
+// Null when there is no `orca` or its dry run fails: a failed probe may not force anything.
+export function orcaSkillsToReplace({ home, agents = [], platform = process.platform, env = process.env, find = which, run = quiet } = {}) {
+  if (!agents.length || !home) return null;
+  const bin = orcaCliPath({ platform, env, find });
+  if (!bin) return null;
+  const r = run([bin, 'skills', 'install', ...ORCA_SKILLS.flatMap((s) => ['--skill', s]), '--agent', agents.join(','), '--dry-run', '--json'], 30000, env);
+  const plan = r.ok ? parseOrcaPlan(r.out) : null;
+  const shared = orcaSkillsAt(home).map((d) => path.win32 === path ? d.replace(/[\\/]/g, '\\') : d);
+  return orcaPlannedChanges(plan).filter((c) => c.action === 'replace' && shared.some((d) => d.toLowerCase() === c.path.toLowerCase()));
+}
+
+// The path Orca's own CLI ships with: on PATH, or the installer's folder. Null when Orca was not found.
+export function orcaCliPath({ platform = process.platform, env = process.env, find = which, exists = fs.existsSync } = {}) {
+  const onPath = find('orca');
+  if (onPath) return onPath;
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
+  const fixed = [
+    platform === 'darwin' && '/Applications/Orca.app/Contents/Resources/bin/orca',
+    platform === 'win32' && env.LOCALAPPDATA && pathMod.join(env.LOCALAPPDATA, 'Programs', 'orca', 'resources', 'bin', 'orca.exe'),
+  ].filter(Boolean);
+  return fixed.find(exists) ?? null;
+}
+
+// The shared copies Orca writes first, one per skill.
+export const orcaSkillsAt = (home) => ORCA_SKILLS.map((s) => path.join(home, '.agents', 'skills', s));
+
+// `orca skills install --json` (verified on macOS, Orca CLI 1.4.280, 2026-12-08): one pretty-printed object on stdout whose
+// `plan.skills[].ops[]` are `{ path, kind, observed }`, with `kind` one of write, link, replace, keep, leave.
+export function parseOrcaPlan(out) {
+  try {
+    const v = JSON.parse(String(out ?? ''));
+    if (v && typeof v === 'object' && v.plan && Array.isArray(v.plan.skills)) return v.plan;
+  } catch { /* not the JSON, or the CLI printed a skill listing */ }
+  return null;
+}
+
+// The plan as one line, taken from the child's last output lines: the undo gets it on its command line, so state.json stays small.
+export function orcaPlanArg(lines) {
+  const plan = parseOrcaPlan((lines ?? []).join('\n'));
+  if (plan) return ['--', JSON.stringify({ plan })];
+  // The engine keeps the last 20 lines of each step: from the plan's closing line, read back for its opening one.
+  const all = lines ?? [];
+  const end = all.findLastIndex((l) => /\}\s*(\[exit \d+\])?$/.test(String(l).trim()));
+  for (let i = end; i >= 0; i--) {
+    if (!String(all[i]).trim().startsWith('{')) continue;
+    const p = parseOrcaPlan(all.slice(i, end + 1).join('\n'));
+    if (p) return ['--', JSON.stringify({ plan: p })];
+  }
+  return null;
+}
+
+// The locations an install would write or link: { skill, action, path, observed }. `keep`: already Orca's, untouched.
+export function orcaPlannedChanges(plan) {
+  return (plan?.skills ?? []).flatMap((s) => (s.ops ?? [])
+    .filter((op) => typeof op.path === 'string' && op.path)
+    .map((op) => ({ skill: s.name ?? s.skill, action: op.kind, path: op.path, ...(op.observed && { observed: op.observed }) })));
+}
+
 
 // One Windows env value from the User or Machine scope (null when unset); plan time only, read-only.
 function readWindowsEnv(scope, name) {
@@ -366,6 +450,12 @@ export function stillNeeded({ home, terminals, agents, platform = process.platfo
     if (platform === 'win32') {
       out.push({ text: 'Orca: click "Install CLI & Skills" in Orca to put `orca` on PATH (%LOCALAPPDATA%\\Programs\\Orca\\resources\\bin).', check: exec ? () => Boolean(which('orca')) : undefined });
     }
+    // The skills come from Orca's own installer, which needs its CLI (#728).
+    const bin = orcaCliPath({ platform, env });
+    if (!bin) {
+      const where = platform === 'win32' ? ' Settings > General > "Install CLI & Skills" adds %LOCALAPPDATA%\\Programs\\Orca\\resources\\bin to PATH.' : '';
+      out.push({ text: `Orca skills: the \`orca\` CLI was not found, so \`orca skills install\` cannot run.${where} Then run --update.` });
+    }
     if (platform === 'win32' && hasProxy(env)) {
       // Orca hands its own env to every terminal and Bun (OpenCode) reads proxy vars once, so a NO_PROXY added later needs an Orca restart.
       out.push({
@@ -379,6 +469,9 @@ export function stillNeeded({ home, terminals, agents, platform = process.platfo
       { text: 'Orca: the first launch turns on agent status hooks, which write into ~/.claude/settings.json and ~/.cursor/hooks.json (Settings > Agents > Agent status hooks). --uninstall leaves them alone.', check: () => orcaHooksFound(home).length > 0 },
       { text: 'Orca: Settings > Agents > Agent permissions may start agents in Yolo mode; pick Manual if you expect approval prompts.' },
       { text: 'Orca: Settings > Session History > "Search inside sessions" indexes the full text of every agent chat on this machine; it is on by default.' },
+      { text: 'Orca: Settings > Prompt cache timer: turn it on and match the duration to your provider\'s cache TTL (Claude: 5 min) so you resume before the cache expires.' },
+      { text: 'Orca: Settings > Agents > Keep computer awake > Agent keeps long agent runs alive without keeping an idle PC awake.' },
+      { text: 'Orca: Settings > Agents > Auto-generate tab titles tells parallel agents apart.' },
       { text: 'Orca: restart Orca after env changes, then start a fresh agent tab (restored tabs keep the old env).' },
     );
   }

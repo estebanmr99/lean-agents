@@ -14,6 +14,9 @@ import { terminalCommands } from '../scripts/lib/terminals.mjs';
 const skillRun = (argv) => /^npx -y skills@\S+ (add|remove) /.test(argv.join(' '));
 // #546: the RTK OpenCode plugin refresh writes plugins/rtk.ts only (it runs `opencode --version`, no database).
 const rtkOpencodeRun = (argv) => /^rtk init -g --opencode( --uninstall)?$/.test(argv.join(' '));
+// #728: Orca's own installer, and its undo that records what it wrote (both files only).
+const orcaSkillsRun = (argv) => /(^|[\\/])orca(\.exe)? skills install /.test(argv.join(' '));
+const orcaSkillsUndo = (argv) => /[\\/]orca-skills-apply\.mjs --undo$/.test(argv.join(' '));
 const stop = ['opencode', 'service', 'stop'];
 
 test('no pid before and a new one after: one opencode service stop row', () => {
@@ -120,14 +123,14 @@ test('#546: only Skills CLI add/remove or the RTK OpenCode plugin refresh carry 
     ...opencodeV2Adapter({ home, core, profile: null, opts, rulesPath: path.join(home, 'rules.md') }).commands,
     ...terminalCommands({ terminals: ['orca'], agents: ['claude'], network: {}, system: false, platform: 'darwin' }),
   ];
-  const skills = commands.filter((c) => (c.run ?? []).some(skillRun));
+  const skills = commands.filter((c) => (c.run ?? []).some((a) => skillRun(a) || orcaSkillsRun(a)));
   assert.ok(skills.length >= 5, `every skill refresh was checked (${skills.length})`);
   assert.deepEqual(skills.filter((c) => !c.filesOnly).map((c) => c.desc), [], 'every Skills CLI add/remove is filesOnly');
-  const others = commands.filter((c) => c.filesOnly && !(c.run ?? []).some(skillRun));
+  const others = commands.filter((c) => c.filesOnly && !(c.run ?? []).some((a) => skillRun(a) || orcaSkillsRun(a)));
   assert.deepEqual(others.map((c) => c.desc), ['RTK plugin for OpenCode'], 'no other filesOnly command');
   for (const c of commands.filter((x) => x.filesOnly)) {
-    for (const argv of c.run) assert.ok(skillRun(argv) || rtkOpencodeRun(argv), `${c.desc}: ${argv.join(' ')}`);
-    for (const argv of c.undo ?? []) assert.ok(skillRun(argv) || rtkOpencodeRun(argv), `${c.desc} undo: ${argv.join(' ')}`);
+    for (const argv of c.run) assert.ok(skillRun(argv) || rtkOpencodeRun(argv) || orcaSkillsRun(argv), `${c.desc}: ${argv.join(' ')}`);
+    for (const argv of c.undo ?? []) assert.ok(skillRun(argv) || rtkOpencodeRun(argv) || orcaSkillsUndo(argv), `${c.desc} undo: ${argv.join(' ')}`);
   }
   fs.rmSync(home, { recursive: true, force: true });
 });

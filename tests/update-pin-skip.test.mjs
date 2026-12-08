@@ -136,8 +136,9 @@ test('a moved orca-cli pin runs the Orca skill step', () => {
   const s = sandbox();
   try {
     lean(s, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca']);
-    const ORCA = 'Orca skill orca-cli';
-    assert.ok(!planned(s).includes(ORCA));
+    // #728: Orca's own installer replaces the Skills CLI step; its run is `orca skills install`, so the step is never pin-skipped.
+    const ORCA = 'Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install`';
+    assert.ok(planned(s).includes(ORCA), 'planned on --update even without a moved pin');
     seed(s, (st) => { st.pins['orca-cli'] = '0.0.1'; });
     assert.ok(planned(s).includes(ORCA));
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }

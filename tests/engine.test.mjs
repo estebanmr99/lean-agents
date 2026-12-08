@@ -1231,7 +1231,7 @@ test('terminals: nothing detected means no integration; --terminal adds Warp and
   const before = snapshot(home);
   const plan = lean(home, [...base, '--dry-run', '--terminal', 'both'], env);
   assert.match(plan, /claude plugin install warp@claude-code-warp/);
-  assert.match(plan, /skills@\d[\d.]* add stablyai\/orca#[0-9a-f]{40} --skill orca-cli -a claude-code opencode -g -y/);
+  assert.match(plan, /orca skills install --skill orca-cli --skill orchestration --skill orca-computer-use --agent claude,opencode2 --json/);
   lean(home, [...base, '--terminal', 'warp']);
   const oc = parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8'), [], { allowTrailingComma: true });
   assert.ok(oc.plugins.includes(npmSpec('warp-opencode')));
@@ -1250,8 +1250,9 @@ const NO_PROXY_ENV = { HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY:
 
 test('Orca on Windows: skill for Cursor and VS Code Copilot, telemetry and NO_PROXY commands only for the real home', () => {
   const win = { terminals: ['orca'], agents: ['cursor', 'vscode-copilot'], platform: 'win32' };
-  const skill = terminalCommands({ ...win, network: {}, env: {} }).find((c) => c.desc === 'Orca skill orca-cli');
-  assert.deepEqual(skill.run[0].slice(-5), ['-a', 'cursor', 'github-copilot', '-g', '-y']);
+  const skill = terminalCommands({ ...win, network: {}, env: {} }).find((c) => c.tool === 'orca' && c.desc.startsWith('Orca skills ('));
+  assert.deepEqual(skill.run[0].slice(1, 3), ['skills', 'install'], 'Orca\'s own installer, not the Skills CLI');
+  assert.equal(skill.run[0][skill.run[0].indexOf('--agent') + 1], 'cursor,copilot', 'Orca ids: cursor, copilot');
 
   const rd = (user, machine = null) => (scope) => (scope === 'User' ? user : machine);
   const proxied = { HTTPS_PROXY: 'http://proxy.invalid:8080' };
