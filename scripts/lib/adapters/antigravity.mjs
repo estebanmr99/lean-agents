@@ -66,7 +66,7 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   if (edits.length) actions.push({ kind: 'json', path: path.join(dir, 'mcp_config.json'), edits });
 
   if (tools.includes('rtk')) {
-    commands.push({ tool: 'rtk', desc: 'RTK plugin for Antigravity', run: [['rtk', 'init', '-g', '--agent', 'antigravity']], undo: [['rtk', 'init', '-g', '--agent', 'antigravity', '--uninstall']] });
+    commands.push({ tool: 'rtk', desc: 'RTK rules file for Antigravity', run: [['rtk', 'init', '-g', '--agent', 'antigravity']], undo: [['rtk', 'init', '-g', '--agent', 'antigravity', '--uninstall']] });
   }
   if (tools.includes('context-mode')) {
     // Context Mode 2.1.7 has no antigravity id in AGENT_IDS and dropped its Antigravity plugin (2.1.4).
