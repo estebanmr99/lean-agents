@@ -33,6 +33,27 @@ const TOML_END = '# lean-agents:end';
 const FORMAT = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } };
 
 export const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+// What a path holds, without following it: a link by its target, a file by its bytes, a folder by every file under it (#728: Orca
+// installs skills as folders of files, and only an unchanged copy is lean-agents' to remove).
+export function digestPath(p, lstat = fs.lstatSync) {
+  const stat = lstat(p, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (stat.isSymbolicLink()) return `link:${fs.readlinkSync(p)}`;
+  if (stat.isFile()) return `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}`;
+  const hash = crypto.createHash('sha256');
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const f = path.join(d, e.name);
+      hash.update(`${e.name}\0`);
+      if (e.isDirectory()) walk(f); else if (e.isSymbolicLink()) hash.update(fs.readlinkSync(f)); else hash.update(fs.readFileSync(f));
+    }
+  };
+  walk(p);
+  return `sha256:${hash.digest('hex')}`;
+}
+
+// The saved file rows whose path is gone (a tool's own install moved or removed it) but that the record still expects (#728).
+export const orphanRows = (rows, exists = fs.existsSync) => (rows ?? []).filter((f) => !exists(f.path));
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
 
 // The mark counts only in the first lines (a skill's frontmatter pushes it past line 5), so a user file that merely mentions it stays theirs.
@@ -622,6 +643,12 @@ export function undo(entries, roots = []) {
   for (let i = entries.length - 1; i >= 0; i--) {
     if (consumed.has(i)) continue;
     let e = entries[i];
+    // #728: an Orca skill row is a folder or a link Orca wrote, kept only while its digest matches (lean.mjs drops the others).
+    if (e.kind === 'orca-skill') {
+      if (digestPath(e.path) !== e.hash) report.push(['left (you edited it)', e.path]);
+      else { fs.rmSync(e.path, { recursive: true, force: true }); report.push(['removed', e.path]); removeEmptyDirs(e.dirs); }
+      continue;
+    }
     const blocked = unsafe(e.path, roots);
     if (blocked) { report.push(['left (symlink)', e.path]); continue; }
     const now = read(e.path);

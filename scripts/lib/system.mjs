@@ -41,15 +41,29 @@ export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = f
 }
 
 // Every match, in PATH order. POSIX: `command -v` gets the name as "$1", never spliced into the script (#475); /bin/sh as shell: true used.
+// `env` decides which PATH is searched (#728: Orca's own binary lives in an app folder this one PATH has but a test's does not).
 const whereAll = (bin, env) => {
-  const r = isWin ? spawnSync(sys32('where.exe'), [bin], { encoding: 'utf8', ...(env && { env }) }) : spawnSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', bin], { encoding: 'utf8' });
+  const envOpt = env ? { env } : {};
+  const r = isWin ? spawnSync(sys32('where.exe'), [bin], { encoding: 'utf8', ...envOpt }) : spawnSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', bin], { encoding: 'utf8', ...envOpt });
   const all = r.status === 0 ? r.stdout.trim().split(/\r?\n/).filter(Boolean) : [];
   if (!isWin) return all;
   const e = env || process.env;
   const key = Object.keys(e).find((k) => k.toLowerCase() === 'path');
   return dropCwd(all, process.cwd(), key ? e[key] : '');
 };
-export const which = (bin) => whereAll(bin)[0] ?? null;
+export const which = (bin, env = process.env) => whereAll(bin, env)[0] ?? null;
+// Under `node --test` a test's PATH is the only world it has: an app folder that happens to exist on this machine is not an answer.
+export const isTest = Boolean(process.env.NODE_TEST_CONTEXT);
+
+// For callers that must probe a PATH they were handed (#728). This Node's `/bin/sh` answers `command -v` from its own search rather
+// than `env`'s PATH, and env-less it falls back to its executable's folder, so the answer is kept only when `env`'s PATH holds it.
+export const whereFirst = (bin, env) => {
+  const found = whereAll(bin, env)[0] ?? null;
+  const given = Object.keys(env ?? {}).find((k) => k.toLowerCase() === 'path');
+  if (!found || !given) return found;
+  const dirs = String(env[given]).split(path.delimiter).filter(Boolean);
+  return dirs.some((d) => path.posix.dirname(found) === d.replace(/[\\/]+$/, '')) ? found : null;
+};
 
 // Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
 // the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates
@@ -343,8 +357,9 @@ export const exitCrashAfterDone = (argv, status, out) => status !== 0 && argv.so
 const skillsGone = (argv, out) => argv.includes('remove') && argv.some((a) => /^skills@/.test(a)) && out.includes('SKILLS_NO_MATCHING_SKILLS');
 
 // Quiet mode: the child writes straight to the log file (no buffer limit); the last lines of this command are read back for a failure report.
+// `keep` reads the whole output back instead (Orca's plan is one large pretty-printed object: the last 20 lines are not enough).
 // Returns null when the log cannot be opened, so the caller falls back to the terminal.
-function runLogged(argv, env, logFile, tail) {
+function runLogged(argv, env, logFile, tail, keep = false) {
   let fd;
   try { fd = fs.openSync(logFile, 'a+', 0o600); } catch { return null; }
   try {
@@ -352,23 +367,25 @@ function runLogged(argv, env, logFile, tail) {
     fs.writeSync(fd, `$ ${argv.join(' ')}\n`);
     const r = spawnFor(argv, { stdio: ['ignore', fd, fd], env: { ...allowedEnv(), ...env } });
     const size = fs.fstatSync(fd).size;
-    const buf = Buffer.alloc(Math.min(size - start, 65536));
+    const buf = Buffer.alloc(keep ? size - start : Math.min(size - start, 65536));
     fs.readSync(fd, buf, 0, buf.length, size - buf.length);
     const out = buf.toString('utf8');
     let ok = r.status === 0 || skillsGone(argv, out);
     if (exitCrashAfterDone(argv, r.status, out)) { fs.writeSync(fd, '(the skills CLI finished, then Node crashed on exit: nodejs/node#56645, fixed in Node 24.20; counted as done)\n'); ok = true; }
     fs.writeSync(fd, `${r.error ? `${r.error.message}\n` : ''}[exit ${r.status ?? r.signal ?? -1}]\n`);
-    tail?.push(...out.split(/\r?\n/).filter(Boolean).slice(-20));
+    // `keep`: one machine-readable object is printed at the END of the output (Orca's --json plan follows any progress lines).
+    tail?.push(...out.split(/\r?\n/).filter(Boolean).slice(keep ? undefined : -20));
     return { ok, status: r.status ?? -1 };
   } finally { fs.closeSync(fd); }
 }
 
 // `codes` collects the exit status; `json` sends the child's stdout to stderr so stdout stays one JSON object.
 // `logFile` (quiet mode): stdout and stderr go to that file, never to the terminal; `tail` collects the last lines of this command for a failure report.
+// `keep`: `tail` holds the whole output instead (a step whose child prints one machine-readable object).
 // stdin is closed so a child that asks a question takes its default instead of waiting for an answer nobody can see (rtk init: N, #489).
-export function run(argv, { dryRun, log, env, json, codes, logFile, tail }) {
+export function run(argv, { dryRun, log, env, json, codes, logFile, tail, keep = false }) {
   if (logFile && !dryRun) {
-    const q = runLogged(argv, env, logFile, tail);
+    const q = runLogged(argv, env, logFile, tail, keep);
     if (q) { codes?.push(q.status); return q.ok; }
   }
   log(`  $ ${argv.join(' ')}`);
@@ -380,6 +397,9 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail }) {
   if (isSkills) {
     (json ? process.stderr : process.stdout).write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
+    // `keep`: the same rule as the logged path: the whole output, or its last lines.
+    const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split(/\r?\n/).filter(Boolean);
+    tail?.push(...(keep ? out : out.slice(-20)));
   }
   codes?.push(r.status ?? -1);
   if (exitCrashAfterDone(argv, r.status, `${r.stdout ?? ''}${r.stderr ?? ''}`)) {

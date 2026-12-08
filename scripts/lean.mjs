@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, homeRel, sha, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, orphanRows, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -27,7 +27,7 @@ import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtk
 import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
-import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
+import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, orcaPlannedChanges, parseOrcaPlan, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
 import { leanUpdateCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
@@ -514,7 +514,7 @@ function buildPlan(o) {
     commands.push(...leanTeamCommands(o.agents));
   }
   if (o.tools.includes('egm')) commands.push(...egmCommands(o.agents));
-  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform }));
+  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform, ...(o.path && { env: { ...process.env, PATH: o.path } }) }));
   actions.push(...gitBashActions({ home: o.home, terminals: o.terminals, agents: o.agents }));
   if (o.bun && o.network.telemetry === 'off') {
     actions.push({ kind: 'block', toml: true, path: path.join(o.home, '.bunfig.toml'), body: 'telemetry = false' });
@@ -958,7 +958,23 @@ async function install(o) {
         const before = snap();
         tail.length = 0;
         const out = (l) => console.log(tilde(l, o.home));
-        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail }); });
+        const ok = c.run.every((argv, i) => {
+          // A plan-carrying step prints one object at the end of its output: keep every line of that step (only the last command's).
+          if (!(c.orcaPlan && i > 0)) tail.length = 0;
+          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan) });
+        });
+        // #728: Orca writes the copies itself; its plan (the step's whole stdout) becomes one file row per copy it wrote, with a
+        // digest. --uninstall removes a row only while that digest still matches (fsops undo), so an edited copy stays.
+        if (ok && c.orcaPlan) {
+          // The log keeps the `$ command` header and the exit line; the plan is the one object among them.
+          const plan = parseOrcaPlan(tail.filter((l) => !l.startsWith('$ ') && !l.startsWith('[exit')).join('\n'));
+          if (!plan) console.log('  ! Orca did not print its --json plan: --uninstall cannot tell its copies from yours, so it leaves them.');
+          for (const ch of orcaPlannedChanges(plan)) {
+            if (!['write', 'link', 'replace'].includes(ch.action)) continue;
+            const hash = digestPath(ch.path);
+            if (hash !== null) files.push({ path: ch.path, home: o.home, tool: 'orca', kind: 'orca-skill', skill: ch.skill, action: ch.action, hash });
+          }
+        }
         // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
         const newBin = !ok ? null
           : c.harness === 'claude' && c.harnessSource === 'native' ? path.join(o.home, '.local', 'bin')
@@ -1003,7 +1019,7 @@ async function install(o) {
     if (o.agents.includes('opencode-v2') && !o.profile) console.log(MANUAL_MODEL.en);
     const shell = shellNotice();
     if (shell) console.log(shell.text);
-    const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents, exec: o.exec }).filter((t) => !t.check?.());
+    const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents, exec: o.exec, ...(o.path && { env: { ...process.env, PATH: o.path } }) }).filter((t) => !t.check?.());
     if (todo.length) console.log(`Still needed from you:\n${todo.map((t) => `  - ${t.text}`).join('\n')}`);
     if (o.tools.includes('playwright-extension')) console.log(`Signed-in browser: ${EXTENSION_NOTE}`);
     if (o.gh) console.log('GitHub CLI: run `gh auth login` yourself; lean-agents never handles tokens.');
@@ -1068,6 +1084,12 @@ async function uninstall(o) {
     }
   }
   for (const [what, file] of undo(S.files, writeRoots(o))) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+  // A copy Orca's own install moved (e.g. re-run after --fork) is gone: drop its row, or every later --uninstall keeps failing.
+  const gone = orphanRows(S.files);
+  if (gone.length) {
+    S.files = S.files.filter((f) => !gone.includes(f));
+    writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(S, null, 2)}\n`);
+  }
   if (S.opencode1) {
     const r = removeLeftovers(S.opencode1, { home: o.home, ...(!o.exec && { runPs: () => false }) });
     for (const [what, file] of r.report) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
