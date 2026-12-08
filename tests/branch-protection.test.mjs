@@ -56,7 +56,7 @@ test('jobCheckNames reads only the jobs: section, so trigger keys are not jobs',
 test('branch-protection.md lists exactly the live required checks', () => {
   const block = doc.match(/```bash\n([\s\S]*?)```/);
   assert.ok(block, 'no bash block');
-  const json = JSON.parse(block[1].replace(/^(?:[^\n]*\n)*?gh api[^\n]*<<'JSON'\n/, '').replace(/\n*JSON\n?$/, ''));
+  const json = JSON.parse(block[1].replace(/^gh api[^\n]*<<'JSON'\n/, '').replace(/\n*JSON\n?$/, ''));
   const contexts = json.required_status_checks.checks.map((c) => c.context);
   // A copy of the live list, read from the repo's branch protection on 2026-12-08; not read live by the test.
   assert.deepEqual(contexts.slice().sort(), ['lint', 'real-macos', 'real-windows', 'release-build', 'scan', 'test (macos-latest)', 'test (windows-latest)']);
@@ -64,7 +64,7 @@ test('branch-protection.md lists exactly the live required checks', () => {
 
 test('branch-protection.md: every required check is a job name in ci.yml or secret-scan.yml', () => {
   const block = doc.match(/```bash\n([\s\S]*?)```/);
-  const json = JSON.parse(block[1].replace(/^(?:[^\n]*\n)*?gh api[^\n]*<<'JSON'\n/, '').replace(/\n*JSON\n?$/, ''));
+  const json = JSON.parse(block[1].replace(/^gh api[^\n]*<<'JSON'\n/, '').replace(/\n*JSON\n?$/, ''));
   const emitted = ['ci.yml', 'secret-scan.yml'].flatMap((wf) => jobCheckNames(fs.readFileSync(path.join(ROOT, '.github', 'workflows', wf), 'utf8')));
   for (const { context } of json.required_status_checks.checks) assert.ok(emitted.includes(context), `${context} is not a job name (have: ${emitted.join(', ')})`);
 });

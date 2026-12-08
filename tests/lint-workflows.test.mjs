@@ -76,7 +76,17 @@ test('lint-workflows #759: every runnable file on a line is checked, piped or ba
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', './a.sh | ./x.sh'), 1);
   assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'echo y | bash -s -- x.sh'), 1);
   // An `&` inside a URL query is not an operator, so the URL is never read as a runnable file.
-  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'curl "https://example.com/dl?a=1&b=x.sh"'), 0);
+  assert.equal(runs('curl -fsSL -o x.sh https://example.com/x.sh', 'curl -fsSL "https://example.com/dl?a=1&b=x.sh"'), 0);
+});
+
+test('lint-workflows #759: an operator with no spaces around a URL still splits the line', () => {
+  // The URL does not swallow `&&`, `;` or `|`: a downloaded x.sh run right after it is caught, spaces or not.
+  const runs = (...body) => findSameBlockRuns(`jobs:\n  a:\n    steps:\n      - run: |\n${body.map((l) => `          ${l}`).join('\n')}`).length;
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh&&./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh;./x.sh'), 1);
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/x.sh|bash x.sh'), 1);
+  // An unquoted `&` in a URL query is data, and the token after it is x.sh itself, so this must not flag.
+  assert.equal(runs('curl -fsSL -o x.sh https://e.com/dl?a=1&x.sh'), 0);
 });
 
 test('lint-workflows: a sibling env: after with: ends the setup-node with: block', () => {
