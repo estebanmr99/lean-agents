@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadWorkers, parseTask, tierOf, tierModel, buildWorkerCommand, instruction, start, status, merge, clean, leftovers, setSpawnDeps } from '../scripts/lib/parallel.mjs';
+import { loadWorkers, parseTask, tierOf, tierModel, buildWorkerCommand, instruction, start, status, merge, clean, leftovers, setSpawnDeps, deliveryCheck } from '../scripts/lib/parallel.mjs';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-par-')));
 const sh = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
@@ -298,8 +298,9 @@ test('#756: a transient read error does not stop the check, a lasting one is rep
     if (argv[0] === 'orca' && argv[1] === 'worktree') return { status: 0, stdout: '{}', stderr: '' };
     if (argv[0] === 'orca' && argv[1] === 'terminal') {
       if (readsLeft-- > 0) return { status: 3, stdout: '', stderr: 'runtime starting' };
-      const instr = instruction(path.join(dir, '.git', 'lean-agents', 'job', 'task.md'));
-      return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [instr] } } }), stderr: '' };
+      // The prompt the launch really sent: the path start() wrote, not one rebuilt by hand (Windows differs).
+      const create = calls.find((c) => c[1] === 'worktree' && c[2] === 'create');
+      return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [create[create.indexOf('--prompt') + 1]] } } }), stderr: '' };
     }
     return { status: 0, stdout: '', stderr: '' };
   };
@@ -339,6 +340,20 @@ test('#756: a missing result.terminal.tail is a miss, not a crash', () => {
     fs.writeFileSync(path.join(tasksDir, 'no-tail.md'), 'Do it.\n');
     const [w] = start(dir, [path.join(tasksDir, 'no-tail.md')], { agent: 'orca' });
     assert.equal(w.warning, 'delivery check failed: orca terminal read returned no terminal tail');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756 fix round 3: on Windows a prompt path has backslashes and a drive letter; a terminal renders it
+// as `c:/temp/proj`, lower-case, and wraps it, so the delivery check must not compare paths byte for byte.
+test('#756: a Windows prompt path matches the path a terminal renders', () => {
+  const prompt = 'Read C:\\Temp\\proj\\job\\task.md and follow it.';
+  const shown = prompt.replaceAll('\\', '/').toLowerCase().replaceAll(' ', '\r\n');
+  const run = () => ({ status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [shown] } } }), stderr: '' });
+  setSpawnDeps({ run, find: () => null, ...noWait });
+  try {
+    assert.equal(deliveryCheck('C:\\Temp\\proj\\job', prompt), null);
   } finally {
     setSpawnDeps();
   }

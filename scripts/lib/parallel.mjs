@@ -106,9 +106,10 @@ export const orcaAgentName = (harness) => {
 export const orcaAvailable = () => Boolean(find('orca')) && runSync(['orca', 'agent-context', '--json'], { stdio: 'ignore' }).status === 0;
 
 // #756: read the worker terminal back and look for the prompt; a missing terminal is a warning, not a crash.
-// A wrapped prompt comes back with line breaks and padding, so every whitespace, quote and separator is dropped.
-const bare = (text) => String(text).replace(/[\s"'/\\]/g, '');
-function deliveryCheck(top, instr) {
+// A wrapped prompt comes back with line breaks and padding, and Windows renders `C:\X` as `c:/x`,
+// so case, whitespace, quotes and separators are dropped on both sides.
+const bare = (text) => String(text).replace(/[\s"'/\\]/g, '').toLowerCase();
+export function deliveryCheck(top, instr) {
   // A failed read or a result without a tail is a miss; its error is only reported after the last try.
   const read = (extra) => {
     const r = runSync(['orca', 'terminal', 'read', '--worktree', `path:${top}`, ...extra, '--json'], { cwd: top, encoding: 'utf8' });
