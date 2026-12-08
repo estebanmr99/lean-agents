@@ -116,14 +116,18 @@ export function tuiConfigs(dir, fsx = fs) {
 export const legacyTuiShape = (text) => /\bapi\.(command|slots)\b/.test(text);
 export const copilotMeterShape = (text) => /lean-agents#123/.test(text);
 
-function pluginPath(dir, spec, home = process.env.HOME ?? os.homedir()) {
+// `home`: the engine's home (other adapter functions take it the same way). Never default to the real HOME here (#759).
+function pluginPath(dir, spec, home) {
   const raw = String(spec);
   if (raw.startsWith('file:')) { try { return fileURLToPath(raw); } catch { return null; } }
-  if (/^([./~\\]|[a-zA-Z]:[\\/])/.test(raw)) return raw.startsWith('~') ? path.join(home, raw.slice(1)) : path.resolve(dir, raw);
+  if (/^([./~\\]|[a-zA-Z]:[\\/])/.test(raw)) {
+    if (!raw.startsWith('~')) return path.resolve(dir, raw);
+    return home ? path.join(home, raw.slice(1)) : null;
+  }
   return null;
 }
 
-function pluginFile(dir, spec, fsx, home = process.env.HOME ?? os.homedir()) {
+function pluginFile(dir, spec, fsx, home) {
   const p = pluginPath(dir, spec, home);
   if (!p) return null;
   try {
