@@ -11,7 +11,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WRITE = /\b(?:fs|fsx)\.(?:writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|copyFileSync|cpSync|symlinkSync)\(|require\('fs'\)/g;
 
 const ALLOWED = {
-  'scripts/lib/fsops.mjs': 11, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote)
+  'scripts/lib/fsops.mjs': 13, // the action kinds themselves, plus retireOwned (#593: removes a marked file an older release wrote), plus writePrivateAtomic writing and cleaning up its temp file (#748)
   'scripts/lean.mjs': 4, // --uninstall archives state.json and removes the step logs dir and summary.html (its own state dir); --remove-tools reverts one tool's edits in a shared JSON file (revertJsonEdits)
   'scripts/lib/adapters/opencode-v2.mjs': 1, // inside the i-have-adhd vendor undo script, guarded by unsafe()
   'scripts/lib/parallel.mjs': 7, // its own worker state, logs and a failed-spawn status under the lean-agents state dir

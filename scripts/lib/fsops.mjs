@@ -96,6 +96,24 @@ export function writePrivate(file, text) {
   fs.writeFileSync(file, text, { mode: 0o600 });
   fs.chmodSync(file, 0o600);
 }
+// state.json: a crash or full disk mid-write must not truncate the only record of what to undo, so write a temp file
+// in the same folder (the rename stays on one volume), fsync it, then swap it in. Any failure keeps the old file.
+export function writePrivateAtomic(file, text, { rename = renameRetry } = {}) {
+  const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  let fd;
+  try {
+    fd = fs.openSync(tmp, 'wx', 0o600);
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    rename(tmp, file);
+  } catch (e) {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* already failing */ }
+    try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ }
+    throw e;
+  }
+}
 export const dropBackups = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 export function privateDir(dir, stop) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -376,6 +394,7 @@ export function plan(actions, roots = [], prior = []) {
     const blocked = unsafe(a.path, roots);
     if (blocked) return { ...a, before: null, after: null, status: 'skip', note: blocked };
     const before = read(a.path);
+    const jsonErrors = [];
     let after;
     let hashText;
     let note = a.note ?? '';
@@ -387,7 +406,10 @@ export function plan(actions, roots = [], prior = []) {
       }
       after = a.content;
     } else if (a.kind === 'json') {
-      if (before !== null && parse(before, [], { allowTrailingComma: true }) === undefined) {
+      // parse() and parseTree() both recover from broken input ({} or a partial tree), so only the syntax errors tell.
+      // Windows editors write a UTF-8 BOM; it is not an error and stays in the text jsonc-parser edits.
+      if (before !== null) parse(before.replace(/^\uFEFF/, ''), jsonErrors, { allowTrailingComma: true });
+      if (before !== null && jsonErrors.length) {
         return { ...a, before, after: before, status: 'skip', note: 'could not parse; edit by hand' };
       }
       const absent = (keyPath) => before === null || getAt(before, keyPath) === undefined;

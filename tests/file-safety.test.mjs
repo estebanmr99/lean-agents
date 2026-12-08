@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { plan, apply, undo, hasMark, dropBackups, OWNED_MARK } from '../scripts/lib/fsops.mjs';
+import { plan, apply, undo, describe, hasMark, dropBackups, OWNED_MARK } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'github-copilot'];
@@ -105,6 +105,34 @@ test('backups and state.json are owner-only', { skip: !posix }, () => {
   const found = walk(backups);
   assert.ok(found.some(([p]) => p.endsWith('settings.json')));
   for (const [p, want] of found) assert.equal(mode(p), want, p);
+});
+
+test('a valid JSONC file with a UTF-8 BOM is still edited', () => {
+  const home = tmp();
+  const file = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '\uFEFF{\n  "model": "opus"\n}\n');
+  const [planned] = plan([{ kind: 'json', path: file, edits: [{ mode: 'set', path: ['statusLine'], value: 'x' }] }], [home]);
+  assert.equal(planned.status, 'modify', planned.note);
+  apply([planned], path.join(home, 'backups'), home, [home]);
+  const written = fs.readFileSync(file, 'utf8');
+  assert.ok(written.startsWith('\uFEFF{'), 'the BOM is kept');
+  const after = JSON.parse(written.replace(/^\uFEFF/, ''));
+  assert.deepEqual(after, { model: 'opus', statusLine: 'x' });
+});
+
+test('a JSON file that does not parse is skipped, left unchanged, and the note says so', () => {
+  const home = tmp();
+  const file = path.join(home, '.claude', 'settings.json');
+  const broken = '{\n  "model": "opus",\n  "edit by hand" "yes"\n}\n';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, broken);
+  const planned = plan([{ kind: 'json', path: file, edits: [{ mode: 'set', path: ['statusLine'], value: 'x' }] }], [home]);
+  assert.equal(planned[0].status, 'skip');
+  assert.match(planned[0].note, /could not parse; edit by hand/);
+  assert.match(describe(planned, home), /could not parse; edit by hand/);
+  apply(planned, path.join(home, 'backups'), home, [home]);
+  assert.equal(fs.readFileSync(file, 'utf8'), broken);
 });
 
 test('--uninstall --yes keeps the backups; dropBackups deletes them', () => {
