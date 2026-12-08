@@ -9,13 +9,25 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { PINS } from '../scripts/lib/pins.mjs';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = 'context-mode-plugin';
 const NAME = 'context-mode';
 const REPO = PINS[PLUGIN].source;
 const NEW_REF = PINS[PLUGIN].version;
-const OLD_REF = NEW_REF === 'v2.1.4' ? 'v2.1.3' : 'v2.1.4';
+// The release before the pin, not a fixed ref: a pin bump would otherwise leave "old" equal to "new" and the migration
+// would never be exercised. The engine moves any differing ref, so any earlier vX.Y.Z does.
+const OLD_REF = (() => {
+  const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(NEW_REF);
+  if (!m) return 'v0.0.1';
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // a .0 patch has no earlier patch: step the minor down, or the major when that is 0 too.
+  if (patch > 0) return `v${major}.${minor}.${patch - 1}`;
+  if (minor > 0) return `v${major}.${minor - 1}.999`;
+  return `v${Math.max(0, major - 1)}.999.999`;
+})();
+assert.notEqual(OLD_REF, NEW_REF, 'the old ref must differ from the pin or the move is never exercised');
 
 function seed(entryRepo = REPO, { ref = OLD_REF, run, ok = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-plugin-move-'));
@@ -38,7 +50,7 @@ function seed(entryRepo = REPO, { ref = OLD_REF, run, ok = true } = {}) {
 }
 
 function lean(home, ...args) {
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
+  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;

@@ -31,7 +31,8 @@ function files(dir) {
 test('install and undo code writes user files only through the fsops action kinds (#305)', () => {
   const found = {};
   for (const f of ['scripts/lean.mjs', 'scripts/adhd-skill.mjs', ...files('scripts/lib')]) {
-    const n = (fs.readFileSync(path.join(ROOT, f), 'utf8').match(WRITE) ?? []).length;
+    const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    const n = (text.match(WRITE) ?? []).length;
     if (n) found[f] = n;
   }
   const hint = 'use a file, json or block action from scripts/lib/fsops.mjs; if it cannot be one, update ALLOWED with the reason';

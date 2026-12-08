@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { parse } from 'jsonc-parser';
 import { applyJsonEdits, revertJsonEdits, plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
 import { releaseNotes } from '../scripts/release.mjs';
@@ -24,7 +25,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'github-copilot'];
 
 // The host Node must not decide whether Context Mode is planned (it needs Node 24.15+); child engines inherit this.
-process.env.LEAN_AGENTS_NODE ??= '24.22.2';
+process.env.LEAN_AGENTS_NODE ??= TOOL_NODE;
 // The Claude adapter respects an exported DISABLE_AUTOUPDATER (#284); a developer shell must not change what these tests expect.
 delete process.env.DISABLE_AUTOUPDATER;
 
@@ -305,7 +306,7 @@ test('--update replaces a stale settings.json hash from before #470; a user key 
   const settings = path.join(home, '.claude', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, '{"model":"opus"}\n');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
+  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
   const setup = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
@@ -348,7 +349,7 @@ test('--update refreshes the user hash only when the file is exactly lean-agents
     const settings = path.join(home, '.claude', 'settings.json');
     fs.mkdirSync(path.dirname(settings), { recursive: true });
     fs.writeFileSync(settings, '{"model":"opus"}\n');
-    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
+    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
     const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
     const inst = run('--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none');
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
@@ -585,7 +586,7 @@ test('with nvm, Context Mode is registered with an absolute Node in every agent 
   const before = fs.readFileSync(ocFile, 'utf8');
   lean(home, args, oldNode(nvm));
   assert.equal(fs.readFileSync(ocFile, 'utf8'), before);
-  lean(home, args, { ...process.env, LEAN_AGENTS_NODE: '24.22.2', NVM_DIR: nvm });
+  lean(home, args, { ...process.env, LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm });
   assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command.slice(0, 2), [node, cli]);
   lean(home, args, oldNode(nvm));
   lean(home, ['--uninstall', '--yes'], oldNode(nvm));
@@ -627,7 +628,7 @@ test('Claude: a run on a new Node removes the absolute Context Mode MCP an earli
   const record = { desc: 'Context Mode MCP server (user scope)', ok: true, undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'context-mode']] };
   state.commands = [record];
   fs.writeFileSync(stateFile, JSON.stringify(state));
-  const plan = (rec) => { state.commands = rec; fs.writeFileSync(stateFile, JSON.stringify(state)); return lean(home, ['--yes', '--dry-run', '--agents', 'claude', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: '24.22.2', NVM_DIR: nvm }); };
+  const plan = (rec) => { state.commands = rec; fs.writeFileSync(stateFile, JSON.stringify(state)); return lean(home, ['--yes', '--dry-run', '--agents', 'claude', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm }); };
   const out = plan([record]);
   assert.match(out, /claude mcp remove --scope user context-mode/);
   assert.match(out, /Context Mode plugin/);
