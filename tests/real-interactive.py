@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Context Mode 2 needs the Node floor core/pins.json declares; below it the engine skips it (no nvm here), so there is no
 # Bun question either. Read the pin so a floor bump does not silently turn this script's assertions into dead text.
 with open(os.path.join(ROOT, "core", "pins.json"), encoding="utf-8") as pins_file:
-    context_mode_node = re.search(r"\d+\.\d+\.\d+", next(p["node"] for p in json.load(pins_file)["pins"].values() if p.get("node"))).group(0)
+    context_mode_node = re.search(r"\d+\.\d+\.\d+", json.load(pins_file)["pins"]["context-mode"]["node"]).group(0)
 node_version = tuple(int(n) for n in subprocess.check_output(["node", "--version"], text=True).strip().lstrip("v").split("."))
 context_mode = node_version >= tuple(int(n) for n in context_mode_node.split("."))
 home = tempfile.mkdtemp(prefix="lean-tty-")

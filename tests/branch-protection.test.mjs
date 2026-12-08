@@ -75,7 +75,8 @@ test('branch-protection.md has no stale check list or filters', () => {
   assert.doesNotMatch(doc, /test \(ubuntu-latest, 22\)|"real-claude"|"real-opencode"|changes` in `\.github\/workflows\/ci\.yml`|check-name guard/);
 });
 
-test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries)', { skip: noPwsh }, () => {
+test('Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries)', { skip: noPwsh && !process.env.CI }, () => {
+  assert.ok(!noPwsh, 'pwsh not found on PATH');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-sha-'));
   try {
     const file = path.join(dir, 'rtk.zip');
