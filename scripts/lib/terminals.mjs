@@ -115,7 +115,7 @@ export function parseTerminal(v) {
 // Commands only: OpenCode plugin entries go into the OpenCode adapter's own json edit, because two
 // json actions on one file would each start from the unedited text.
 // `system` is false for --home runs: Windows user env changes are real-machine only.
-export function terminalCommands({ home, terminals = [], installTerminals = [], updateApps = [], adoptedTerminals = [], appPaths = {}, agents = [], network = {}, platform = process.platform, env = process.env, system = true, readEnv = readWindowsEnv, find = orcaFind }) {
+export function terminalCommands({ home, terminals = [], installTerminals = [], updateApps = [], adoptedTerminals = [], appPaths = {}, agents = [], network = {}, platform = process.platform, env = process.env, system = true, readEnv = readWindowsEnv, find = orcaFind, run }) {
   const commands = [];
 
   const arch = platform === 'darwin' ? process.arch : 'x64';
@@ -251,15 +251,21 @@ mv "$TARGET.new" "$TARGET"
   if (terminals.includes('orca')) {
     const as = [...new Set(agents.map((a) => ORCA_SKILL_AGENT[a]).filter(Boolean))];
     if (as.length) {
-      // #728: a failed lookup falls back to `orca`, a bare name never null: it runs in this process's PATH, and the tips already
-      // say it was not found (the app folder lives on the user's PATH but not always in the env a test hands in).
-      const bin = orcaCliPath({ platform, env, find }) ?? 'orca';
-      // A failed dry run says nothing about a foreign copy, so the plain step stays: no --force on a guess.
-      const foreign = orcaSkillsToReplace({ home, agents: as, platform, env, find });
-      if (foreign.length) commands.push({ tool: 'orca', desc: ORCA_MIGRATION_DESC, run: [orcaSkillArgv(bin, as, { force: true })] });
-      // A bare `orca` that is not on the PATH the step runs with is a step that can only fail: plan it, never run it.
-      const runs = bin !== 'orca' || Boolean(which(bin, env));
-      commands.push(...orcaSkillCommands({ bin, agents: as, force: foreign.length > 0, manual: !runs }));
+      // #728: no `orca` on the PATH the step would run with means every Orca step is skipped, with one row saying so: a bare
+      // `orca` is never spawned (there is nothing to run, and the tips say where the binary lives).
+      const bin = orcaCliPath({ platform, env, find });
+      if (!bin) { commands.push({ tool: 'orca', desc: ORCA_MISSING_DESC, run: [], undo: [], manual: true }); }
+      else {
+        // A failed dry run says nothing about a foreign copy, so the plain step stays: no --force on a guess.
+        // `find` is handed on: the probe must look where the step will run, or a test's PATH decides nothing.
+        // `run` (when a caller injects one) reaches the dry-run probe too: the probe must ask the same Orca the step will run.
+        const foreign = orcaSkillsToReplace({ home, agents: as, platform, env, find, ...(run !== undefined && { run }) });
+        // One install command, never two: with a foreign copy the same `orca skills install` runs with --force, which moves
+        // the other tool's copy to ~/.agents/.orca-skill-backups and then installs. Without one, the plain step (a dry run that
+        // failed says nothing about a foreign copy, so it never forces on a guess).
+        const force = foreign.length > 0;
+        commands.push({ ...orcaSkillCommands({ bin, agents: as, force })[0], ...(force && { desc: ORCA_MIGRATION_DESC }) });
+      }
     }
     if (platform === 'win32' && system) commands.push(...orcaWindowsCommands({ network, env, readEnv }));
   }
@@ -271,10 +277,9 @@ mv "$TARGET.new" "$TARGET"
 const orcaSkillArgv = (bin, agents, { force = false } = {}) => [bin, 'skills', 'install',
   ...ORCA_SKILLS.flatMap((s) => ['--skill', s]), '--agent', agents.join(','), ...(force ? ['--force'] : []), '--json'];
 
-export function orcaSkillCommands({ bin, agents = [], force = false, manual = false } = {}) {
+export function orcaSkillCommands({ bin, agents = [], force = false } = {}) {
   return [{
     tool: 'orca',
-    ...(manual && { optional: true, manual: true }), // no Orca on the PATH: nothing runs, and the tips say why
     desc: 'Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install`',
     run: [orcaSkillArgv(bin, agents, { force })],
     filesOnly: true, // #546: the install only copies skill files; no running OpenCode to wait for
@@ -285,6 +290,7 @@ export function orcaSkillCommands({ bin, agents = [], force = false, manual = fa
 }
 
 // The step --uninstall cannot take back itself: a step of its own so the plan says why it runs (--update re-runs it too).
+export const ORCA_MISSING_DESC = 'Orca skills skipped: the `orca` CLI was not found (open Orca and run its "Install CLI & Skills", then --update)';
 export const ORCA_MIGRATION_DESC = 'Replace the copies in ~/.agents/skills another tool wrote (Orca moves them to ~/.agents/.orca-skill-backups first)';
 
 // The ~/.agents/skills copies Orca's dry run reported as `leave`: another writer's copy, which --force replaces after moving it
@@ -316,12 +322,15 @@ export function orcaCliPath({ platform = process.platform, env = process.env, fi
 export const orcaSkillsAt = (home) => ORCA_SKILLS.map((s) => path.join(home, '.agents', 'skills', s));
 
 // `orca skills install --json` (verified on macOS, Orca CLI 1.4.280, 2026-12-08): one pretty-printed object on stdout whose
-// `plan.skills[].ops[]` are `{ path, kind, observed }`, with `kind` one of write, link, replace, keep, leave.
+// `plan.skills[].ops[]` are `{ path, kind, observed }`, with `kind` one of write, link, replace, keep, leave. Progress lines may
+// come first (and the step log keeps the `$ argv` header), so the LAST complete JSON value in the text is the one to read.
 export function parseOrcaPlan(out) {
-  try {
-    const v = JSON.parse(String(out ?? ''));
+  const text = String(out ?? '');
+  for (let start = text.lastIndexOf('{'); start >= 0; start = text.lastIndexOf('{', start - 1)) {
+    let v;
+    try { v = JSON.parse(text.slice(start)); } catch { continue; }
     if (v && typeof v === 'object' && v.plan && Array.isArray(v.plan.skills)) return v.plan;
-  } catch { /* not the JSON, or the CLI printed a skill listing */ }
+  }
   return null;
 }
 

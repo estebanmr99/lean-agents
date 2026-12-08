@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, orphanRows, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -858,6 +858,7 @@ async function install(o) {
   const kept = new Set();
   let finished = false;
   const tracked = () => [...(previous?.files ?? []), ...files];
+  // Only regular files are read: a recorded Orca skill folder (#728) is a directory, and reading it would throw EISDIR.
   const snap = () => new Map(tracked().map((f) => [f.path, fs.existsSync(f.path) && fs.statSync(f.path).isFile() ? sha(fs.readFileSync(f.path, 'utf8')) : null]));
   const refreshHashes = (before) => { for (const [fp, h] of snap()) if (h !== null && h !== before.get(fp)) for (const f of tracked()) if (f.path === fp) { f.hash = h; if (Array.isArray(f.ignore) && f.ignore.every((e) => Array.isArray(e?.path))) { const u = userHash(fs.readFileSync(fp, 'utf8'), f.ignore); if (u) f.userHash = u; } } };
   const refreshUserHashes = () => {
@@ -987,11 +988,21 @@ async function install(o) {
         // --uninstall removes a row only while that digest still matches (fsops undo), so an edited copy stays.
         if (ok && c.orcaPlan) {
           const plan = parseOrcaPlan(tail.join('\n'));
-          if (!plan) console.log('  ! Orca did not print its --json plan: --uninstall cannot tell its copies from yours, so it leaves them.');
           for (const ch of orcaPlannedChanges(plan)) {
             if (!['write', 'link', 'replace'].includes(ch.action)) continue;
             const hash = digestPath(ch.path);
-            if (hash !== null) files.push({ path: ch.path, home: o.home, tool: 'orca', kind: 'orca-skill', skill: ch.skill, action: ch.action, hash });
+            // A recorded row, not a pending one: the copy is already on disk, so the plan carries an empty action that applies nothing.
+            // `orca-skill`, not `file`: a folder copy is removed whole only while its digest matches (undo's own branch).
+            const row = { kind: 'orca-skill', path: ch.path, content: ch.action === 'link' && ch.linkTarget ? ch.linkTarget : '', home: o.home, tool: 'orca', skill: ch.skill, action: ch.action, hash, noBackup: true, silent: true };
+            // The same root guard every other kind gets: an Orca that reports a path outside HOME never becomes a deletable row.
+            // Orca's link into an agent folder is a symlink to a folder, which is exactly what it writes.
+            const blocked = unsafe(ch.path, writeRoots(o), { exact: true, link: false, linkAsDir: true });
+            if (hash !== null && !blocked) {
+              planned.push({ ...row, before: null, after: null, status: 'unchanged' });
+              files.push(row);
+            } else if (hash !== null) {
+              console.log(`  ! Orca wrote ${ch.path} outside your home (${blocked}): not recorded, so --uninstall leaves it.`);
+            }
           }
         }
         // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
@@ -1107,12 +1118,6 @@ async function uninstall(o) {
     }
   }
   for (const [what, file] of undo(S.files, writeRoots(o))) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
-  // A copy Orca's own install moved (e.g. re-run after --fork) is gone: drop its row, or every later --uninstall keeps failing.
-  const gone = orphanRows(S.files);
-  if (gone.length) {
-    S.files = S.files.filter((f) => !gone.includes(f));
-    writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(S, null, 2)}\n`);
-  }
   if (S.opencode1) {
     const r = removeLeftovers(S.opencode1, { home: o.home, ...(!o.exec && { runPs: () => false }) });
     for (const [what, file] of r.report) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);

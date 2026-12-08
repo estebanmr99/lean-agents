@@ -36,8 +36,8 @@ export const sha = (text) => crypto.createHash('sha256').update(text).digest('he
 // What a path holds, without following it: a link by its target, a file by its bytes, a folder by every file under it (#728: Orca
 // installs skills as folders of files, and only an unchanged copy is lean-agents' to remove).
 export function digestPath(p, lstat = fs.lstatSync) {
-  const stat = lstat(p, { throwIfNoEntry: false });
-  if (!stat) return null;
+  let stat;
+  try { stat = lstat(p); } catch { return null; } // a path that is gone (or a dangling link Windows refuses) is simply not there
   if (stat.isSymbolicLink()) return `link:${fs.readlinkSync(p)}`;
   if (stat.isFile()) return `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}`;
   const hash = crypto.createHash('sha256');
@@ -52,9 +52,10 @@ export function digestPath(p, lstat = fs.lstatSync) {
   return `sha256:${hash.digest('hex')}`;
 }
 
-// The saved file rows whose path is gone (a tool's own install moved or removed it) but that the record still expects (#728).
-export const orphanRows = (rows, exists = fs.existsSync) => (rows ?? []).filter((f) => !exists(f.path));
-const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+// Only a regular file's text: a recorded Orca skill folder (#728) exists but cannot be read as text (EISDIR).
+const read = (p) => {
+  try { return fs.lstatSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null; } catch { return null; }
+};
 
 // The mark counts only in the first lines (a skill's frontmatter pushes it past line 5), so a user file that merely mentions it stays theirs.
 const OWNED_LINES = 10;
@@ -99,17 +100,20 @@ export function isInside(child, root, { platform = process.platform, realpath = 
 }
 
 const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+const pathIsDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 // Why a target must not be written, or null. A symlinked target or a real parent outside the roots is never touched (edit by hand).
-export function unsafe(target, roots) {
-  if (isLink(target)) {
+// `link`: a symlink is refused (a marker file an older release left). `linkAsDir`: a symlink to a folder is allowed when the link's
+// own path is inside a root (#728: Orca links a skill into an agent folder); anything else that is a link is still refused.
+export function unsafe(target, roots, { exact = false, link = true, linkAsDir = false } = {}) {
+  if (isLink(target) && (link || !pathIsDir(target))) {
     let real = '?';
     try { real = fs.realpathSync(target); } catch { /* dangling link */ }
     return `symlink to ${real}; edit by hand`;
   }
   if (!roots?.length) return null;
   const dir = path.dirname(path.resolve(target));
-  return roots.filter(Boolean).some((r) => isInside(dir, r)) ? null : 'outside home and project';
+  return roots.filter(Boolean).some((r) => exact ? isInside(path.resolve(target), r) : isInside(dir, r)) ? null : 'outside home and project';
 }
 
 // Backups can hold secrets from the user's config: owner-only files in owner-only dirs.
@@ -543,8 +547,8 @@ function removeEmptyDirs(dirs = []) {
 
 // Why a retired file must stay on disk, or null. Only a regular file with our mark and the text we wrote goes (#622).
 export function retireKeep(file, entries) {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
+  let stat;
+  try { stat = fs.lstatSync(file); } catch { return null; }
   if (stat.isSymbolicLink()) return unsafe(file);
   if (!stat.isFile()) return 'not a regular file';
   let now;
@@ -645,7 +649,13 @@ export function undo(entries, roots = []) {
     let e = entries[i];
     // #728: an Orca skill row is a folder or a link Orca wrote, kept only while its digest matches (lean.mjs drops the others).
     if (e.kind === 'orca-skill') {
-      if (digestPath(e.path) !== e.hash) report.push(['left (you edited it)', e.path]);
+      // The same root guard as every other kind, aimed at the skill folder itself (keeping it needs no parent inside HOME).
+      // A link is Orca's own agent-folder entry, so a link to a folder is fine here; a file link still stays.
+      const blocked = unsafe(e.path, roots, { exact: true, link: false, linkAsDir: true });
+      const now = digestPath(e.path);
+      if (blocked) report.push([blocked.startsWith('symlink') ? 'left (symlink)' : 'left (outside home)', e.path]);
+      else if (now === null) { removeEmptyDirs(e.dirs); continue; } // gone already: nothing to take back, nothing to report
+      else if (now !== e.hash) report.push(['left (you edited it)', e.path]);
       else { fs.rmSync(e.path, { recursive: true, force: true }); report.push(['removed', e.path]); removeEmptyDirs(e.dirs); }
       continue;
     }

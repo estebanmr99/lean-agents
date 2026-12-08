@@ -58,13 +58,16 @@ export const isTest = Boolean(process.env.NODE_TEST_CONTEXT);
 
 // For callers that must probe a PATH they were handed (#728). This Node's `/bin/sh` answers `command -v` from its own search rather
 // than `env`'s PATH, and env-less it falls back to its executable's folder, so the answer is kept only when `env`'s PATH holds it.
-export const whereFirst = (bin, env) => {
-  const found = whereAll(bin, env)[0] ?? null;
+// `where.exe` prints Windows paths whatever host this runs on, so both sides use the same path grammar as the output (#728).
+export const whereFirstIn = (found, env, win = isWin) => {
   const given = Object.keys(env ?? {}).find((k) => k.toLowerCase() === 'path');
   if (!found || !given) return found;
-  const dirs = String(env[given]).split(path.delimiter).filter(Boolean);
-  return dirs.some((d) => path.posix.dirname(found) === d.replace(/[\\/]+$/, '')) ? found : null;
+  const P = win ? path.win32 : path;
+  const norm = (d) => { const s = d.replace(/[\\/]+$/, ''); return win ? s.toLowerCase() : s; };
+  const dirs = String(env[given]).split(win ? ';' : path.delimiter).filter(Boolean);
+  return dirs.some((d) => norm(P.dirname(found)) === norm(d)) ? found : null;
 };
+export const whereFirst = (bin, env) => whereFirstIn(whereAll(bin, env)[0] ?? null, env);
 
 // Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
 // the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates
@@ -393,7 +396,7 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, captur
   if (dryRun) return true;
   const isSkills = argv.some((a) => /^skills@/.test(a));
   // `capture` gets the caller both streams as text, so it pipes them instead of inheriting either.
-  const piped = json || Boolean(capture) || isSkills;
+  const piped = json || Boolean(capture) || isSkills || Boolean(keep);
   const r = piped
     ? spawnFor(argv, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...allowedEnv(), ...env } })
     : spawnFor(argv, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...allowedEnv(), ...env } });
@@ -403,7 +406,7 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, captur
     // Piped to keep stdout clean in --json mode, so the child's own output has to be replayed (stdout to stderr there).
     (json ? process.stderr : process.stdout).write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
-    // `keep`: the same rule as the logged path: the whole output, or its last lines.
+    // `keep`: the whole output for `tail`, its last lines otherwise; both streams are replayed the way they were piped.
     const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split(/\r?\n/).filter(Boolean);
     tail?.push(...(keep ? out : out.slice(-20)));
   }

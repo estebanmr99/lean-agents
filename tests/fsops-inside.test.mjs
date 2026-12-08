@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isInside, unsafe } from '../scripts/lib/fsops.mjs';
+import { digestPath, isInside, undo, unsafe } from '../scripts/lib/fsops.mjs';
 import { envDir } from '../scripts/lib/system.mjs';
 import { findNvm } from '../scripts/lib/node-runtime.mjs';
 
@@ -177,4 +177,28 @@ test('isInside: a dangling link that points inside the root still fails closed',
   if (!canSymlink(t, root)) return t.skip('symlink creation needs developer mode on Windows');
   fs.symlinkSync(path.join(root, 'gone'), path.join(root, 'link'));
   assert.equal(isInside(path.join(root, 'link', 'f'), root), false);
+});
+
+// #728: an Orca skill folder recorded outside the roots is refused by the same guard, never removed (it is still reported).
+test('undo: a recorded Orca skill folder outside the roots is left and reported, never removed', (t) => {
+  const roots = [tmp(t)];
+  const outside = tmp(t);
+  const folder = path.join(outside, 'orca-cli');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'SKILL.md'), 'someone else\'s');
+  const rows = [{ kind: 'orca-skill', path: folder, hash: digestPath(folder), home: roots[0] }];
+  const report = undo(rows, roots);
+  assert.deepEqual(report, [['left (outside home)', folder]]);
+  assert.ok(fs.existsSync(path.join(folder, 'SKILL.md')), 'the copy outside the roots stays');
+  // A row inside the roots is still removed while its digest matches.
+  const inside = path.join(roots[0], '.agents', 'skills', 'orca-cli');
+  fs.mkdirSync(inside, { recursive: true });
+  fs.writeFileSync(path.join(inside, 'SKILL.md'), 'ours');
+  assert.deepEqual(undo([{ kind: 'orca-skill', path: inside, hash: digestPath(inside), home: roots[0] }], roots), [['removed', inside]]);
+  assert.ok(!fs.existsSync(inside));
+});
+
+test('undo: an Orca skill row whose path is already gone is not reported as edited', (t) => {
+  const root = tmp(t);
+  assert.deepEqual(undo([{ kind: 'orca-skill', path: path.join(root, '.agents', 'skills', 'gone'), hash: 'sha256:x', home: root }], [root]), []);
 });
