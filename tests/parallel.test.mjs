@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { loadWorkers, parseTask, tierOf, tierModel, buildWorkerCommand, start, status, merge, clean, leftovers } from '../scripts/lib/parallel.mjs';
+import { fileURLToPath } from 'node:url';
+import { loadWorkers, parseTask, tierOf, tierModel, buildWorkerCommand, instruction, start, status, merge, clean, leftovers, setSpawnDeps, deliveryCheck } from '../scripts/lib/parallel.mjs';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-par-')));
 const sh = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
@@ -22,6 +23,9 @@ function repo() {
   sh(dir, 'commit', '-qm', 'init');
   return dir;
 }
+
+// Tests never wait for real: the delivery check's sleep is a no-op unless a test counts it.
+const noWait = { sleep: () => {} };
 
 // Stub agent: reads the prompt file it is given, commits <task>.txt and reports done.
 function stub(root) {
@@ -49,6 +53,7 @@ function tasks(dir, check) {
   });
 }
 
+
 const waitDone = async (dir, n) => {
   for (let i = 0; i < 100 && status(dir).filter((w) => w.status === 'done').length < n; i++) await new Promise((r) => setTimeout(r, 100));
 };
@@ -67,13 +72,88 @@ test('default tiers by role, override, and profile mapping', () => {
 test('worker commands are argv arrays with the model flag per agent', () => {
   const a = { name: 't', model: 'haiku', promptFile: '/p/task.md', base: 'main' };
   const claude = buildWorkerCommand({ ...a, agent: 'claude' });
-  assert.deepEqual(claude.slice(0, 6), ['claude', '--bg', '-n', 't', '--permission-mode', 'plan']);
+  // origin/main pinned `--permission-mode plan`; the worker now gets acceptEdits so it can edit and commit (#759).
+  assert.deepEqual(claude.slice(0, 6), ['claude', '--bg', '-n', 't', '--model', 'haiku']);
+  assert.deepEqual(claude.slice(6), ['--permission-mode', 'acceptEdits', 'Read /p/task.md and follow it.']);
   assert.ok(claude.join(' ').includes('--model haiku'));
   assert.equal(claude.at(-1), 'Read /p/task.md and follow it.');
   const oc = buildWorkerCommand({ ...a, agent: 'opencode', model: 'p/m' });
   assert.ok(oc.join(' ').includes('-m p/m') && oc.join(' ').includes('-f /p/task.md'));
   const orca = buildWorkerCommand({ ...a, agent: 'orca' });
   assert.ok(orca.join(' ').includes('--model haiku') && orca.includes('--base-branch') && orca.includes('--json'));
+});
+
+// #756: Orca launches any installed harness; the name is the id `orca agent installed` prints.
+test('#756: the Orca worker argv is built per agent, with the model flag only where Orca takes one', () => {
+  const a = { name: 't', model: 'haiku', promptFile: '/p/task.md', base: 'main' };
+  const first = ['orca', 'worktree', 'create', '--name', 't', '--agent'];
+  const tail = ['--prompt', 'Read /p/task.md and follow it.', '--surface', 'terminal', '--base-branch', 'main', '--json'];
+  assert.deepEqual(buildWorkerCommand({ ...a, agent: 'orca' }), [...first, 'claude', '--model', 'haiku', ...tail]);
+  assert.deepEqual(buildWorkerCommand({ ...a, agent: 'orca', harness: 'opencode' }), [...first, 'opencode2', ...tail]);
+  assert.deepEqual(buildWorkerCommand({ ...a, agent: 'orca', harness: 'antigravity' }), [...first, 'antigravity', ...tail]);
+  assert.deepEqual(buildWorkerCommand({ ...a, agent: 'orca', harness: 'claude' }), buildWorkerCommand({ ...a, agent: 'orca' }));
+  assert.throws(() => buildWorkerCommand({ ...a, agent: 'orca', harness: 'copilot' }), /unknown Orca agent "copilot" \(use claude, opencode or antigravity\)/);
+});
+
+// #759: the worker must be able to edit and commit, so no plan mode and no bypass flag.
+test('#759: the Claude worker edits without plan mode (acceptEdits, not bypassPermissions)', () => {
+  const a = { name: 't', model: 'haiku', promptFile: '/p/task.md', base: 'main' };
+  const claude = buildWorkerCommand({ ...a, agent: 'claude' });
+  assert.deepEqual(claude, ['claude', '--bg', '-n', 't', '--model', 'haiku', '--permission-mode', 'acceptEdits', 'Read /p/task.md and follow it.']);
+  assert.ok(!claude.join(' ').includes('bypassPermissions') && !claude.join(' ').includes('plan'));
+  const orca = buildWorkerCommand({ ...a, agent: 'orca' });
+  assert.ok(!orca.join(' ').includes('permission-mode'), 'Orca picks its own permission mode');
+});
+
+// #756 fix round: an empty or unknown --orca-agent is an error, before any git or Orca call and before any file write.
+test('#756: an empty or unknown --orca-agent fails before a git call or a file write', () => {
+  const dir = repo();
+  const before = sh(dir, 'status', '--porcelain');
+  const calls = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    return { status: 0, stdout: '{}', stderr: '' };
+  };
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    const [one] = tasks(dir);
+    assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: '' }), /--orca-agent needs a value \(claude, opencode or antigravity\)/);
+    assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: 'copilot' }), /unknown Orca agent "copilot"/);
+    assert.deepEqual(calls, [], 'no git or Orca call');
+    assert.equal(sh(dir, 'status', '--porcelain'), before, 'no file written');
+    assert.equal(fs.existsSync(path.join(dir, '.git', 'lean-agents')), false, 'no state dir written');
+    assert.equal(fs.existsSync(`${dir}.lean`), false, 'no worktree');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756 fix round: only Claude has a model flag through Orca; the others record no model, so nothing is printed.
+test('#756: a harness without a model flag records model null', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  const calls = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'terminal') return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [] } } }), stderr: '' };
+    return { status: 0, stdout: '{}', stderr: '' };
+  };
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    for (const harness of ['opencode', 'antigravity']) {
+      const name = `${harness}-task`;
+      sh(dir, 'worktree', 'add', '-q', '-b', `lean/${name}`, path.join(`${dir}.lean`, name));
+      fs.writeFileSync(path.join(tasksDir, `${name}.md`), 'Do it.\n');
+      const [w] = start(dir, [path.join(tasksDir, `${name}.md`)], { agent: 'orca', orcaAgent: harness });
+      assert.equal(w.model, null, `${harness} has no model flag`);
+      assert.ok(!calls.filter((c) => c[1] === 'worktree' && c[2] === 'create').at(-1).includes('--model'));
+    }
+  } finally {
+    setSpawnDeps();
+  }
 });
 
 test('task file parsing rejects unsafe names', () => {
@@ -113,6 +193,187 @@ test('merge refuses unfinished workers; clean keeps unmerged ones', noWin, () =>
   assert.throws(() => merge(dir, 'one'), /not done/);
   assert.deepEqual(clean(dir), { removed: [], kept: ['one'] });
   assert.ok(fs.existsSync(`${dir}.lean/one`));
+});
+
+// #756: a start under Orca records the harness; the delivery check warns (never throws) when no terminal shows the prompt.
+test('#756: the Orca worker agent defaults to claude, --orca-agent picks another, a failed delivery check only warns', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  let echo = true; // the terminal shows the prompt while true
+  const prompts = []; // the --prompt text of each launch, in order
+  const calls = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'worktree') {
+      prompts.push(argv[argv.indexOf('--prompt') + 1]); // what start() really sent
+      return { status: 0, stdout: '{}', stderr: '' };
+    }
+    if (argv[0] === 'orca' && argv[1] === 'terminal') {
+      // as a terminal shows it: no quotes, wrapped
+      const shown = prompts.map((i) => i.replace(/"/g, '').replace(' ', '\r\n'));
+      return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: echo ? shown : [] } } }), stderr: '' };
+    }
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    // An unknown harness is refused before any worktree, git or Orca call.
+    assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: 'copilot' }), /unknown Orca agent "copilot" \(use claude, opencode or antigravity\)/);
+    assert.deepEqual(calls.filter((c) => c[0] === 'orca'), [], 'no Orca call before the harness is checked');
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/one', path.join(`${dir}.lean`, 'one'));
+    sh(path.join(`${dir}.lean`, 'one'), 'commit', '-q', '--allow-empty', '-m', 'worker');
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/two', path.join(`${dir}.lean`, 'two'));
+    const created = [];
+    const [w] = start(dir, [one], { agent: 'orca', profile: 'claude-subscription' });
+    assert.equal(w.harness, 'claude');
+    assert.equal(w.warning, undefined);
+    const create = calls.find((c) => c[1] === 'worktree' && c[2] === 'create');
+    created.push(create);
+    assert.deepEqual(create.slice(0, 7), ['orca', 'worktree', 'create', '--name', 'one', '--agent', 'claude']);
+    const read = calls.find((c) => c[1] === 'terminal');
+    assert.deepEqual(read.slice(0, 3), ['orca', 'terminal', 'read']);
+    assert.equal(read[read.indexOf('--worktree') + 1], `path:${w.dir}`);
+
+    echo = false; // the worker terminal never shows the prompt
+    fs.writeFileSync(path.join(tasksDir, 'two.md'), 'Do two.\n');
+    const [two] = start(dir, [path.join(tasksDir, 'two.md')], { agent: 'orca', orcaAgent: 'opencode' });
+    created.push(calls.filter((c) => c[1] === 'worktree' && c[2] === 'create').at(-1));
+    assert.equal(two.harness, 'opencode');
+    assert.match(two.warning, /^delivery check failed/);
+    assert.deepEqual(created.at(-1).slice(0, 7), ['orca', 'worktree', 'create', '--name', 'two', '--agent', 'opencode2']);
+    // After the agent id: no --model (OpenCode takes it from config), then the same flags as claude.
+    const afterAgent = (argv) => argv.slice(argv.indexOf('--agent') + 2);
+    assert.deepEqual(afterAgent(created.at(-1))[0], '--prompt', 'OpenCode gets no --model');
+    assert.deepEqual(afterAgent(created.at(-1)).slice(2), afterAgent(created[0]).slice(4));
+    assert.match(prompts[1], /two[/\\]task\.md and follow it\.$/, 'the second launch reads its own prompt');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756: --orca-agent is read before the task files, needs a value, and warns when Orca is not the agent.
+test('#756: the CLI takes --orca-agent anywhere, needs a value, and warns without --agent orca', () => {
+  const cli = fileURLToPath(new URL('../scripts/parallel.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+  const needsValue = /--orca-agent needs a value \(claude, opencode or antigravity\)/;
+
+  // A plain `start` with no task file only prints the usage; an absent flag is not a bad flag.
+  const plain = run('start');
+  assert.equal(plain.status, 1);
+  assert.match(plain.stdout, /^usage: parallel\.mjs/, 'start alone prints the usage');
+  assert.doesNotMatch(plain.stderr, /orca-agent/);
+
+  for (const args of [['start', '--orca-agent'], ['start', '--orca-agent', '--agent', 'orca'], ['start', 'x.md', '--orca-agent', '--agent', 'orca']]) {
+    const r = run(...args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, needsValue, args.join(' '));
+  }
+  for (const args of [['start', '--orca-agent', 'copilot', '--agent', 'orca', 'x.md'], ['start', '--agent', 'orca', '--orca-agent', 'copilot']]) {
+    const r = run(...args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, /unknown Orca agent "copilot" \(use claude, opencode or antigravity\)/, args.join(' '));
+  }
+  const warned = run('start', '--agent', 'claude', '--orca-agent', 'antigravity');
+  assert.match(warned.stderr, /--orca-agent only applies to --agent orca \(or auto\); ignored/);
+
+  // A flag never swallows the next flag: `--tier --orca-agent` keeps --orca-agent.
+  const tierNoValue = run('start', '--tier', '--orca-agent');
+  assert.match(tierNoValue.stderr, needsValue, '--tier did not take --orca-agent as its value');
+  const survives = run('start', 'x.md', '--tier', '--orca-agent', 'copilot');
+  assert.match(survives.stderr, /unknown Orca agent "copilot"/, '--orca-agent survives --tier');
+});
+
+// #756 fix round 2: an early read error is a miss, not the end; the last error is reported only after the last read.
+test('#756: a transient read error does not stop the check, a lasting one is reported', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  let readsLeft = 1; // failing reads before the prompt shows up
+  const calls = [];
+  const sleeps = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'worktree') return { status: 0, stdout: '{}', stderr: '' };
+    if (argv[0] === 'orca' && argv[1] === 'terminal') {
+      if (readsLeft-- > 0) return { status: 3, stdout: '', stderr: 'runtime starting' };
+      // The prompt the launch really sent: the path start() wrote, not one rebuilt by hand (Windows differs).
+      const create = calls.filter((c) => c[1] === 'worktree' && c[2] === 'create').at(-1);
+      return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [create[create.indexOf('--prompt') + 1]] } } }), stderr: '' };
+    }
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null), sleep: (ms) => sleeps.push(ms) });
+  try {
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/job', path.join(`${dir}.lean`, 'job'));
+    fs.writeFileSync(path.join(tasksDir, 'job.md'), 'Do it.\n');
+    const [w] = start(dir, [path.join(tasksDir, 'job.md')], { agent: 'orca' });
+    assert.equal(w.warning, undefined, 'prompt found after the error');
+    assert.deepEqual(sleeps, [2000], 'one wait, then it stops retrying');
+
+    readsLeft = 99;
+    fs.writeFileSync(path.join(tasksDir, 'dead.md'), 'Do it too.\n');
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/dead', path.join(`${dir}.lean`, 'dead'));
+    const [dead] = start(dir, [path.join(tasksDir, 'dead.md')], { agent: 'orca' });
+    assert.equal(dead.warning, 'delivery check failed: orca terminal read: runtime starting');
+    assert.equal(readsLeft, 96, 'three reads before the error is reported');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// A read with no terminal tail counts as a miss, not a crash.
+test('#756: a missing result.terminal.tail is a miss, not a crash', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  const run = (argv) => {
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'worktree') return { status: 0, stdout: '{}', stderr: '' };
+    if (argv[0] === 'orca' && argv[1] === 'terminal') return { status: 0, stdout: '{"result":{}}', stderr: '' };
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  setSpawnDeps({ run, ...noWait, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    sh(dir, 'worktree', 'add', '-q', '-b', 'lean/no-tail', path.join(`${dir}.lean`, 'no-tail'));
+    fs.writeFileSync(path.join(tasksDir, 'no-tail.md'), 'Do it.\n');
+    const [w] = start(dir, [path.join(tasksDir, 'no-tail.md')], { agent: 'orca' });
+    assert.equal(w.warning, 'delivery check failed: orca terminal read returned no terminal tail');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756 fix round 4: a clean read that does not match means the terminal answered; an older error is not the outcome.
+test('#756: an error, then two clean reads without the prompt, warns that no prompt was shown', () => {
+  let n = 0;
+  const run = () => {
+    n++;
+    if (n === 1) return { status: 3, stdout: '', stderr: 'runtime starting' };
+    return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: ['$ '] } } }), stderr: '' };
+  };
+  setSpawnDeps({ run, find: () => null, ...noWait });
+  try {
+    assert.match(deliveryCheck('/tmp/win', instruction('/tmp/task.md')), /^delivery check failed: no terminal in \/tmp\/win shows the prompt/);
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756 fix round 3: on Windows a prompt path has backslashes and a drive letter; a terminal renders it
+// as `c:/temp/proj`, lower-case, and wraps it, so the delivery check must not compare paths byte for byte.
+test('#756: a Windows prompt path matches the path a terminal renders', () => {
+  const prompt = 'Read C:\\Temp\\proj\\job\\task.md and follow it.';
+  const shown = prompt.replaceAll('\\', '/').toLowerCase().replaceAll(' ', '\r\n');
+  const run = () => ({ status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [shown] } } }), stderr: '' });
+  setSpawnDeps({ run, find: () => null, ...noWait });
+  try {
+    assert.equal(deliveryCheck('C:\\Temp\\proj\\job', prompt), null);
+  } finally {
+    setSpawnDeps();
+  }
 });
 
 test('loadWorkers refuses a hand-edited worker name that could escape the state dir', () => {

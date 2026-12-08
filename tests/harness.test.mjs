@@ -159,9 +159,9 @@ test('doctor harness rows compare versions without treating user drift as an err
     claude: { version: '2.1.335', path: 'claude', source: 'native', owner: 'yours' },
     'opencode-v2': { version: '2.2.0', path: 'opencode', source: 'npm', owner: 'lean' },
   });
-  assert.match(rows[0].detail, /native, yours, CI tested 2\.1\.322 \(newer\)/);
+  assert.match(rows[0].detail, /native, yours, CI tested 2\.1\.332 \(newer\)/);
   assert.equal(rows[0].status, 'note');
-  assert.match(rows[1].detail, /CI tested 2\.2\.7 \(older\)/);
+  assert.match(rows[1].detail, /CI tested 2\.4\.6 \(older\)/);
   assert.equal(harnessDoctorRows({ vscode: { version: null } }, PINS, new Set(['vscode']))[0].status, 'error');
 });
 
@@ -198,7 +198,7 @@ test('--doctor --json includes tracked harness records', () => {
   }
   const out = JSON.parse(output);
   assert.equal(out.harnesses.claude.source, 'managed');
-  assert.ok(out.rows.some((row) => row.item === 'claude' && /CI tested 2\.1\.322/.test(row.detail)));
+  assert.ok(out.rows.some((row) => row.item === 'claude' && /CI tested 2\.1\.332/.test(row.detail)));
 });
 
 test('planHarnesses deduplicates ids, classifies npm before brew, and does not upgrade a newer cask', () => {

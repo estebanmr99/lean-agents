@@ -190,19 +190,19 @@ test('fix 1: self-updated lean-owned claude and opencode-v2 newer than pin never
     },
     installed: {
       claude: { owner: 'lean', source: 'native', version: '2.1.400' },
-      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.3.0' },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.4.7' },
     },
   });
   assert.equal(plan.commands.length, 0);
   assert.deepEqual(plan.notes, [
     `claude updated itself to 2.1.400 (newer than pin ${claudePin}): left as it is`,
-    `opencode-v2 updated itself to 2.3.0 (newer than pin ${ocPin}): left as it is`,
+    `opencode-v2 updated itself to 2.4.7 (newer than pin ${ocPin}): left as it is`,
   ]);
 
   const rows = harnessDoctorRows(
     {
       claude: { owner: 'lean', source: 'native', version: '2.1.400' },
-      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.3.0' },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.4.7' },
     },
     PINS,
     new Set(['claude', 'opencode-v2']),
@@ -211,7 +211,7 @@ test('fix 1: self-updated lean-owned claude and opencode-v2 newer than pin never
   assert.equal(rows[0].status, 'ok');
   assert.equal(rows[0].detail, `claude updated itself to 2.1.400 (newer than pin ${claudePin}): left as it is`);
   assert.equal(rows[1].status, 'ok');
-  assert.equal(rows[1].detail, `opencode-v2 updated itself to 2.3.0 (newer than pin ${ocPin}): left as it is`);
+  assert.equal(rows[1].detail, `opencode-v2 updated itself to 2.4.7 (newer than pin ${ocPin}): left as it is`);
 });
 
 function setupNpmClaudeMigration(home, { installExit, npmRmExit = 0 }) {
