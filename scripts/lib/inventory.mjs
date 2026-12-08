@@ -38,11 +38,14 @@ export function clients(home) {
   const oc = configPath(j(configHome(home), 'opencode'));
   const code = vscodeUserDir(home);
   const insiders = vscodeUserDir(home, 'Code - Insiders');
+  const copilot = envDir(home, 'COPILOT_HOME', j(home, '.copilot'));
   return [
     { client: 'claude', file: j(home, '.claude.json'), keyPath: ['mcpServers'] },
     { client: 'cursor', file: j(home, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] },
     { client: 'vscode', file: j(code, 'mcp.json'), keyPath: ['servers'] },
     { client: 'vscode-insiders', file: j(insiders, 'mcp.json'), keyPath: ['servers'] },
+    // #782: the Copilot harness reads its own file, not the profile mcp.json above.
+    { client: 'copilot-harness', file: j(copilot, 'mcp-config.json'), keyPath: ['mcpServers'] },
     { client: 'opencode', file: oc, keyPath: ['mcp', 'servers'] },
     { client: 'antigravity', file: j(home, '.gemini', 'config', 'mcp_config.json'), keyPath: ['mcpServers'] },
   ];

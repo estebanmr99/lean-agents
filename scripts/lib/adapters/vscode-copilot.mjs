@@ -1,5 +1,6 @@
 // VS Code Copilot adapter (macOS and Windows). Writes user rules/agents under ~/.copilot and MCP/settings in Code/User.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
@@ -57,6 +58,30 @@ export function vscodeServers(core, tools) {
   });
 }
 
+// #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
+// `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
+// (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
+// `${HOME}`; with --home it is kept as is, because the harness would read the user's home, not the fake one.
+export function copilotHarnessServers(core, tools, home) {
+  const root = home === os.homedir() ? home : null;
+  const varPath = (p) => (root && typeof p === 'string' && p.startsWith(root + path.sep) ? `\${HOME}${p.slice(root.length).split(path.sep).join('/')}` : p);
+  // localServer hands back an argv array; mcpEdit passes it whole to the shape, so an argument with a space stays one.
+  return vscodeServers(core, tools).map((e) => {
+    const { command, args } = e.value;
+    return {
+      path: ['mcpServers', ...e.path.slice(1)],
+      value: { command: varPath(command), args: args.map(varPath) },
+      mode: e.mode,
+      legacy: e.legacy?.map(({ type, ...rest }) => ({ ...rest, command: varPath(rest.command), args: rest.args.map(varPath) })),
+      restorePrevious: e.restorePrevious,
+    };
+  });
+}
+
+export function copilotHarnessFile(dir) {
+  return path.join(dir, 'mcp-config.json');
+}
+
 export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCommand }) {
   const tools = opts.tools;
   const actions = [];
@@ -83,5 +108,8 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
       });
     }
   }
+  // The Copilot harness reads its own file; keep the container so a file we created stays valid after --uninstall.
+  const harness = copilotHarnessServers(core, tools, home);
+  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
   return { actions, commands };
 }
