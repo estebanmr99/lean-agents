@@ -31,7 +31,6 @@ function stub(root) {
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 const prompt = fs.readFileSync(process.argv[2], 'utf8');
 const statusFile = prompt.match(/writing one line to (\\S+):/)[1];
 const name = path.basename(path.dirname(process.argv[2]));
@@ -90,14 +89,65 @@ test('#756: the Orca worker argv is built per agent, with the model flag only wh
   assert.throws(() => buildWorkerCommand({ ...a, agent: 'orca', harness: 'copilot' }), /unknown Orca agent "copilot" \(use claude, opencode or antigravity\)/);
 });
 
-// #759: the worker must be able to edit and commit, so no plan-mode flag.
-test('#759: the Claude worker can edit and commit (no plan mode, no approval prompts)', () => {
+// #759: the worker must be able to edit and commit, so no plan mode and no bypass flag.
+test('#759: the Claude worker edits without plan mode (acceptEdits, not bypassPermissions)', () => {
   const a = { name: 't', model: 'haiku', promptFile: '/p/task.md', base: 'main' };
   const claude = buildWorkerCommand({ ...a, agent: 'claude' });
-  assert.ok(!claude.includes('plan') && !claude.join(' ').includes('--permission-mode'), claude.join(' '));
-  assert.deepEqual(claude, ['claude', '--bg', '-n', 't', '--model', 'haiku', '--dangerously-skip-permissions', 'Read /p/task.md and follow it.']);
+  assert.deepEqual(claude, ['claude', '--bg', '-n', 't', '--model', 'haiku', '--permission-mode', 'acceptEdits', 'Read /p/task.md and follow it.']);
+  assert.ok(!claude.join(' ').includes('bypassPermissions') && !claude.join(' ').includes('plan'));
   const orca = buildWorkerCommand({ ...a, agent: 'orca' });
-  assert.ok(!orca.includes('plan'));
+  assert.ok(!orca.join(' ').includes('permission-mode'), 'Orca picks its own permission mode');
+});
+
+// #756 fix round: an empty or unknown --orca-agent is an error, before any git or Orca call and before any file write.
+test('#756: an empty or unknown --orca-agent fails before a git call or a file write', () => {
+  const dir = repo();
+  const before = sh(dir, 'status', '--porcelain');
+  const calls = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    return { status: 0, stdout: '{}', stderr: '' };
+  };
+  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    const [one] = tasks(dir);
+    assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: '' }), /--orca-agent needs a value \(claude, opencode or antigravity\)/);
+    assert.throws(() => start(dir, [one], { agent: 'orca', orcaAgent: 'copilot' }), /unknown Orca agent "copilot"/);
+    assert.deepEqual(calls, [], 'no git or Orca call');
+    assert.equal(sh(dir, 'status', '--porcelain'), before, 'no file written');
+    assert.equal(fs.existsSync(path.join(dir, '.git', 'lean-agents')), false, 'no state dir written');
+    assert.equal(fs.existsSync(`${dir}.lean`), false, 'no worktree');
+  } finally {
+    setSpawnDeps();
+  }
+});
+
+// #756 fix round: only Claude has a model flag through Orca; the others record no model, so nothing is printed.
+test('#756: a harness without a model flag records model null', () => {
+  const dir = repo();
+  const tasksDir = path.dirname(dir);
+  const [one] = tasks(dir);
+  const calls = [];
+  const run = (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'git') return spawnSync('git', argv.slice(1), { cwd: dir, encoding: 'utf8' });
+    if (argv[0] === 'orca' && argv[1] === 'terminal') return { status: 0, stdout: JSON.stringify({ result: { terminal: { tail: [] } } }), stderr: '' };
+    return { status: 0, stdout: '{}', stderr: '' };
+  };
+  setSpawnDeps({ run, find: (bin) => (['orca', 'git'].includes(bin) ? bin : null) });
+  try {
+    for (const harness of ['opencode', 'antigravity']) {
+      const name = `${harness}-task`;
+      sh(dir, 'worktree', 'add', '-q', '-b', `lean/${name}`, path.join(`${dir}.lean`, name));
+      fs.writeFileSync(path.join(tasksDir, `${name}.md`), 'Do it.\n');
+      const [w] = start(dir, [path.join(tasksDir, `${name}.md`)], { agent: 'orca', orcaAgent: harness });
+      assert.equal(w.model, null, `${harness} has no model flag`);
+      assert.ok(!calls.filter((c) => c[1] === 'worktree' && c[2] === 'create').at(-1).includes('--model'));
+    }
+  } finally {
+    setSpawnDeps();
+  }
 });
 
 test('task file parsing rejects unsafe names', () => {
@@ -198,15 +248,23 @@ test('#756: the Orca worker agent defaults to claude, --orca-agent picks another
   }
 });
 
-// #756: --orca-agent is read before the task files and refuses an unknown name without touching a repo.
-test('#756: the CLI takes --orca-agent anywhere and rejects an unknown harness', () => {
+// #756: --orca-agent is read before the task files, needs a value, and warns when Orca is not the agent.
+test('#756: the CLI takes --orca-agent anywhere, needs a value, and warns without --agent orca', () => {
   const cli = fileURLToPath(new URL('../scripts/parallel.mjs', import.meta.url));
   const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+  const needsValue = /--orca-agent needs a value \(claude, opencode or antigravity\)/;
+  for (const args of [['start', '--orca-agent'], ['start', '--orca-agent', '--agent', 'orca'], ['start', 'x.md', '--orca-agent', '--agent', 'orca']]) {
+    const r = run(...args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, needsValue, args.join(' '));
+  }
   for (const args of [['start', '--orca-agent', 'copilot', '--agent', 'orca', 'x.md'], ['start', '--agent', 'orca', '--orca-agent', 'copilot']]) {
     const r = run(...args);
     assert.equal(r.status, 1, args.join(' '));
     assert.match(r.stderr, /unknown Orca agent "copilot" \(use claude, opencode or antigravity\)/, args.join(' '));
   }
+  const warned = run('start', '--agent', 'claude', '--orca-agent', 'antigravity');
+  assert.match(warned.stderr, /--orca-agent only applies to --agent orca \(or auto\); ignored/);
 });
 
 test('loadWorkers refuses a hand-edited worker name that could escape the state dir', () => {

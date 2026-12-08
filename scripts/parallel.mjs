@@ -10,9 +10,13 @@ function parse(argv) {
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     // --orca-agent before the task files still takes its value, so long names only.
-    const m = argv[i].match(/^--([a-z-]+)$/);
+    const m = argv[i].match(/^--([\w-]+)$/);
     if (!m) rest.push(argv[i]);
-    else if (VALUE_FLAGS.includes(m[1])) opts[m[1] === 'orca-agent' ? 'orcaAgent' : m[1]] = argv[++i];
+    else if (VALUE_FLAGS.includes(m[1])) {
+      const next = argv[++i];
+      const value = next !== undefined && !next.startsWith('--') ? next : ''; // `--flag --other` has no value
+      opts[m[1] === 'orca-agent' ? 'orcaAgent' : m[1]] = value;
+    }
     else opts[m[1]] = true;
   }
   return { opts, rest };
@@ -32,7 +36,11 @@ const [cmd, ...args] = rest;
 const cwd = opts.repo ?? process.cwd();
 
 try {
-  if (opts.orcaAgent) orcaAgentName(opts.orcaAgent);
+  if (opts.orcaAgent !== undefined) {
+    orcaAgentName(opts.orcaAgent);
+    // It only exists for the Orca path; say so rather than ignore it.
+    if (opts.agent && opts.agent !== 'orca' && opts.agent !== 'auto') console.error('note: --orca-agent only applies to --agent orca (or auto); ignored');
+  }
   if (cmd === 'start' && args.length) {
     for (const w of start(cwd, args, opts)) {
       console.log(`${w.name}: ${w.agent}${w.harness ? ` (${w.harness})` : ''}, tier ${w.tier}${w.model ? ` (${w.model})` : ''}, branch ${w.branch}, ${w.dir}`);
@@ -53,6 +61,7 @@ try {
     const r = clean(cwd);
     console.log(`removed: ${r.removed.join(', ') || 'none'}${r.kept.length ? `; kept (not merged): ${r.kept.join(', ')}` : ''}`);
   } else {
+    if (cmd === 'start') orcaAgentName(opts.orcaAgent); // `start --orca-agent` alone still names the bad flag
     console.log(USAGE);
     process.exit(cmd ? 1 : 0);
   }
