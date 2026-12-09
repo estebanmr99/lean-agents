@@ -93,10 +93,12 @@ jobs:
           # is set) for its temp dir, USERPROFILE and APPDATA for the profile dir it resolves HOME from. The MSYS keys
           # let bash map them to Unix paths. Nothing else is passed: these are a list of KEY=value lines, split into arguments.
           # Git Bash here is MSYS, so PATH is taken from `env` in its Windows form, not by name: a PATH built from
-          # `command -v` would turn git.exe into a /d/a/... path that where.exe cannot read. env also rewrites it to
-          # /c/... in the step, and the MSYS keys below let bash map it back. PATH holds no secret, so printing it is
-          # no risk: every other variable stays out, so a secret the job hands over as env is never logged.
-          MSYS_ENV="$(env | grep -E '^(SYSTEMROOT|windir|TEMP|TMP|USERPROFILE|APPDATA|PATH|MSYS2_[A-Z_]+|MSYSTEM|MSYS=)=' | grep -v '^TMP=$' || true)"
+          # `command -v` would turn git.exe into a /d/a/... path that where.exe cannot read. env | grep sees only the
+          # form MSYS exports, so PATH is read from the step's start block (C:\Program Files\...) and split by its
+          # uppercase name alone: it holds no secret, while every other variable stays out, so no secret is logged.
+          ENV_BLOCK="$(env | grep -E '^(SYSTEMROOT|windir|TEMP|TMP|USERPROFILE|APPDATA|MSYS2_[A-Z_]+|MSYSTEM|MSYS=)=' | grep -v '^TMP=$' || true)"
+          WIN_PATH="$(tr '\n\0' '  ' < /proc/$$/environ | tr -s ' ' '\n' | grep '^PATH=' | head -1)"
+          MSYS_ENV="$ENV_BLOCK${ENV_BLOCK:+$'\n'}$WIN_PATH"
           # shellcheck disable=SC2086 # the split is the point: one KEY=value per environment entry.
           env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" $MSYS_ENV "$NODE" scripts/run-tests.mjs || status=$?
           # Windows can keep a temp folder locked for a moment; a leftover temp HOME is not a test failure.
