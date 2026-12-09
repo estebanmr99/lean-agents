@@ -157,6 +157,8 @@ test('#730 claude: --update still adds the server when the refresh remove fails'
   const log = j(h, 'claude-calls.log');
   const script = `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncase "$1 $2" in\n  "mcp get") exit 0 ;;\n  "mcp remove") echo "No MCP server found with name: $5" >&2; exit 1 ;;\n  "mcp add-json") exit 0 ;;\nesac\nexit 0\n`;
   fs.writeFileSync(j(bin, 'claude'), script, { mode: 0o755 });
+  // Windows resolves `claude` to claude.cmd: the same log and failing remove.
+  fs.writeFileSync(j(bin, 'claude.cmd'), ['@echo off', `echo %*>>${JSON.stringify(log).slice(1, -1)}`, 'if "%1 %2"=="mcp remove" ( echo No MCP server found with name: %5 1>&2 & exit /b 1 )', 'exit /b 0', ''].join('\r\n'));
   const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   const runLean = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
   writeJson(defaultFile(h), TEAM(['--v1']));
