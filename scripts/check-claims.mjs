@@ -68,8 +68,18 @@ export function parseJobIds(yaml) {
   return out;
 }
 
+// A test ref is `tests/<file>.test.mjs`, `.sh` or `.ps1`: no directories (`tests`), no `..`, no absolute paths.
+export const TEST_REF = /^tests\/[^/\\]+\.(test\.mjs|sh|ps1)$/;
+
+// Evidence must name a regular test file inside tests/. The `exists` default follows symlinks and rejects a directory,
+// so `tests` or `tests/../README.md` (which the old startsWith check let through) fails.
+export function evidenceProblem(ref, exists) {
+  if (!TEST_REF.test(ref)) return 'is not a test file inside tests/';
+  return exists(ref) ? null : 'does not exist';
+}
+
 // Problems, one string each. `root` resolves the paths; `exists` lets a test fake the filesystem.
-export function judge({ en, es, evidence, jobIds, root, exists = (p) => fs.existsSync(path.join(root, p)) }) {
+export function judge({ en, es, evidence, jobIds, root, exists = (p) => fs.statSync(path.join(root, p), { throwIfNoEntry: false })?.isFile() ?? false }) {
   const problems = [];
   const enTable = parseClaims(en);
   const esTable = parseClaims(es);
@@ -77,13 +87,16 @@ export function judge({ en, es, evidence, jobIds, root, exists = (p) => fs.exist
   if (!esTable) problems.push('README.es.md: the Supported agents table is missing');
   if (!enTable || !esTable) return problems;
 
-  for (const agent of Object.keys(enTable.rows)) {
-    // The product name is language-free; the parenthetical after it ("CLI & IDE" / "CLI e IDE") is not.
-    const base = (a) => a.replace(/\s*\(.*\)$/, '');
-    const table = esTable.rows[agent] ?? esTable.rows[Object.keys(esTable.rows).find((k) => base(k) === base(agent))];
-    if (!table) { problems.push(`${agent}: missing from README.es.md`); continue; }
-    for (const col of COLUMNS) if (enTable.rows[agent][col] !== table[col]) problems.push(`${agent} / ${col}: README says "${enTable.rows[agent][col]}", README.es.md says "${table[col]}"`);
+  // The product name is language-free; the parenthetical after it ("CLI & IDE" / "CLI e IDE") is not.
+  const base = (a) => a.replace(/\s*\(.*\)$/, '');
+  const other = (table, agent) => table.rows[agent] ?? table.rows[Object.keys(table.rows).find((k) => base(k) === base(agent))];
+  // Both directions: an agent row only in README.es.md must fail as well, not only one only in README.md.
+  for (const [agent, cells] of Object.entries(enTable.rows)) {
+    const es = other(esTable, agent);
+    if (!es) { problems.push(`${agent}: missing from README.es.md`); continue; }
+    for (const col of COLUMNS) if (cells[col] !== es[col]) problems.push(`${agent} / ${col}: README says "${cells[col]}", README.es.md says "${es[col]}"`);
   }
+  for (const agent of Object.keys(esTable.rows)) if (!other(enTable, agent)) problems.push(`${agent}: only in README.es.md, missing from README.md`);
 
   const byCell = new Map();
   for (const row of evidence) {
@@ -103,8 +116,9 @@ export function judge({ en, es, evidence, jobIds, root, exists = (p) => fs.exist
       for (const ref of refs) {
         if (ref.startsWith('ci:')) {
           if (!jobIds.includes(ref.slice(3))) problems.push(`${agent} / ${col}: ${ref} is not a job in .github/workflows/ci.yml`);
-        } else if (!ref.startsWith('tests/') || !exists(ref)) {
-          problems.push(`${agent} / ${col}: evidence ${ref} does not exist`);
+        } else {
+          const why = evidenceProblem(ref, exists);
+          if (why) problems.push(`${agent} / ${col}: evidence ${ref} ${why}`);
         }
       }
     }

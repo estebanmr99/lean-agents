@@ -29,35 +29,35 @@ What lean-agents configures per agent, how, and when each command or key was las
 
 ## README claim evidence
 
-Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has a row here; `node scripts/check-claims.mjs` fails when one does not. Evidence is a test path (`tests/<name>.test.mjs`: a temp-HOME test of what lean-agents writes) or `ci:<job>` for the job in `.github/workflows/ci.yml` that installs the real agent. A cell with no row here must be ⚠️ in both READMEs.
+Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has a row here; `node scripts/check-claims.mjs` fails when one does not. Evidence is a test file (`tests/<name>.test.mjs`, `tests/<name>.sh` or `tests/<name>.ps1`: a regular file inside `tests/`, no `..`, not absolute) or `ci:<job>` for the job in `.github/workflows/ci.yml` that installs or runs the real agent. Cite a job only for an agent its steps actually exercise. A cell with no row here must be ⚠️ in both READMEs.
 
 | Agent | Column | Evidence |
 | --- | --- | --- |
 | Claude Code | macOS | ci:real-macos-part, tests/engine.test.mjs |
-| Claude Code | Windows | ci:real-windows-part, tests/real-native.sh |
+| Claude Code | Windows | ci:real-windows-part, tests/real-native.ps1 |
 | Claude Code | Rules | ci:real-macos-part, tests/engine.test.mjs |
 | Claude Code | Subagents | tests/roundtrip.test.mjs, tests/engine.test.mjs |
-| Claude Code | MCP tools | tests/context-mode-agent.test.mjs, tests/real-native.sh |
+| Claude Code | MCP tools | tests/context-mode-agent.test.mjs, ci:real-macos-part |
 | OpenCode 2.x | macOS | ci:real-macos-part, tests/real-opencode.sh |
-| OpenCode 2.x | Windows | ci:real-windows-part, tests/real-native.sh |
+| OpenCode 2.x | Windows | ci:real-windows-part, tests/real-windows.ps1 |
 | OpenCode 2.x | Rules | tests/roundtrip.test.mjs, tests/engine.test.mjs |
 | OpenCode 2.x | Subagents | tests/roundtrip.test.mjs, tests/real-opencode.sh |
 | OpenCode 2.x | MCP tools | tests/real-opencode.sh, tests/opencode2-windows-fixes.test.mjs |
-| Antigravity (CLI & IDE) | macOS | ci:real-macos-part, tests/engine.test.mjs |
-| Antigravity (CLI & IDE) | Windows | tests/antigravity-ide.test.mjs, tests/antigravity-detect.test.mjs |
+| Antigravity (CLI & IDE) | macOS | tests/engine.test.mjs |
+| Antigravity (CLI & IDE) | Windows | tests/engine.test.mjs, tests/antigravity-ide.test.mjs |
 | Antigravity (CLI & IDE) | Subagents | tests/roundtrip.test.mjs, tests/engine.test.mjs |
 | Antigravity (CLI & IDE) | MCP tools | tests/engine.test.mjs |
-| VS Code Copilot | macOS | ci:real-macos-part, tests/engine.test.mjs |
+| VS Code Copilot | macOS | tests/engine.test.mjs |
 | VS Code Copilot | Windows | tests/vscode-copilot-mcp.test.mjs, tests/engine.test.mjs |
 | VS Code Copilot | Rules | tests/engine.test.mjs |
 | VS Code Copilot | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
 | VS Code Copilot | MCP tools | tests/vscode-copilot-mcp.test.mjs |
-| Cursor | macOS | ci:real-macos-part, tests/engine.test.mjs |
+| Cursor | macOS | tests/engine.test.mjs |
 | Cursor | Windows | tests/engine.test.mjs, tests/roundtrip.test.mjs |
 | Cursor | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
 | Cursor | MCP tools | tests/engine.test.mjs, tests/context-mode-agent.test.mjs |
 
-**VERIFY:** no CI job installs Antigravity, VS Code Copilot or Cursor, so their macOS ✅ rests on the temp-HOME tests above, not on a real binary; `real-macos`'s `tests/real-opencode.sh` and `tests/real-native.sh` run before the `opencode` and `native` steps finish.
+**VERIFY:** no CI job installs Antigravity, VS Code Copilot or Cursor, so their macOS cells rest on temp-HOME tests only, not on a real binary; `ci:real-macos-part` exercises Claude Code and OpenCode 2.x alone (`real-macos` group `native` runs `tests/real-native.sh`, group `extras` runs `tests/real-terminals.sh claude` and `opencode-v2`). `ci:real-windows-part` is cited only where it runs a Windows script for that agent: group `install` runs `tests/real-windows.ps1` (install.ps1, OpenCode 2 config, Context Mode and uninstall) and group `native` runs `tests/real-native.ps1` (Claude Code and OpenCode 2 zip).
 
 `--update` never upgrades harnesses installed by the user; `--update` and `--uninstall` manage only binaries recorded as lean-owned by `--install-harness`.
 ### Methodology and shared team skill

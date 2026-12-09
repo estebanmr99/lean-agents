@@ -47,3 +47,11 @@ test('check-script: shellcheck gets the expanded list of shell files, no globs l
   assert.ok(args.some((f) => /tests[\\/].+\.sh$/.test(f)), args.join(' '));
   assert.ok(!args.some((f) => f.includes('*')));
 });
+
+test('check-script: the gate runs check-claims and the #815 tests with node, no shell', () => {
+  const claims = STEPS.find((s) => s.name === 'check-claims');
+  assert.deepEqual([claims.cmd, claims.args, claims.needs], [null, ['scripts/check-claims.mjs'], 'node']);
+  const test = STEPS.find((s) => s.name === 'test');
+  assert.deepEqual([test.cmd, test.args, test.needs], [null, ['scripts/run-tests.mjs'], 'node']);
+  assert.ok(STEPS.findIndex((s) => s.name === 'check-claims') < STEPS.findIndex((s) => s.name === 'test'));
+});

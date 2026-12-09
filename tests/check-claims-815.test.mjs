@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, parseClaims, parseEvidence, parseJobIds } from '../scripts/check-claims.mjs';
@@ -74,6 +75,55 @@ test('check-claims: the localised ES headers map to the same columns', () => {
 
 test('check-claims: parseJobIds reads top-level job keys only', () => {
   assert.deepEqual(parseJobIds('on:\n  push:\njobs:\n  lint:\n    steps:\n      - name: x\n  real-macos-part:\n    needs: [platform]\n'), ['lint', 'real-macos-part']);
+});
+
+test('check-claims: an evidence ref that is a directory, escapes tests/ or is absolute fails', () => {
+  for (const bad of ['tests', 'tests/../README.md', 'scripts/check-claims.mjs', '/tests/a.test.mjs']) {
+    const problems = run({ evidence: [...EVIDENCE, `| Claude Code | macOS | ${bad} |`, ...full.slice(1)], exists: () => true });
+    assert.deepEqual(problems, [`Claude Code / macOS: evidence ${bad} is not a test file inside tests/`], bad);
+  }
+});
+
+test('check-claims: .sh and .ps1 runners inside tests/ count as evidence', () => {
+  const evidence = [...EVIDENCE, '| Claude Code | macOS | tests/real-native.ps1 |', '| Claude Code | Windows | tests/real-opencode.sh |', ...full.slice(2)];
+  assert.deepEqual(run({ evidence, exists: (p) => p === 'tests/a.test.mjs' || p.startsWith('tests/real-') }), []);
+});
+
+test('check-claims: an agent row only in README.es.md fails', () => {
+  const es = TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | notas |', '| **Cursor** | Tier 2 | ✅ | ➖ | ✅ | ✅ | ✅ | n |']);
+  assert.deepEqual(run({ es, evidence: [...EVIDENCE, ...full], exists: (p) => p === 'tests/a.test.mjs' }), ['Cursor: only in README.es.md, missing from README.md']);
+});
+
+test('check-claims: the real docs cite only evidence that exercises that agent (round 1 review)', () => {
+  const doc = fs.readFileSync(join(ROOT, 'docs/compatibility.md'), 'utf8');
+  const evidence = parseEvidence(doc);
+  // No job installs these three, so ci:real-macos-part cannot back their macOS cell.
+  for (const agent of ['Antigravity (CLI & IDE)', 'VS Code Copilot', 'Cursor']) {
+    for (const row of evidence.filter((r) => r.agent === agent && r.column === 'macOS')) {
+      assert.ok(!row.evidence.some((e) => e.startsWith('ci:')), `${agent} / macOS cites ${row.evidence.join(', ')}`);
+    }
+  }
+  // Windows runs .ps1 scripts; the macOS bash runner proves nothing there.
+  for (const row of evidence.filter((r) => r.column === 'Windows')) assert.ok(!row.evidence.includes('tests/real-native.sh'), `${row.agent} / Windows cites tests/real-native.sh`);
+  // Claude Code / MCP tools has no Windows job, so its evidence is a temp-HOME MCP test, not a native install.
+  const claudeMcp = evidence.find((r) => r.agent === 'Claude Code' && r.column === 'MCP tools').evidence;
+  assert.ok(claudeMcp.includes('tests/context-mode-agent.test.mjs'));
+  assert.ok(!claudeMcp.includes('tests/real-native.sh'));
+  // Every tests/ ref in the table is a regular file: the real filesystem, not a fake.
+  const problems = run({ evidence, exists: (p) => fs.statSync(join(ROOT, p), { throwIfNoEntry: false })?.isFile() ?? false });
+  assert.ok(!problems.some((p) => p.includes('does not exist') || p.includes('inside tests/')));
+});
+
+test('check-claims: the default existence check rejects a directory and accepts a real file', () => {
+  // No fake here: `tests` is a directory in this repository, `tests/context-mode-agent.test.mjs` a file.
+  const problems = judge({
+    en: TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | n |']),
+    es: TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | n |']),
+    evidence: parseEvidence([...EVIDENCE, '| Claude Code | macOS | tests |', '| Claude Code | Rules | tests/context-mode-agent.test.mjs |', '| Claude Code | Subagents | tests/context-mode-agent.test.mjs |', '| Claude Code | MCP tools | tests/context-mode-agent.test.mjs |'].join('\n')),
+    jobIds: [],
+    root: ROOT,
+  });
+  assert.deepEqual(problems, ['Claude Code / macOS: evidence tests is not a test file inside tests/']);
 });
 
 test('check-claims: the real repository passes', () => {
