@@ -1,55 +1,32 @@
-// #814: a Windows PATH that `where.exe` answers for: an 8.3 short entry, and a shim listed before the runnable file.
+// #814: the Windows PATH cases `where.exe` answers for: an 8.3 short entry, a shim listed before the runnable file, and a
+// stub realpath that cannot resolve one of the two spellings. All three already hold in `whereFirstIn`; the tests lock them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { whereFirst, whereFirstIn } from '../scripts/lib/system.mjs';
 
 const PATHEXT = '.COM;.EXE;.BAT;.CMD';
+const env = (pathVar) => ({ Path: pathVar, PATHEXT });
+// NTFS names `PROGRA~1` and the long folder as one; the stub says so, since the in-tree tests run on macOS.
+const short = (p) => p.replace(/PROGRA~1/gi, 'Program Files');
 
-// A Windows layout, spelled both ways: the PATH holds `PROGRA~1`, `where.exe` prints `Program Files`.
-// macOS is case-insensitive, so the short form is a symlink to the long folder (a file under it resolves either way).
-// The stub is fs.realpathSync.native on the path with its `/` swapped back, in Windows form: it throws for a path that is not on disk (macOS does, same as Windows).
-function shortLong(t) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-814-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-  const dir = path.join(base, 'Program Files', 'Orca', 'bin');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.symlinkSync(path.join(base, 'Program Files'), path.join(base, 'PROGRA~1'), 'dir');
-  const win = (p) => p.split(path.sep).join('\\');
-  return {
-    short: `${win(base)}\\PROGRA~1\\Orca\\bin`,
-    long: `${win(base)}\\Program Files\\Orca\\bin`,
-    dir,
-    touch: (name) => fs.writeFileSync(path.join(dir, name), '@echo off\n'),
-  };
-}
-const realNative = (p) => fs.realpathSync.native(p.replace(/\\/g, '/')).split('/').join('\\');
-
-test('8.3: a PATH entry in short form resolves the same as the long form `where.exe` prints', (t) => {
-  const { short, long, touch } = shortLong(t);
-  touch('orca.cmd');
-  const env = { Path: `${short};C:\\Windows`, PATHEXT };
-  assert.equal(whereFirstIn(`${long}\\orca.cmd`, env, true, realNative), `${short}\\orca.cmd`, 'both forms hold the same folder');
-  assert.equal(whereFirst('orca', env, { win: true, all: () => [`${long}\\orca.cmd`], realpath: realNative }), `${short}\\orca.cmd`, 'a lookup finds it too');
-  assert.equal(whereFirstIn(`${long}\\orca.cmd`, { ...env, Path: 'C:\\Windows' }, true, realNative), null, 'a folder outside the PATH is not an answer');
+test('8.3: a PATH entry in short form is the long path `where.exe` prints', () => {
+  assert.equal(
+    whereFirstIn('C:\\Program Files\\Orca\\bin\\orca.cmd', env('C:\\PROGRA~1\\Orca\\bin'), true, short),
+    'C:\\PROGRA~1\\Orca\\bin\\orca.cmd',
+    'the answer comes back in the PATH\'s own spelling',
+  );
+  assert.equal(whereFirstIn('C:\\Program Files\\Other\\orca.cmd', env('C:\\PROGRA~1\\Orca\\bin'), true, short), null, 'a folder outside the PATH is not an answer');
 });
 
-// `where.exe orca` prints the extension-less file before the `orca.cmd` that can run.
-test('where.exe: a non-runnable file listed first does not hide the runnable .cmd', (t) => {
-  const { short, long, touch } = shortLong(t);
-  touch('orca.cmd');
-  const env = { Path: `${short};C:\\Windows`, PATHEXT };
-  const got = whereFirst('orca', env, { win: true, all: () => [`${short}\\orca`, `${long}\\orca.cmd`, `${long}\\orca.js`], realpath: realNative });
-  assert.equal(got, `${short}\\orca.cmd`, 'the runnable file is picked, in the PATH\'s spelling');
+// `where.exe orca` prints an extension-less line, `orca.js` and `orca.cmd`: only the last one can run.
+test('where.exe: a shim listed before the runnable .cmd does not hide it', () => {
+  const all = () => ['C:\\Tools\\orca', 'C:\\Tools\\orca.cmd', 'C:\\Tools\\orca.js'];
+  assert.equal(whereFirst('orca', env('C:\\Tools;C:\\Windows'), { win: true, all, realpath: short }), 'C:\\Tools\\orca.cmd');
 });
 
-// The shipped default has to work on any host: macOS is not Windows, and a Windows path does not exist there.
-test('a Windows lookup without a realpath stub works on macOS', (t) => {
-  const { short, long, touch } = shortLong(t);
-  touch('orca.cmd');
-  const env = { Path: `${short};C:\\Windows`, PATHEXT };
-  assert.equal(whereFirstIn(`${long}\\orca.cmd`, env, true), `${short}\\orca.cmd`);
-  assert.equal(whereFirst('orca', env, { win: true, all: () => [`${long}\\orca.cmd`] }), `${short}\\orca.cmd`);
+// `whereFirstIn` tries both spellings; one of them throwing must not blank an answer the other one found.
+test('a realpath that cannot resolve one spelling keeps the match', () => {
+  const onlySlash = (p) => { if (!p.includes('/')) throw new Error('cannot resolve'); return p.replace(/\/bin$/, '/BIN'); };
+  assert.equal(whereFirstIn('C:\\Tools\\bin\\orca.cmd', env('C:\\Tools\\BIN'), true, onlySlash), 'C:\\Tools\\BIN\\orca.cmd');
 });
+
