@@ -41,13 +41,12 @@ jobs:
           PRIVATE_DENYLIST: ${{ secrets.PRIVATE_DENYLIST }}
         run: bash scripts/check-private.sh
 
-  # A child PR that touches platform code runs the real-* jobs, as the `ci:full` label does. The real-* aggregators depend on
-  # this job: a part that did not run (platform skipped, nothing to test) must not turn real-macos/real-windows into a skipped
-  # required check, so they pass when this job was skipped too.
+  # On a push or workflow_dispatch every real-* part runs, so `platform` reports true. On a PR only a change to platform code
+  # (or the `ci:full` label, or a PR to main) runs them. The aggregators need `platform` too: when it reports false, every part
+  # and the aggregators are skipped and a required check does not block the PR.
   platform:
     name: platform-paths
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'pull_request' }}
     outputs:
       platform: ${{ steps.diff.outputs.platform }}
     steps:
@@ -55,15 +54,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Files changed against the PR base
+      - name: Platform code changed, or not a PR
         id: diff
         run: |
-          platform=false
-          for f in $(git diff --name-only --diff-filter=ACM "origin/${{ github.base_ref }}...HEAD"); do
-            case "$f" in
-              scripts/lib/system.mjs|scripts/lib/doctor.mjs|scripts/lib/terminals.mjs|scripts/lib/adapters/*|install.sh|install.ps1|scripts/*.sh|scripts/*.ps1) platform=true ;;
-            esac
-          done
+          platform=true
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            platform=false
+            for f in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD"); do
+              case "$f" in
+                scripts/lib/system.mjs|scripts/lib/doctor.mjs|scripts/lib/terminals.mjs|scripts/lib/adapters/*|install.sh|install.ps1|scripts/*.sh|scripts/*.ps1) platform=true ;;
+              esac
+            done
+          fi
           echo "platform=$platform" >> "$GITHUB_OUTPUT"
 
   test:
@@ -101,7 +103,7 @@ jobs:
       - name: Build release artifacts
         run: node scripts/release.mjs "$(node -p "require('./package.json').version")"
 
-  # A PR gets the real-binary jobs only when it targets main or carries the `ci:full` label.
+  # A PR gets the real-binary jobs only when it targets main, carries the `ci:full` label, or changes platform code.
   # Outside that tier the parts and the aggregators are all skipped. Inside it, `always()` makes the aggregator run after a failed part, so the required check fails.
   # `labeled` re-runs CI when any label is added, so adding `ci:full` starts these jobs; removing it does not cancel a run.
   real-macos-part:
@@ -177,9 +179,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - env:
-          SKIP: ${{ needs.platform.result }}
           RESULT: ${{ needs.real-macos-part.result }}
-        run: test "$RESULT" = success || test "$SKIP" = skipped
+        run: test "$RESULT" = success
 
   real-windows-part:
     name: real-windows (${{ matrix.group }})
@@ -257,6 +258,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - env:
-          SKIP: ${{ needs.platform.result }}
           RESULT: ${{ needs.real-windows-part.result }}
-        run: test "$RESULT" = success || test "$SKIP" = skipped
+        run: test "$RESULT" = success
