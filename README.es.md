@@ -158,9 +158,26 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
 | `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
+| `--mcp-file <ruta>` | Servidores MCP de equipo o propios para todos los agentes, desde un archivo JSON (por defecto: `~/.config/lean-agents/custom-mcp.json`, opcional). Cada entrada es `name`, `command`, `args`, `env`; escribe los secretos como `${VAR}`: lean-agents pasa el nombre y nunca lee el valor |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
+
+## Servidores MCP propios
+
+Pon los servidores del equipo en `~/.config/lean-agents/custom-mcp.json` (o pasa `--mcp-file <ruta>`). El archivo es un objeto con un array `servers`, no un array suelto ni un mapa `mcpServers`:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+`name` y `command` son obligatorios; `args` (textos) y `env` (objeto) son opcionales. Cada valor de `env` debe ser una referencia `${VAR}` (`"TOKEN": "${CONFLUENCE_TOKEN}"`: el servidor lee `TOKEN`, tu shell tiene `CONFLUENCE_TOKEN`); un valor literal se rechaza, así el secreto queda en tu entorno y nunca se escribe en la configuración de un cliente ni se imprime. Los nombres empiezan con letra o dígito, las claves de `env` son estilo shell (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` y `context-mode` están reservados. Si falta el archivo por defecto no pasa nada; uno inválido detiene la ejecución antes de escribir nada.
+
+Cada servidor llega a cada agente en su propio formato: `claude mcp add-json` en ámbito de usuario (Claude guarda los servidores de usuario en `~/.claude.json`, que lean-agents nunca edita), `mcp.servers` con `{env:VAR}` (OpenCode 2), `mcp_config.json` con `${VAR}` (Antigravity), y el `mcp.json` de VS Code (`${env:VAR}`) más el `mcp-config.json` del harness de Copilot (`${VAR}`). `--update` actualiza las entradas que escribió lean-agents; una entrada tuya con el mismo nombre se queda. `--uninstall` borra solo las entradas de lean-agents, y `--doctor` nombra cada servidor declarado por agente.
 
 ## En una PC de trabajo: proxy y privacidad
 

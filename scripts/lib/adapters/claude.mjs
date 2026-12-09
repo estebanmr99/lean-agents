@@ -9,6 +9,7 @@ import { privacyOf, updaterMode } from '../network.mjs';
 import { marketplaceSource, skillSource, skillsCli } from '../pins.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { mcpServers } from '../inventory.mjs';
+import { redactCustomMcp } from '../custom-mcp.mjs';
 
 // Also the key of its record in state.json: removing the entry replaces that record (empty undo), so --uninstall does not remove it twice.
 const CTX_MCP = 'Context Mode MCP server (user scope)';
@@ -100,7 +101,9 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const updater = updaterMode(opts);
   if (updater && !(updater === 'setIfAbsent' && (opts.env ?? process.env).DISABLE_AUTOUPDATER !== undefined)) edits.push({ path: ['env', 'DISABLE_AUTOUPDATER'], value: '1', mode: updater });
   const pluginWrites = [];
-  const settingsAction = { kind: 'json', path: path.join(dir, 'settings.json'), edits };
+  // `customMcp`: the team servers this install declared, recorded in state.json for --doctor (settings.json itself carries
+  // none, the CLI owns ~/.claude.json). An action record is the only one --no-exec also saves.
+  const settingsAction = { kind: 'json', path: path.join(dir, 'settings.json'), edits, ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) };
   actions.push(settingsAction);
 
   // Before `marketplace add`: move our own entry to the new pin, then refresh the marketplace and the plugin (#546).
@@ -178,6 +181,20 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       undo: [['claude', 'mcp', 'remove', '--scope', 'user', name]],
       skipIfOutput: { cmd: ['claude', 'mcp', 'get', name], ok: true },
     });
+  }
+  // #730: Claude Code keeps user-scope MCP servers in ~/.claude.json, which holds auth and is never edited directly, so a
+  // team server goes through the CLI (code.claude.com/docs/en/mcp). add-json is in the pinned 2.1.332 (docs/compatibility.md).
+  // A server an earlier run added is removed first, so --update moves it to the changed args (add-json alone would be
+  // skipped by `claude mcp get`). The record keeps the declared names in state.json for --doctor.
+  for (const s of opts.customMcp ?? []) {
+    const remove = ['claude', 'mcp', 'remove', '--scope', 'user', s.name];
+    const add = ['claude', 'mcp', 'add-json', '--scope', 'user', s.name, JSON.stringify({ type: 'stdio', command: s.command, args: s.args, env: s.env })];
+    const recorded = (opts.prior ?? []).some((c) => c.ok && c.desc === `custom MCP ${s.name} (user scope)`
+      && (c.run ?? []).some((a) => a[0] === 'claude' && a[1] === 'mcp' && a[2] === 'add-json' && a[5] === s.name));
+    // `tool: 'custom-mcp'` names the record, so `--remove-tools custom-mcp` undoes these commands alone.
+    commands.push(recorded
+      ? { tool: 'custom-mcp', desc: `custom MCP ${s.name} (user scope)`, run: [remove, add], undo: [remove] }
+      : { tool: 'custom-mcp', desc: `custom MCP ${s.name} (user scope)`, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', s.name], ok: true } });
   }
   if (tools.includes('caveman')) {
     commands.push({
