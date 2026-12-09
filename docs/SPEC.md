@@ -320,7 +320,7 @@ Each recipe: `README.md` (what, why, upstream, license, per-agent wiring, remove
 | Tool | Upstream | macOS | Windows | Wires into | Tier |
 | --- | --- | --- | --- | --- | --- |
 | RTK | github.com/rtk-ai/rtk | `brew install rtk` (**VERIFY** formula) | winget `rtk-ai.rtk` or release zip `rtk-x86_64-pc-windows-msvc.zip` to `%USERPROFILE%\tools\rtk` + user PATH | Claude hook, OpenCode plugin | Minimal |
-| Context Mode | github.com/mksglu/context-mode | `npm install -g context-mode` | same | Claude plugin, OC v2/Copilot/Antigravity MCP | Minimal |
+| Context Mode | github.com/mksglu/context-mode | `npm install -g context-mode` | same | Claude plugin, OC v2/VS Code Copilot MCP | Minimal |
 | Bun (optional speed-up for Context Mode) | bun.sh | `brew install oven-sh/bun/bun` | `winget install Oven-sh.Bun` | — | Optional |
 | Serena | github.com/oraios/serena | needs `uv` (`brew install uv`) | `winget install astral-sh.uv` | MCP everywhere | Optional |
 | Playwright MCP | github.com/microsoft/playwright-mcp | npx | npx | MCP everywhere | Optional |
