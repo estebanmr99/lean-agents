@@ -524,6 +524,27 @@ test('#730 --remove-agents reverts an agent\'s custom-MCP file and keeps the oth
   }
 });
 
+// #730 fix round 4: the editor's mcp.json already held the declared server, so its action planned `unchanged` and never
+// recorded customMcp; the harness file's action must carry it too, or --remove-agents leaves mcp-config.json behind.
+test('#730 --remove-agents reverts the vscode-copilot harness file when the editor file planned unchanged', () => {
+  const h = tmp(test);
+  const codeFile = j(vscodeUserDir(h), 'mcp.json');
+  const team = { command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${env:TEAM_TOKEN}' } };
+  writeJson(codeFile, { servers: { team } });
+  writeJson(defaultFile(h), TEAM());
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'vscode-copilot,antigravity', '--tools', 'caveman', '--privacy', 'standard', '--network', 'on']);
+  assert.equal(r0.status, 0, `${r0.stdout}\n${r0.stderr}`);
+  const harness = harnessFile(h);
+  assert.deepEqual(readJson(codeFile).servers.team, team, 'the editor file keeps its own entry');
+  assert.ok(readJson(harness).mcpServers.team, `the harness file holds the server\n${r0.stdout}`);
+  const state = j(h, '.config', 'lean-agents', 'state.json');
+  assert.deepEqual(readJson(state).files.filter((f) => f.path === harness).map((f) => f.customMcp?.map((s) => s.name).join()), ['team'], 'the harness record holds the server');
+  const r1 = lean(h, ['--remove-agents', 'vscode-copilot', '--yes', '--no-exec']);
+  assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+  assert.equal(fs.existsSync(harness), false, `the harness file is reverted\n${r1.stdout}`);
+  assert.equal(readJson(state).files.some((f) => f.path === harness), false, 'the harness record is dropped');
+});
+
 // #730 fix round 1, blocker 4: settings.json still holds everything the settings action writes (the install was the same
 // plan), so apply() skips that entry; the declared servers ride on it and must still be saved for --doctor.
 test('#730 claude: --update records a server added after a custom-MCP-free install, and --doctor lists it', () => {

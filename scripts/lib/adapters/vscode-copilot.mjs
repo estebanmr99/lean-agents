@@ -135,6 +135,7 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
   // #730: the harness reads `command` + `args` strings and `${VAR}` (not `${env:VAR}`), so it keeps the team file's refs.
   const harness = [...copilotHarnessServers(core, tools, home),
     ...customMcpEdits(['mcpServers'], opts.customMcp, (s) => ({ command: s.command, args: s.args, env: s.env }))];
-  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
+  // `customMcp` here too: the editor's mcp.json can plan `unchanged` while this file is rewritten, so its record must ride along for --remove-agents.
+  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']], ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) });
   return { actions, commands };
 }
