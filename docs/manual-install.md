@@ -50,7 +50,7 @@ Historical OpenCode 1 configuration used `"compaction": { "auto": true, "reserve
 | Caveman | Node.js | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a claude-code -g -y` | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a opencode -g -y` |
 | DCP | — | not supported (OpenCode 2 only) | `"plugins": ["@tarquinen/opencode-dcp@3.2.2"]` in `opencode.jsonc`, and `~/.config/opencode/dcp.jsonc` with `compress.minContextLimit` at 50% and `compress.maxContextLimit` at 80% of your context window, plus `"autoUpdate": false` |
 | Codeburn | Node.js | `npx -y codeburn@0.9.28 report` when you want a usage report (nothing to configure) | same |
-| lean-update | Node.js | `npx skills@1.10.1 add estebanmr99/lean-agents#v2.5.0 --skill lean-update -a claude-code -g -y` | same with `-a opencode`, plus `~/.config/opencode/commands/lean-update.md` that loads the skill as `/lean-update` |
+| lean-update | Node.js | `npx skills@1.10.1 add estebanmr99/lean-agents#v2.6.0 --skill lean-update -a claude-code -g -y` | same with `-a opencode`, plus `~/.config/opencode/commands/lean-update.md` that loads the skill as `/lean-update` |
 
 Historical OpenCode 1 used the same commands and files, with these config differences (not supported by lean-agents 2.x):
 

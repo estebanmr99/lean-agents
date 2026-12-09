@@ -4,6 +4,44 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-09
+
+### Added
+- `--custom-file <path>` (or an optional `~/.config/lean-agents/custom.json`, under `$XDG_CONFIG_HOME/lean-agents/` when set) loads team MCP servers — `name`, `command`, `args`, `env` — for every agent; every env value must be a `${VAR}` reference (the shell variable may differ from the key), so a secret stays in your environment and is never written in clear or printed (#730)
+- The custom MCP file is validated strictly: malformed JSON, unknown keys, bad `env` names and built-in server names stop the run before anything is written (#730)
+- Each custom server is written to every selected agent in that agent's own format: `claude mcp add-json --scope user` (Claude's user servers live in `~/.claude.json`, which lean-agents never edits), OpenCode 2 `mcp.servers` with `{env:VAR}`, Antigravity `mcp_config.json`, VS Code Copilot `mcp.json` with `${env:VAR}` and its harness `mcp-config.json` with `${VAR}`; `--update` refreshes lean-agents' entries, a same-named entry of yours stays, and `--uninstall` removes only lean-agents' entries (#730)
+- `--doctor` reports each declared custom server per agent, names only, and says which config file it is missing from (#730)
+- `scripts/check-stale.mjs` fails on text about removed features: the retired OpenCode 1.x, Copilot CLI, GSD Core, AutoSkills, `models-refresh`, `opencode-v1`, and planned sessions. A line that says the thing was removed, is legacy or is unsupported passes; CHANGELOG.md, `tests/` and an explicit per-file allowlist are left out. It runs in `npm run check` as `check-stale` (#796)
+- `node scripts/lint-workflows.mjs` fails on a job whose `name:` keeps a matrix expression, except the required `test (${{ matrix.os }})` check (#805)
+- `node scripts/pr-green.mjs <pr> --wait` polls every 30 s and exits 1 on the first failed, cancelled or timed-out check, printing its name and URL (#812)
+- `node scripts/changelog.mjs --check` validates every `changes/*.md` fragment with the fold's own parser and names each bad file (#813)
+- `npm run check` runs the changelog check before the tests (#813)
+- `custom.json` (or `--custom-file`) takes a `skills` array next to `servers`: `{ "source": "owner/repo#ref", "skill": "<name>" }` installs each skill through the pinned Skills CLI for every selected agent, and `--update`, `--uninstall`, `--remove-agents` and `--doctor` cover them (#816)
+- `tests/lean-team-method-817.test.mjs` installs into a temp HOME and asserts those rules in the review agent for all 5 adapters and in the lean-team skill source (#817)
+
+### Changed
+- The `real-macos-part` and `real-windows-part` jobs have a static `name:`, so a skipped job's check reads `real-macos-part` instead of the raw `${{ matrix.group }}`; the group still shows in each step's log (#805)
+- The `assets.yml` `render` job is named `demo-gifs` (#805)
+- Child PRs that touch platform code (`scripts/lib/system.mjs`, `doctor.mjs`, `terminals.mjs`, `adapters/**`, `install.sh`, `install.ps1`, `scripts/*.sh`, `scripts/*.ps1`) run the real macOS and Windows jobs without the `ci:full` label (#814)
+- The `review` agent now blocks missing command/exit-code proof, removed or skipped tests and narrowed assertions, and needs a failing scenario per blocker; it reports one `UNVERIFIED:` line for platform behavior the proof does not cover (#817)
+- The `lean-team` skill dispatches host subagents by default (Orca only when asked), runs one diff review (security only for auth, secrets, untrusted input, permissions, data loss or install/uninstall), requires a failing repro before fix round 2 and stops after 3 rounds (#817)
+
+### Docs
+- SPEC.md (pitch, tool table, privacy table, OpenCode 2 notes), AGENTS.md, manual install, privacy, security review, browser extension, parallel sessions, the `update-models` skill no longer list retired or dropped ones as current (#796)
+- New look: theme-safe wordmark banners (`banner-dark.svg`, `banner-light.svg`), sky/indigo accents, flat-square badges, one Mermaid diagram, and both READMEs regrouped, with the reference content (flags, bootstraps, proxy, benchmark, harness tracking, scope, safety) in `<details>` (#807)
+- The hero drops the dead `#bootstraps` link; the team-rollout guide, the uninstall GIF and the legacy GSD Core out-of-scope note stay in the new layout (#807)
+- Demo GIFs re-rendered in Catppuccin Mocha (#807)
+- README.es.md: the proxy bullet matches README.md, and both say lean-agents forwards proxy variables in both letter cases and redacts passwords in output (#807)
+- `tests/where-win-814.test.mjs` locks three Windows `where.exe` cases against a stubbed platform: an 8.3 short PATH entry matches the long path, a shim listed before the runnable `.cmd` does not hide it, and a realpath that throws on one spelling still keeps the match; the last one fails when the realpath `try`/`catch` is removed (#814)
+- Every ✅ in the README support table names its evidence (`docs/compatibility.md`), enforced by `node scripts/check-claims.mjs` (#815)
+- README (EN/ES) says `lean-team` is agent guidance, not enforced gates, and that Orca is optional (#817)
+
+### Fixed
+- Pushes to `main`, tags and `workflow_dispatch` always run the real macOS and Windows jobs; the `platform` job reports them as needed on every event but a PR (#814)
+- `check-claims.mjs` compares README and README.es.md in both directions, so a row only in README.es.md fails (#815)
+- `check-claims.mjs` requires evidence to be a regular file inside `tests/` (`.test.mjs`, `.sh` or `.ps1`), so `tests`, `tests/../README.md` and absolute paths fail (#815)
+- The evidence table cites the Windows scripts for Windows rows and drops `ci:real-macos-part` from agents that job does not install (#815)
+
 ## [2.5.0] - 2026-12-09
 
 ### Added
