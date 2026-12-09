@@ -59,7 +59,7 @@ npx lean-agents@latest --project . --tools serena
 
 ### Custom MCP servers
 
-Put team MCP servers in `~/.config/lean-agents/custom.json` (`$XDG_CONFIG_HOME/lean-agents/` when set), or pass `--custom-file <path>`. <code>&#96;--custom-file&#96;</code> ships with the custom-MCP change (#730, PR #829): until it lands on the base branch the engine rejects it. The file is one object with a `servers` array; `name` and `command` are required, `args` and `env` optional:
+Put team MCP servers in `~/.config/lean-agents/custom.json` (`$XDG_CONFIG_HOME/lean-agents/` when set), or pass `--custom-file <path>` — that flag ships with the custom-MCP change (#730, PR #829); until it lands on the base branch the engine rejects it. The file is one object with a `servers` array; `name` and `command` are required, `args` and `env` optional:
 
 ```json
 {
