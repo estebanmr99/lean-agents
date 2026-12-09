@@ -82,10 +82,6 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const env = { BASH_MAX_OUTPUT_LENGTH: '15000', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '80' };
   const edits = Object.entries(env).map(([k, v]) => ({ path: ['env', k], value: v, mode: 'setIfAbsent' }));
   edits.unshift({ path: ['model'], value: profile?.main_model ?? 'sonnet', mode: 'setIfAbsent' });
-  // #730: team servers go through settings.json's own `mcpServers` (the user-scope file the `claude mcp` CLI writes),
-  // so the JSON action's backup and --uninstall cover them like every other managed key. The same action keeps the
-  // declared names in state.json for --doctor, so a check needs neither `claude mcp list` nor the team file.
-  for (const s of opts.customMcp ?? []) edits.push({ path: ['mcpServers', s.name], value: { command: s.command, args: s.args, env: s.env }, mode: 'setIfAbsent' });
   const net = opts.network;
   if (net.outbound === 'off') {
     // Documented `permissions.deny` (code.claude.com/docs/en/permissions): a bare tool name removes the tool, and the
@@ -105,7 +101,8 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const updater = updaterMode(opts);
   if (updater && !(updater === 'setIfAbsent' && (opts.env ?? process.env).DISABLE_AUTOUPDATER !== undefined)) edits.push({ path: ['env', 'DISABLE_AUTOUPDATER'], value: '1', mode: updater });
   const pluginWrites = [];
-  // `customMcp`: the declared team servers, recorded in state.json for --doctor (keepCustomMcp).
+  // `customMcp`: the team servers this install declared, recorded in state.json (settings.json itself carries none, the
+  // CLI owns ~/.claude.json). An action record is the only one --no-exec also saves, so --doctor reads the names from here.
   const settingsAction = { kind: 'json', path: path.join(dir, 'settings.json'), edits, ...(keepCustomMcp(opts.customMcp) && { customMcp: redactCustomMcp(opts.customMcp) }) };
   actions.push(settingsAction);
 
@@ -183,6 +180,18 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       run: [['claude', 'mcp', 'add', '--scope', 'user', name, '--', ...cmd]],
       undo: [['claude', 'mcp', 'remove', '--scope', 'user', name]],
       skipIfOutput: { cmd: ['claude', 'mcp', 'get', name], ok: true },
+    });
+  }
+  // #730: Claude Code keeps user-scope MCP servers in ~/.claude.json, which holds auth and is never edited directly, so a
+  // team server goes through the CLI (code.claude.com/docs/en/mcp). add-json is in the pinned 2.1.332 (docs/compatibility.md).
+  // The record keeps the declared names in state.json for --doctor, and stays under --remove-tools custom-mcp / --uninstall.
+  for (const s of opts.customMcp ?? []) {
+    commands.push({
+      tool: 'custom-mcp',
+      desc: `custom MCP ${s.name} (user scope)`,
+      run: [['claude', 'mcp', 'add-json', '--scope', 'user', s.name, JSON.stringify({ type: 'stdio', command: s.command, args: s.args, env: s.env })]],
+      undo: [['claude', 'mcp', 'remove', '--scope', 'user', s.name]],
+      skipIfOutput: { cmd: ['claude', 'mcp', 'get', s.name], ok: true },
     });
   }
   if (tools.includes('caveman')) {

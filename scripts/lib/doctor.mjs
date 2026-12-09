@@ -20,7 +20,7 @@ import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotM
 import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
 import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
-import { vscodeUserDirs } from './adapters/vscode-copilot.mjs';
+import { vscodeUserDirs, copilotHarnessFile } from './adapters/vscode-copilot.mjs';
 import { configPath } from './adapters/opencode-v2.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
@@ -157,36 +157,52 @@ function hasClaudePlugin(home, id, reader) {
   return false;
 }
 
-// #730: the team file's servers stay in state.json's options so --doctor can tell a server the user deleted by hand.
-// Names only: a command holds only its own path and the env is never read here, so no value can reach a row.
+// #730: the install records the team servers it declared on the action that wrote them (a command's `customMcp` or a JSON
+// action's), so --doctor checks every selected agent without the team file. Each agent reads one or two files; the records
+// name the file lean wrote, not necessarily the file the server lives in (Claude's record sits on settings.json, the
+// server in ~/.claude.json), so the check maps a record to the agent's own files.
 export function checkCustomMcp({ home, state, platform, fsx }, add) {
-  // The declared names ride on the settings action's record, options.customMcp is the fallback for an older state.json.
-  const servers = state?.files?.find((f) => f.customMcp)?.customMcp ?? state?.options?.customMcp ?? [];
-  if (!servers.length) return;
   const reader = fsx?.readFileSync ? fsx : fs;
   const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
-  const copilot = envDir(home, 'COPILOT_HOME', path.join(home, '.copilot'));
-  const targets = {
-    claude: [[path.join(home, '.claude', 'settings.json'), ['mcpServers']]],
-    'opencode-v2': [[configPath(path.join(configHome(home), 'opencode')), ['mcp', 'servers']]],
-    antigravity: [[path.join(home, '.gemini', 'config', 'mcp_config.json'), ['mcpServers']]],
-    'vscode-copilot': [...vscodeUserDirs(home).map((d) => [path.join(d, 'mcp.json'), ['servers']]), [path.join(copilot, 'mcp-config.json'), ['mcpServers']]],
-  };
   const rel = (p) => homeRel(p, home, platform);
-  for (const agent of state.options.agents ?? []) {
-    const files = targets[agent];
-    if (!files) continue;
+  const copilot = envDir(home, 'COPILOT_HOME', path.join(home, '.copilot'));
+  const claudeDir = path.join(home, '.claude');
+  const oc = configPath(path.join(configHome(home), 'opencode'));
+  const ag = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  const vscodeFiles = [...vscodeUserDirs(home).map((d) => path.join(d, 'mcp.json')), copilotHarnessFile(copilot)];
+  // Where each agent's servers live, keyed the same as the record file that declares them (a command names its agent).
+  // Windows paths differ only by case, so compare folded ones.
+  const same = (a, b) => (platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const harness = copilotHarnessFile(copilot);
+  const targets = {
+    claude: { record: (p) => same(p, path.join(home, '.claude.json')) || (p.length > claudeDir.length && same(p.slice(0, claudeDir.length + 1), claudeDir + path.sep)), files: [[path.join(home, '.claude.json'), ['mcpServers']]] },
+    'opencode-v2': { record: (p) => same(p, oc), files: [[oc, ['mcp', 'servers']]] },
+    antigravity: { record: (p) => same(p, ag), files: [[ag, ['mcpServers']]] },
+    'vscode-copilot': { record: (p) => vscodeFiles.some((file) => same(p, file)), files: vscodeFiles.map((file) => [file, same(file, harness) ? ['mcpServers'] : ['servers']]) },
+  };
+  const names = new Map(); // agent -> declared server names
+  const note = (agent, list) => {
+    if (!targets[agent]) return;
+    if (!names.has(agent)) names.set(agent, new Set());
+    for (const s of list) names.get(agent).add(s.name);
+  };
+  for (const c of state?.commands ?? []) if (c.customMcp?.length) note(c.agent, c.customMcp);
+  for (const f of state?.files ?? []) {
+    if (!f.customMcp?.length) continue;
+    const agent = Object.keys(targets).find((a) => targets[a].record(f.path));
+    if (agent) note(agent, f.customMcp);
+  }
+  for (const [agent, servers] of names) {
+    const files = targets[agent].files;
     const label = agent === 'vscode-copilot' ? 'vscode' : agent;
-    for (const s of servers) {
-      // One row per agent: ok when every file it reads has the server, else the first file still missing it.
-      const missing = files.filter(([file, key]) => exists(file) && !mcpServers(file, key, reader).some((m) => m.name === s.name));
+    for (const name of servers) {
       const gone = files.filter(([file]) => !exists(file));
-      const ok = missing.length === 0;
-      const where = (missing[0] ?? gone[0])?.[0];
-      add(`${label} mcp ${s.name}`, ok ? 'ok' : 'note',
-        ok ? `custom MCP server from the team file, in ${files.filter(([file]) => exists(file)).map(([file]) => rel(file)).join(', ')}`
-          : where ? `declared in the team MCP file but missing from ${rel(where)}; run lean-agents --update`
-            : `created by an earlier run, now deleted; run lean-agents --update or lean-agents --uninstall`);
+      const missing = gone.length ? [] : files.filter(([file, key]) => !mcpServers(file, key, reader).some((m) => m.name === name));
+      const ok = missing.length === 0 && gone.length === 0;
+      add(`${label} mcp ${name}`, ok ? 'ok' : 'note',
+        ok ? `team server, in ${files.map(([file]) => rel(file)).join(', ')}`
+          : missing.length ? `declared in the team MCP file but missing from ${rel(missing[0][0])}; run lean-agents --update`
+            : `the file lean-agents wrote it to is gone (${rel(gone[0][0])}); run lean-agents --update`);
     }
   }
 }

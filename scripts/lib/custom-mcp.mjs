@@ -80,10 +80,21 @@ export function redactCustomMcp(servers = []) {
   return servers.map((s) => ({ name: s.name, command: s.command, args: s.args, env: Object.fromEntries(Object.keys(s.env).map((k) => [k, '<set>'])) }));
 }
 
-// #730 part 2: state.json keeps the declared entries (redacted) as its options.customMcp, so --doctor can name a server the
-// user deleted. An action that carries them becomes their record, so --update re-reads the team file and --uninstall
-// leaves no stale name behind.
+// #730: state.json keeps the declared entries (redacted) on the action that wrote them, so --doctor can name a server the
+// user deleted without reading the team file. The record never holds a value: env values become "<set>".
 export const CUSTOM_MCP_RECORD = 'custom MCP servers';
 export function keepCustomMcp(servers = []) {
   return servers.length ? { desc: CUSTOM_MCP_RECORD, filesOnly: true, run: [], undo: [], customMcp: redactCustomMcp(servers) } : null;
+}
+
+// A server whose args, command or env names carry the same references, with `${VAR}` rewritten by `ref` (the client's own
+// env-ref syntax), so one team file reaches every client: `${env:VAR}` (VS Code) or `{env:VAR}` (OpenCode 2).
+export function envRefs(server, ref) {
+  const map = (s) => s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => ref(name));
+  return {
+    ...server,
+    command: map(server.command),
+    args: server.args.map(map),
+    env: Object.fromEntries(Object.entries(server.env).map(([k, v]) => [k, map(v)])),
+  };
 }

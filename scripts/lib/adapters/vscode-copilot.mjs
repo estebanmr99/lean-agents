@@ -6,8 +6,8 @@ import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
 import { winAppData } from '../trust.mjs';
-import { localServer, mcpEdit } from './opencode-v2.mjs';
-import { keepCustomMcp, redactCustomMcp } from '../custom-mcp.mjs';
+import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
+import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 
 const TOOLS = {
@@ -59,9 +59,12 @@ export function vscodeServers(core, tools) {
   });
 }
 
-// #730: team servers in VS Code's own `servers` shape; `${VAR}` stays `${VAR}` in args and env (no `--` flag encoding).
+// #730: team servers in VS Code's own `servers` shape. The profile mcp.json expands `${env:VAR}` in args and env values.
 export function vscodeCustomServers(servers = []) {
-  return servers.map((s) => ({ path: ['servers', s.name], value: { type: 'stdio', command: s.command, args: s.args, env: s.env }, mode: 'setIfAbsent' }));
+  return customMcpEdits(['servers'], servers, (s) => {
+    const r = envRefs(s, (name) => `\${env:${name}}`);
+    return { type: 'stdio', command: r.command, args: r.args, env: r.env };
+  });
 }
 
 // #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
@@ -117,8 +120,8 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
   }
   for (const user of vscodeUserDirs(home)) {
     const edits = [...vscodeServers(core, tools), ...vscodeCustomServers(opts.customMcp)];
-    // #730: the profile mcp.json carries the declared names in state.json for --doctor (keepCustomMcp).
-    if (edits.length) actions.push({ kind: 'json', path: path.join(user, 'mcp.json'), edits, ...(keepCustomMcp(opts.customMcp) && { customMcp: redactCustomMcp(opts.customMcp) }) });
+    // `customMcp`: the team servers this install declared, recorded in state.json for --doctor.
+    if (edits.length) actions.push({ kind: 'json', path: path.join(user, 'mcp.json'), edits, ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) });
     if (opts.privacy === 'strict') {
       actions.push({
         kind: 'json',
@@ -128,9 +131,9 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
     }
   }
   // The Copilot harness reads its own file; keep the container so a file we created stays valid after --uninstall.
-  // #730: the harness reads `command` + `args` strings and `${VAR}`, so a team server needs no `--` flag encoding either.
+  // #730: the harness reads `command` + `args` strings and `${VAR}` (not `${env:VAR}`), so it keeps the team file's refs.
   const harness = [...copilotHarnessServers(core, tools, home),
-    ...(opts.customMcp ?? []).map((s) => ({ path: ['mcpServers', s.name], value: { command: s.command, args: s.args, env: s.env }, mode: 'setIfAbsent' }))];
+    ...customMcpEdits(['mcpServers'], opts.customMcp, (s) => ({ command: s.command, args: s.args, env: s.env }))];
   if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
   return { actions, commands };
 }

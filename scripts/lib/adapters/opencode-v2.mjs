@@ -12,6 +12,7 @@ import { PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
 import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { winAppData } from '../trust.mjs';
+import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -244,6 +245,12 @@ export function mcpEdit(keyPath, shape, command, legacy, enabledLegacy = false) 
   return legacy ? { path: keyPath, value, mode: 'upgradeIf', legacy: old, restorePrevious: true } : { path: keyPath, value, mode: 'setIfAbsent' };
 }
 
+// #730: one edit per team server. setIfAbsent keeps an entry the user made by hand; the edit's applied value is recorded,
+// so --update replaces what lean wrote and --uninstall reverts it. `shape` builds the client's entry form after envRefs.
+export function customMcpEdits(keyPath, servers = [], shape) {
+  return servers.map((s) => ({ path: [...keyPath, s.name], value: shape(s), mode: 'setIfAbsent' }));
+}
+
 export function shellEdit(opts) {
   if (opts.shell === 'default') return null;
   const bash = gitBashPath({ platform: opts.platform ?? process.platform, env: opts.env ?? process.env });
@@ -370,8 +377,11 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   for (const name of ['context-mode', 'serena', 'playwright', 'playwright-extension']) {
     if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
   }
-  // #730: OpenCode 2's local server shape is `command` as argv; its env key is `environment`.
-  for (const s of opts.customMcp ?? []) edits.push({ path: ['mcp', 'servers', s.name], value: { type: 'local', command: [s.command, ...s.args], environment: s.env }, mode: 'setIfAbsent' });
+  // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.
+  edits.push(...customMcpEdits(['mcp', 'servers'], opts.customMcp, (s) => {
+    const r = envRefs(s, (name) => `{env:${name}}`);
+    return { type: 'local', command: [r.command, ...r.args], environment: r.env };
+  }));
   if (tools.includes('ponytail')) edits.push({ path: ['plugins'], value: npmSpec('ponytail'), mode: 'arrayAdd', legacy: ['@dietrichgebert/ponytail'], tool: 'ponytail' });
   if (tools.includes('dcp')) {
     edits.push(dcpPluginEdit('plugins'));
@@ -392,7 +402,8 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   }
   const stale = staleMcpEdits(existing);
   edits.push(...stale.edits);
-  actions.push({ kind: 'json', path: configPath(dir), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }) });
+  // `customMcp`: the team servers this install declared, recorded in state.json for --doctor (see customMcpEdits).
+  actions.push({ kind: 'json', path: configPath(dir), edits, ...(stale.skipped.length && { note: `left stale keys alone: ${stale.skipped.join(', ')}` }), ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) });
   return { actions: mergeJsonActions(actions), commands };
 }
 
@@ -411,6 +422,8 @@ export function mergeJsonActions(actions) {
     if (first.tool === a.tool) { first.edits = [...first.edits, ...a.edits]; continue; }
     first.edits = [...tagged(first), ...tagged(a)];
     delete first.tool;
+    // A record the merge keeps (the team MCP names for --doctor) must survive the new untagged action.
+    if (a.customMcp && !first.customMcp) first.customMcp = a.customMcp;
   }
   return out;
 }

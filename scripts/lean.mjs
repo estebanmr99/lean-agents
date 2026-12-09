@@ -638,7 +638,8 @@ function printJson(o, planned, commands, behind, retiring = []) {
     gh: !!o.gh, bun: !!o.bun, network: o.network,
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null, ...(f.applied && { edits: jsonEdits(f, o.home) }) })),
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
-    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
+    // A command that carries a secret (a team server's env in `claude mcp add-json`) is redacted like the human output.
+    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map((x) => redactText(inText(x), { home: o.home }))) })),
     ...(behind && { behind }),
     ...(o.customMcp?.length && { customMcp: redactCustomMcp(o.customMcp) }),
     ...(o.appRows?.length && { apps: o.appRows }),

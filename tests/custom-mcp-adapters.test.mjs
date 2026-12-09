@@ -9,11 +9,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadCore } from '../scripts/lib/render.mjs';
 import { plan, apply } from '../scripts/lib/fsops.mjs';
-import { doctor } from '../scripts/lib/doctor.mjs';
 import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 import { opencodeV2Adapter } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from '../scripts/lib/adapters/antigravity.mjs';
-import { vscodeCopilotAdapter, vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
+import { vscodeCopilotAdapter, vscodeUserDir, copilotHarnessFile } from '../scripts/lib/adapters/vscode-copilot.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = loadCore(ROOT);
@@ -23,23 +22,57 @@ const SECRET = 'team-secret-token-value-987654321';
 
 const tmp = (t) => {
   const home = fs.realpathSync(fs.mkdtempSync(j(os.tmpdir(), 'lean-730b-')));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  // The CLI writes its summary page and log after exiting; retry a removal that races those writes (ENOTEMPTY).
+  t.after(() => {
+    for (let i = 0; i < 20; i++) {
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+      if (!fs.existsSync(home)) return;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  });
   return home;
 };
 
 const custom = () => [{ name: 'team', command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }];
-const base = (home) => ({ home, core: CORE, profile: null, rules: 'rules\n', rulesPath: j(home, 'rules.md'), opts: { tools: ['serena', 'playwright'], privacy: 'standard', network: { outbound: 'on' }, customMcp: custom() } });
+const base = (home, opts = {}) => ({ home, core: CORE, profile: null, rules: 'rules\n', rulesPath: j(home, 'rules.md'), opts: { tools: ['serena', 'playwright'], privacy: 'standard', network: { outbound: 'on' }, customMcp: custom(), ...opts } });
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-// Each adapter names the JSON file that holds its MCP servers, the container key, and what one custom entry looks like.
+// Where each agent keeps its MCP entries, the container key, and the entry it should write.
 const FORMATS = [
-  { agent: 'claude', run: (h) => claudeAdapter(base(h)), file: (h) => j(h, '.claude', 'settings.json'), key: ['mcpServers'], entry: { command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } } },
-  { agent: 'opencode-v2', run: (h) => opencodeV2Adapter(base(h)), file: (h) => j(h, '.config', 'opencode', 'opencode.jsonc'), key: ['mcp', 'servers'], entry: { type: 'local', command: ['team-mcp', '--stdio'], environment: { TEAM_TOKEN: '${TEAM_TOKEN}' } } },
+  // Item 2: VS Code's Local harness expands `${env:VAR}` in args and env values.
+  { agent: 'vscode-copilot', run: (h) => vscodeCopilotAdapter(base(h)), file: (h) => j(vscodeUserDir(h), 'mcp.json'), key: ['servers'], entry: { type: 'stdio', command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${env:TEAM_TOKEN}' } } },
+  // Item 3: OpenCode 2 uses `{env:VAR}` in `environment` and in `command[]`.
+  { agent: 'opencode-v2', run: (h) => opencodeV2Adapter(base(h)), file: (h) => j(h, '.config', 'opencode', 'opencode.jsonc'), key: ['mcp', 'servers'], entry: { type: 'local', command: ['team-mcp', '--stdio'], environment: { TEAM_TOKEN: '{env:TEAM_TOKEN}' } } },
   { agent: 'antigravity', run: (h) => antigravityAdapter(base(h)), file: (h) => j(h, '.gemini', 'config', 'mcp_config.json'), key: ['mcpServers'], entry: { command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } } },
-  { agent: 'vscode-copilot', run: (h) => vscodeCopilotAdapter(base(h)), file: (h) => j(vscodeUserDir(h), 'mcp.json'), key: ['servers'], entry: { type: 'stdio', command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } } },
 ];
 
 const at = (value, key) => key.reduce((v, k) => (v && typeof v === 'object' ? v[k] : undefined), value);
+const keyed = (key, entry) => {
+  const out = {};
+  let o = out;
+  for (const k of key.slice(0, -1)) o = o[k] = {};
+  o[key.at(-1)] = { mine: entry };
+  return out;
+};
+
+// Item 1: Claude Code does not read `mcpServers` from settings.json; user-scope servers go through the CLI into ~/.claude.json.
+test('#730 claude: plans `claude mcp add-json` and its remove, never a settings.json mcpServers entry', () => {
+  const home = tmp(test);
+  const { actions, commands } = claudeAdapter(base(home));
+  const cmd = commands.find((c) => c.tool === 'custom-mcp' && c.desc.includes('team'));
+  assert.ok(cmd, 'one command per custom server');
+  const added = JSON.parse(cmd.run[0].at(-1));
+  assert.deepEqual(added, { type: 'stdio', command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } });
+  assert.deepEqual(cmd.run[0].slice(0, 5), ['claude', 'mcp', 'add-json', '--scope', 'user']);
+  assert.equal(cmd.run[0][5], 'team');
+  assert.deepEqual(cmd.undo, [['claude', 'mcp', 'remove', '--scope', 'user', 'team']]);
+  assert.deepEqual(cmd.skipIfOutput, { cmd: ['claude', 'mcp', 'get', 'team'], ok: true });
+  assert.equal(cmd.tool, 'custom-mcp', 'tagged so --remove-tools custom-mcp can undo it');
+  const settings = actions.find((a) => a.kind === 'json' && a.path === j(home, '.claude', 'settings.json'));
+  assert.ok(settings);
+  assert.deepEqual(settings.customMcp.map((s) => s.name), ['team'], 'the record keeps the declared names for --doctor');
+  assert.equal(settings.edits.some((e) => e.path[0] === 'mcpServers'), false, 'no settings.json mcpServers');
+});
 
 for (const f of FORMATS) {
   test(`#730 ${f.agent}: writes the custom server in its own format and keeps sibling entries`, () => {
@@ -47,7 +80,6 @@ for (const f of FORMATS) {
     const { actions } = f.run(home);
     const action = actions.find((a) => a.kind === 'json' && a.path === f.file(home));
     assert.ok(action, `${f.agent} plans a json action for its MCP file`);
-    // A hand-made entry with a different name is the user's: it must stay, before and after.
     const sibling = { command: 'other-mcp', args: ['x'] };
     fs.mkdirSync(path.dirname(f.file(home)), { recursive: true });
     fs.writeFileSync(f.file(home), JSON.stringify(keyed(f.key, sibling)));
@@ -58,26 +90,31 @@ for (const f of FORMATS) {
   });
 }
 
-function keyed(key, entry) {
-  const out = {};
-  let o = out;
-  for (const k of key.slice(0, -1)) o = o[k] = {};
-  o[key.at(-1)] = { mine: entry };
-  return out;
-}
-test('#730 vscode-copilot: the #782 Copilot harness file also gets the custom server', () => {
+test('#730 opencode-v2: an env ref inside an argument also becomes {env:VAR}', () => {
   const home = tmp(test);
-  const { actions } = vscodeCopilotAdapter(base(home));
-  const harness = actions.find((a) => a.kind === 'json' && a.path === j(home, '.copilot', 'mcp-config.json'));
-  assert.ok(harness, 'mcp-config.json planned');
+  const s = [{ name: 'team', command: 'team-mcp', args: ['--token', '${TEAM_TOKEN}'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }];
+  const { actions } = opencodeV2Adapter(base(home, { customMcp: s }));
   apply(plan(actions, [home]), j(home, '.lean-backups'), home);
-  const file = readJson(harness.path);
-  assert.deepEqual(file.mcpServers.team, { command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } });
-  assert.doesNotMatch(fs.readFileSync(harness.path, 'utf8'), /\$\{env:/, 'harness syntax is ${VAR}');
+  const entry = readJson(j(home, '.config', 'opencode', 'opencode.jsonc')).mcp.servers.team;
+  assert.deepEqual(entry.command, ['team-mcp', '--token', '{env:TEAM_TOKEN}']);
 });
 
+test('#730 vscode-copilot: the #782 Copilot harness file keeps ${VAR} where the profile mcp.json gets ${env:VAR}', () => {
+  const home = tmp(test);
+  const { actions } = vscodeCopilotAdapter(base(home));
+  const harness = actions.find((a) => a.kind === 'json' && a.path === copilotHarnessFile(j(home, '.copilot')));
+  assert.ok(harness, 'mcp-config.json planned');
+  apply(plan(actions, [home]), j(home, '.lean-backups'), home);
+  assert.deepEqual(readJson(harness.path).mcpServers.team, { command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } });
+  assert.doesNotMatch(fs.readFileSync(harness.path, 'utf8'), /\$\{env:/, 'harness syntax is ${VAR}');
+  assert.deepEqual(readJson(j(vscodeUserDir(home), 'mcp.json')).servers.team.env, { TEAM_TOKEN: '${env:TEAM_TOKEN}' });
+});
+
+// Item 9: a real-looking secret in the environment, and only `${VAR}` in the team file.
+// Item 10: Windows finds the VS Code user folder through %APPDATA%/%LOCALAPPDATA%, so both point into the temp home here;
+// every expected path below comes from the same helpers the engine uses (`vscodeUserDir`, `copilotHarnessFile`).
 function lean(h, args) {
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config') };
+  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), APPDATA: j(h, 'AppData', 'Roaming'), LOCALAPPDATA: j(h, 'AppData', 'Local'), TEAM_TOKEN: SECRET };
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
 }
 
@@ -86,16 +123,26 @@ const writeJson = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
 };
+const TEAM = (args = ['--stdio']) => ({ servers: [{ name: 'team', command: 'team-mcp', args, env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }] });
+const harnessFile = (h) => copilotHarnessFile(j(h, '.copilot'));
+// The doctor pads every item name to a column, so the item is `<status> <agent> mcp team` with spaces after it.
+const rowFor = (stdout, agent) => stdout.split('\n').find((l) => new RegExp(`^(ok|note|error|missing)\\s+${agent} mcp team\\s`).test(l));
+const noSecret = () => new RegExp(SECRET);
 
-test('#730 --update keeps the custom entry once and --uninstall removes only lean-added entries', () => {
+test('#730 --update refreshes a lean-owned entry, keeps a hand-made one, and --uninstall leaves only the hand-made one', () => {
   const h = tmp(test);
-  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }] });
-  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2,vscode-copilot', '--tools', 'serena']);
+  writeJson(defaultFile(h), TEAM(['--v1']));
+  const agents = 'opencode-v2,antigravity,vscode-copilot';
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', agents, '--tools', 'serena']);
   assert.equal(r0.status, 0, r0.stderr);
-  const claudeFile = j(h, '.claude', 'settings.json');
   const ocFile = j(h, '.config', 'opencode', 'opencode.jsonc');
+  const agFile = j(h, '.gemini', 'config', 'mcp_config.json');
   const codeFile = j(vscodeUserDir(h), 'mcp.json');
-  // A server the user added by hand stays theirs through update and uninstall.
+  const harness = harnessFile(h);
+  assert.deepEqual(readJson(agFile).mcpServers.team, { command: 'team-mcp', args: ['--v1'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }, 'the CLI reads Antigravity');
+
+  // A server the user added by hand stays theirs; one made under the SAME name as a lean entry is theirs only if lean
+  // never wrote it (the name is in the team file here, so lean owns `team` and only `mine` is hand-made).
   const withMine = (file, key) => {
     const data = readJson(file);
     let o = data;
@@ -103,38 +150,60 @@ test('#730 --update keeps the custom entry once and --uninstall removes only lea
     o[key.at(-1)] = { ...(o[key.at(-1)] ?? {}), mine: { command: 'mine-mcp', args: [] } };
     fs.writeFileSync(file, JSON.stringify(data, null, 2));
   };
-  withMine(claudeFile, ['mcpServers']);
   withMine(ocFile, ['mcp', 'servers']);
+  withMine(agFile, ['mcpServers']);
   withMine(codeFile, ['servers']);
-  assert.ok(readJson(claudeFile).mcpServers.team, 'claude got the team server');
+  withMine(harness, ['mcpServers']);
 
+  // The team file changes: --update must move our own entries, not keep yesterday's args.
+  writeJson(defaultFile(h), TEAM(['--v2']));
   const r1 = lean(h, ['--update', '--yes', '--no-exec']);
   assert.equal(r1.status, 0, r1.stderr);
-  assert.deepEqual(readJson(claudeFile).mcpServers.team, { command: 'team-mcp', args: [], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } });
-  assert.deepEqual(readJson(ocFile).mcp.servers.team.command, ['team-mcp']);
-  assert.ok(readJson(codeFile).servers.team);
+  assert.deepEqual(readJson(ocFile).mcp.servers.team.command, ['team-mcp', '--v2'], 'opencode updated');
+  assert.deepEqual(readJson(agFile).mcpServers.team.args, ['--v2'], 'antigravity updated');
+  assert.deepEqual(readJson(codeFile).servers.team.args, ['--v2'], 'vscode profile updated');
+  assert.deepEqual(readJson(harness).mcpServers.team.args, ['--v2'], 'vscode harness updated');
+  for (const [file, key] of [[ocFile, ['mcp', 'servers']], [agFile, ['mcpServers']], [codeFile, ['servers']], [harness, ['mcpServers']]]) {
+    assert.deepEqual(at(readJson(file), [...key, 'mine']), { command: 'mine-mcp', args: [] }, `${file}: the hand-made entry is kept`);
+  }
 
   const r2 = lean(h, ['--uninstall', '--yes', '--no-exec']);
   assert.equal(r2.status, 0, r2.stderr);
-  assert.equal(readJson(claudeFile).mcpServers.team, undefined, 'claude: our entry removed');
   assert.equal(readJson(ocFile).mcp?.servers?.team, undefined, 'opencode: our entry removed');
-  assert.equal(readJson(codeFile).servers?.team, undefined, 'vscode: our entry removed');
-  assert.ok(readJson(claudeFile).mcpServers.mine, 'claude: the user entry stays');
+  assert.equal(readJson(agFile).mcpServers?.team, undefined, 'antigravity: our entry removed');
+  assert.equal(readJson(codeFile).servers?.team, undefined, 'vscode profile: our entry removed');
+  assert.equal(readJson(harness).mcpServers?.team, undefined, 'vscode harness: our entry removed');
   assert.ok(readJson(ocFile).mcp.servers.mine, 'opencode: the user entry stays');
+  assert.ok(readJson(agFile).mcpServers.mine, 'antigravity: the user entry stays');
   assert.ok(readJson(codeFile).servers.mine, 'vscode: the user entry stays');
+  assert.ok(readJson(harness).mcpServers.mine, 'the harness: the user entry stays');
 });
 
-test('#730 --doctor reports the declared custom servers without printing env values', () => {
+// A name lean never wrote is the user's: --update leaves its value alone even when the team file picks that name.
+test('#730 a hand-made entry under a team name is kept on --update', () => {
   const h = tmp(test);
-  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }] });
+  const ocFile = j(h, '.config', 'opencode', 'opencode.jsonc');
+  writeJson(ocFile, { mcp: { servers: { team: { type: 'local', command: ['their-own'] } } } });
+  writeJson(defaultFile(h), TEAM());
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'serena']);
+  assert.equal(r0.status, 0, r0.stderr);
+  assert.deepEqual(readJson(ocFile).mcp.servers.team, { type: 'local', command: ['their-own'] }, 'install keeps it');
+  writeJson(defaultFile(h), TEAM(['--v2']));
+  const r1 = lean(h, ['--update', '--yes', '--no-exec']);
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.deepEqual(readJson(ocFile).mcp.servers.team, { type: 'local', command: ['their-own'] }, 'update keeps it too');
+});
+
+test('#730 --doctor reports the custom servers for claude and vscode-copilot, never an env value', () => {
+  const h = tmp(test);
+  writeJson(defaultFile(h), TEAM());
   const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude,vscode-copilot']);
   assert.equal(r0.status, 0, r0.stderr);
   const ok = lean(h, ['--doctor', '--no-mcp']);
-  assert.doesNotMatch(ok.stdout + ok.stderr, new RegExp(SECRET), 'a secret never reaches the doctor output');
-  assert.match(ok.stdout, /claude\s+mcp team/, 'claude row names the declared server');
-  // One row per agent; both files VS Code Copilot reads (profile mcp.json and the #782 harness file) count.
-  const vscodeRow = ok.stdout.split('\n').find((l) => /vscode\s+mcp team/.test(l));
-  assert.match(vscodeRow ?? '', /^ok\s/, 'the vscode custom server row is ok');
+  assert.doesNotMatch(ok.stdout + ok.stderr, noSecret(), 'a secret never reaches the doctor output');
+  assert.match(rowFor(ok.stdout, 'claude') ?? '', /^note\s+claude mcp team\s/, 'claude row names the declared server');
+  const vscodeRow = rowFor(ok.stdout, 'vscode');
+  assert.match(vscodeRow ?? '', /^ok\s/, 'the vscode row is ok');
   assert.match(vscodeRow, /mcp-config\.json/, 'both files VS Code Copilot reads are named');
 
   // Deleting the entry by hand must show up as a missing server.
@@ -143,12 +212,43 @@ test('#730 --doctor reports the declared custom servers without printing env val
   delete data.servers.team;
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
   const gone = lean(h, ['--doctor', '--no-mcp']);
-  const goneRow = gone.stdout.split('\n').find((l) => /vscode\s+mcp team/.test(l));
-  assert.match(goneRow ?? '', /^(note|error|missing)\s/, 'doctor reports the declared server is gone');
-  assert.match(goneRow, /missing from .*mcp\.json/, 'the row names the file the server is missing from');
-  assert.doesNotMatch(gone.stdout + gone.stderr, new RegExp(SECRET));
-  // The settings record keeps the declared names, and never an expanded env value.
-  const saved = JSON.parse(fs.readFileSync(j(h, '.config', 'lean-agents', 'state.json'), 'utf8'));
-  assert.deepEqual(saved.files.find((f) => f.customMcp)?.customMcp.map((s) => s.name), ['team']);
-  assert.doesNotMatch(JSON.stringify(saved), new RegExp(SECRET), 'state.json holds "<set>", not the secret');
+  assert.match(rowFor(gone.stdout, 'vscode') ?? '', /^(note|error|missing)\s/, 'doctor reports the declared server is gone');
+  assert.doesNotMatch(gone.stdout + gone.stderr, noSecret());
+  // The record keeps the declared names and "<set>", never the expanded value.
+  const state = fs.readFileSync(j(h, '.config', 'lean-agents', 'state.json'), 'utf8');
+  assert.deepEqual(JSON.parse(state).files.find((f) => f.customMcp)?.customMcp.map((s) => s.name), ['team']);
+  assert.match(state, /"TEAM_TOKEN": "<set>"/);
+  assert.doesNotMatch(state, noSecret(), 'state.json holds "<set>", not the secret');
+  for (const file of [harnessFile(h), j(vscodeUserDir(h), 'mcp.json'), defaultFile(h)]) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), noSecret(), `${file} holds "\${VAR}", not the secret`);
+  }
+});
+
+// Items 7 and 8: doctor reads the declared servers for every selected agent, and a deleted target file is not ok.
+test('#730 --doctor covers opencode-v2 and antigravity, and a deleted config file is not ok', () => {
+  const h = tmp(test);
+  writeJson(defaultFile(h), TEAM());
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'opencode-v2,antigravity', '--tools', 'serena']);
+  assert.equal(r0.status, 0, r0.stderr);
+  const ok = lean(h, ['--doctor', '--no-mcp']);
+  assert.match(rowFor(ok.stdout, 'opencode-v2') ?? '', /^ok\s/, 'opencode-v2 row is ok');
+  assert.match(rowFor(ok.stdout, 'antigravity') ?? '', /^ok\s/, 'antigravity row is ok');
+  assert.doesNotMatch(ok.stdout + ok.stderr, noSecret());
+
+  // A target file the user deleted: the server cannot be there, so the row is not ok.
+  const agFile = j(h, '.gemini', 'config', 'mcp_config.json');
+  fs.rmSync(agFile);
+  const gone = lean(h, ['--doctor', '--no-mcp']);
+  const row = rowFor(gone.stdout, 'antigravity') ?? '';
+  assert.match(row, /^note\s/, 'not ok');
+  assert.match(row, /mcp_config\.json/, 'names the file that is gone');
+});
+
+// The command record only lands in state.json when commands run, so here the adapter's own plan is what --uninstall undoes
+// (the real run is covered by the update/uninstall test above for the JSON files).
+test('#730 claude: the undo removes the server from the user scope', () => {
+  const home = tmp(test);
+  const { commands } = claudeAdapter(base(home));
+  const cmd = commands.find((c) => c.tool === 'custom-mcp' && c.desc.includes('team'));
+  assert.deepEqual(cmd.undo, [['claude', 'mcp', 'remove', '--scope', 'user', 'team']]);
 });
