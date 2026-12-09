@@ -19,18 +19,18 @@ if [ "$target" = opencode-v2 ]; then trap 'opencode service stop >/dev/null 2>&1
 
 node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$target" --no-tools --terminal both \
   --privacy standard --lang en --profile github-copilot </dev/null 2>&1 | tee "$HOME/install.txt"
-refute grep -qE '^ *! ' "$HOME/install.txt"
+# The runner has no Orca app, so its CLI is missing and Orca's skills are skipped with one warning (#728); any other warning fails.
+grep -q '^! Orca skills skipped: the .orca. CLI was not found' "$HOME/install.txt"
+if grep -E '^ *! ' "$HOME/install.txt" | grep -qv 'Orca skills skipped'; then echo "unexpected warning in install output" >&2; exit 1; fi
 
 case "$target" in
   claude)
     claude plugin list 2>&1 | tee "$HOME/plugins.txt"
     grep -q 'warp@claude-code-warp' "$HOME/plugins.txt"
-    test -f "$HOME/.claude/skills/orca-cli/SKILL.md"
     ;;
   *)
     opencode debug config > "$HOME/resolved.txt" 2>&1
     grep -q '@warp-dot-dev/opencode-warp' "$HOME/resolved.txt"
-    test -f "$HOME/.agents/skills/orca-cli/SKILL.md"
     ;;
 esac
 
