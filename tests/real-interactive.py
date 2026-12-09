@@ -1,6 +1,7 @@
 # Drives the interactive installer in a real pseudo-terminal: menus, keystrokes, then a dry-run plan.
 # Usage: python3 tests/real-interactive.py  (temporary HOME, --no-exec, --dry-run; changes nothing)
 import fcntl
+import json
 import os
 import pty
 import re
@@ -13,9 +14,12 @@ import termios
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Context Mode 2 needs Node 24.15+; below that the engine skips it (no nvm here), so there is no Bun question either.
+# Context Mode 2 needs the Node floor core/pins.json declares; below it the engine skips it (no nvm here), so there is no
+# Bun question either. Read the pin so a floor bump does not silently turn this script's assertions into dead text.
+with open(os.path.join(ROOT, "core", "pins.json"), encoding="utf-8") as pins_file:
+    context_mode_node = re.search(r"\d+\.\d+\.\d+", json.load(pins_file)["pins"]["context-mode"]["node"]).group(0)
 node_version = tuple(int(n) for n in subprocess.check_output(["node", "--version"], text=True).strip().lstrip("v").split("."))
-context_mode = node_version >= (24, 15, 0)
+context_mode = node_version >= tuple(int(n) for n in context_mode_node.split("."))
 home = tempfile.mkdtemp(prefix="lean-tty-")
 argv = ["node", os.path.join(ROOT, "scripts", "lean.mjs"), "--home", home, "--no-exec", "--dry-run", "--agents", "claude"]
 
@@ -88,7 +92,7 @@ print(text)
 assert code == 0, "installer exited with an error"
 assert ("tools: rtk, context-mode, serena" if context_mode else "tools: rtk, serena") in text, "serena was not picked from the menu"
 if not context_mode:
-    assert "context-mode needs Node >=24.15.0, found" in text, "the Context Mode skip line is missing"
+    assert f"context-mode needs Node >={context_mode_node}, found" in text, "the Context Mode skip line is missing"
 assert "network: telemetry off, autoUpdate off, outbound off" in text, "the all-off preset was not picked"
 if context_mode:
     assert "bun: on" in text, "Bun was not preselected on"

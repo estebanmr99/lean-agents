@@ -38,14 +38,27 @@ export function clients(home) {
   const oc = configPath(j(configHome(home), 'opencode'));
   const code = vscodeUserDir(home);
   const insiders = vscodeUserDir(home, 'Code - Insiders');
-  return [
+  const copilot = envDir(home, 'COPILOT_HOME', j(home, '.copilot'));
+  // #782: --doctor runs from the home, so a project file is read as .mcp.json in the current folder (only when it holds lean servers).
+  const project = j(process.cwd(), '.mcp.json');
+  const harness = [{ client: 'copilot-harness', file: j(copilot, 'mcp-config.json'), keyPath: ['mcpServers'] }, ...(projectHasLeanServers(project) ? [{ client: 'copilot-harness-project', file: project, keyPath: ['mcpServers'] }] : [])];
+  const list = [
     { client: 'claude', file: j(home, '.claude.json'), keyPath: ['mcpServers'] },
     { client: 'cursor', file: j(home, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] },
     { client: 'vscode', file: j(code, 'mcp.json'), keyPath: ['servers'] },
     { client: 'vscode-insiders', file: j(insiders, 'mcp.json'), keyPath: ['servers'] },
+    ...harness,
     { client: 'opencode', file: oc, keyPath: ['mcp', 'servers'] },
     { client: 'antigravity', file: j(home, '.gemini', 'config', 'mcp_config.json'), keyPath: ['mcpServers'] },
   ];
+  return list;
+}
+
+// A .mcp.json is shared with the team, so doctor reads it only when it holds a server lean-agents writes there.
+function projectHasLeanServers(file) {
+  let json;
+  try { json = parse(fs.readFileSync(file, 'utf8'), [], { allowTrailingComma: true }); } catch { return false; }
+  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].some((name) => json?.mcpServers?.[name]);
 }
 
 const VERSION_DIR = /[\\/]v(\d+\.\d+\.\d+)(?=[\\/])/;
@@ -85,6 +98,10 @@ export function pinOf(argv) {
   return null;
 }
 
+// A package argument without its version: `@scope/pkg@1.2` -> `@scope/pkg`, `foo@stable` -> `foo`, `pkg==1.0` -> `pkg`. A
+// leading `@foo` token stays whole (`$1` keeps the char before it). A URL or VCS spec (`https://…`, `git+https://…@<sha>`)
+// is a different target per ref, so it is kept whole: two refs are two servers, the same URL twice is one.
+const pkgKey = (a = '') => (a.includes('://') || a.startsWith('git+') ? a : a.replace(/(.)(@[^@/]*|[=<>~!]=.*)$/, '$1'));
 // What an MCP entry starts: its pin, else the npx/bunx/uvx package without a version, else its URL. null: not comparable.
 // A package with no pin keeps its arguments in the key: another folder or URL is another server.
 function serverKey({ command, url }) {
@@ -98,7 +115,7 @@ function serverKey({ command, url }) {
     const from = argv.findIndex((a) => (runner === 'uvx' ? ['--from'] : ['-p', '--package']).includes(a));
     const valued = runner === 'uvx' ? ['-p', '--python', '--with'] : [];
     const at = from > 0 ? from + 1 : argv.findIndex((a, n) => n > 0 && !a.startsWith('-') && !valued.includes(argv[n - 1]));
-    const pkg = at > 0 ? argv[at]?.replace(/(.)(@[^/@]*|[=<>~!]=.*)$/, '$1') : null;
+    const pkg = at > 0 ? pkgKey(argv[at]) : null;
     return pkg ? JSON.stringify([pkg, ...argv.slice(at + 1)]) : null;
   }
   return null;
@@ -127,7 +144,7 @@ export function classify(launch, pinKey) {
   return { status, range, fragile: FRAGILE.has(launch.style) };
 }
 
-export function mcpLaunches(home, opts = {}) {
+export function mcpLaunches(home, { launch = launchOf, ...opts } = {}) {
   const seen = new Set();
   const out = [];
   for (const { client, file, keyPath } of clients(home)) {
@@ -136,10 +153,10 @@ export function mcpLaunches(home, opts = {}) {
       const id = `${file}\0${s.name}`;
       if (!pin || seen.has(id)) continue;
       seen.add(id);
-      const launch = launchOf(s.command, opts);
+      const found = launch(s.command, opts);
       const ai = s.command.indexOf('--agent');
       const hasAgent = ai >= 0 && CTX_AGENT_IDS.includes(s.command[ai + 1]);
-      out.push({ client, name: s.name, file, pin, launch, hasAgent, ...classify(launch, pin) });
+      out.push({ client, name: s.name, file, pin, launch: found, hasAgent, ...classify(found, pin) });
     }
   }
   return out;

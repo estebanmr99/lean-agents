@@ -33,7 +33,29 @@ const TOML_END = '# lean-agents:end';
 const FORMAT = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } };
 
 export const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
-const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+// What a path holds, without following it: a link by its target, a file by its bytes, a folder by every file under it (#728: Orca
+// installs skills as folders of files, and only an unchanged copy is lean-agents' to remove).
+export function digestPath(p, lstat = fs.lstatSync) {
+  let stat;
+  try { stat = lstat(p); } catch { return null; } // a path that is gone (or a dangling link Windows refuses) is simply not there
+  if (stat.isSymbolicLink()) return `link:${fs.readlinkSync(p)}`;
+  if (stat.isFile()) return `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}`;
+  const hash = crypto.createHash('sha256');
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const f = path.join(d, e.name);
+      hash.update(`${e.name}\0`);
+      if (e.isDirectory()) walk(f); else if (e.isSymbolicLink()) hash.update(fs.readlinkSync(f)); else hash.update(fs.readFileSync(f));
+    }
+  };
+  walk(p);
+  return `sha256:${hash.digest('hex')}`;
+}
+
+// Only a regular file's text: a recorded Orca skill folder (#728) exists but cannot be read as text (EISDIR).
+const read = (p) => {
+  try { return fs.lstatSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null; } catch { return null; }
+};
 
 // The mark counts only in the first lines (a skill's frontmatter pushes it past line 5), so a user file that merely mentions it stays theirs.
 const OWNED_LINES = 10;
@@ -89,6 +111,15 @@ export function unsafe(target, roots) {
   if (!roots?.length) return null;
   const dir = path.dirname(path.resolve(target));
   return roots.filter(Boolean).some((r) => isInside(dir, r)) ? null : 'outside home and project';
+}
+
+// The same question for a copy or link Orca wrote (#728), which --uninstall removes whole. A link is judged by where it sits,
+// never by its target (it may dangle; removing it does not follow it). A root, or a folder holding one, is never removed.
+export function unsafeSkill(target, roots) {
+  const abs = path.resolve(target);
+  const all = (roots ?? []).filter(Boolean).map((r) => path.resolve(r));
+  if (all.some((r) => r === abs || (!isLink(abs) && isInside(r, abs)))) return 'a root folder';
+  return all.some((r) => isInside(path.dirname(abs), r)) ? null : 'outside home and project';
 }
 
 // Backups can hold secrets from the user's config: owner-only files in owner-only dirs.
@@ -269,6 +300,8 @@ export function revertJsonEdits(text, applied) {
   // Drop containers lean-agents created that are now empty.
   const parents = applied.flatMap((e) => e.createdParents ?? []).sort((a, b) => b.length - a.length);
   for (const p of parents) {
+    // A keepEmpty container (the Copilot harness rejects a file without mcpServers) is not dropped as our leftover.
+    if (applied.some((e) => e.keepEmpty?.some((key) => samePath(key, p)))) continue;
     const v = getAt(text, p);
     const empty = Array.isArray(v) ? v.length === 0 : v && typeof v === 'object' && Object.keys(v).length === 0;
     if (empty) text = applyEdits(text, modify(text, p, undefined, FORMAT));
@@ -510,7 +543,9 @@ export function apply(planned, backupDir, home, roots = [home], entries = []) {
     const kept = p.inherit;
     const made = kept ? { created: !!kept.created, backup: kept.backup ?? null, dirs: kept.dirs ?? dirs } : { created: p.before === null, backup, dirs };
     entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: kept?.noRestore || p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
-    fs.writeFileSync(p.path, p.after);
+    // applied comes from plan() before keepEmpty is known: carry it onto every edit so revertJsonEdits keeps the container.
+    for (const e of entries.at(-1).applied ?? []) if (p.keepEmpty && e.keepEmpty !== p.keepEmpty) e.keepEmpty = p.keepEmpty;
+    fs.writeFileSync(p.path, p.after, p.kind === 'file' ? { mode: 0o600 } : undefined);
   }
   return entries;
 }
@@ -522,8 +557,8 @@ function removeEmptyDirs(dirs = []) {
 
 // Why a retired file must stay on disk, or null. Only a regular file with our mark and the text we wrote goes (#622).
 export function retireKeep(file, entries) {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
+  let stat;
+  try { stat = fs.lstatSync(file); } catch { return null; }
   if (stat.isSymbolicLink()) return unsafe(file);
   if (!stat.isFile()) return 'not a regular file';
   let now;
@@ -557,7 +592,7 @@ export function retireOwned(entries, names, keyPaths = []) {
     const blocked = unsafe(e.path);
     if (blocked) { kept.set(e.path, blocked); return e; }
     const now = read(e.path);
-    const mine = e.applied.filter((a) => claimed(a) && (now === null || !keyed(a) || isDeepStrictEqual(getAt(now, a.path), a.value)));
+    const mine = e.applied.filter((a) => claimed(a) && (now === null || isDeepStrictEqual(getAt(now, a.path), a.value)));
     const rest = e.applied.filter((a) => !claimed(a));
     if (now === null) return { ...e, applied: rest };
     if (!before.has(e.path)) before.set(e.path, now);
@@ -622,6 +657,20 @@ export function undo(entries, roots = []) {
   for (let i = entries.length - 1; i >= 0; i--) {
     if (consumed.has(i)) continue;
     let e = entries[i];
+    // #728: an Orca skill row is a folder or a link Orca wrote, kept only while its digest matches (lean.mjs drops the others).
+    if (e.kind === 'orca-skill') {
+      // --force moved the copy that was there before into Orca's backup folder: say where, once.
+      const backups = e.action === 'replace' && e.home ? path.join(e.home, '.agents', '.orca-skill-backups') : null;
+      const original = () => { if (backups && fs.existsSync(backups) && !report.some(([, p]) => p === backups)) report.push(['your original is in', backups]); };
+      const blocked = unsafeSkill(e.path, roots);
+      const now = digestPath(e.path);
+      if (blocked) report.push([blocked === 'a root folder' ? 'left (root folder)' : 'left (outside home)', e.path]);
+      else if (now === null) { removeEmptyDirs(e.dirs); original(); continue; } // gone already: nothing to take back
+      else if (now !== e.hash) report.push(['left (you edited it)', e.path]);
+      else { fs.rmSync(e.path, { recursive: true, force: true }); report.push(['removed', e.path]); removeEmptyDirs(e.dirs); }
+      original();
+      continue;
+    }
     const blocked = unsafe(e.path, roots);
     if (blocked) { report.push(['left (symlink)', e.path]); continue; }
     const now = read(e.path);
@@ -643,20 +692,22 @@ export function undo(entries, roots = []) {
       report.push(['restored', e.path]);
     } else if (e.kind === 'json') {
       let text = revertJsonEdits(now, e.applied ?? []);
+      // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
+      for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       const left = parse(text, [], { allowTrailingComma: true });
-      if (e.created && left && typeof left === 'object' && !Object.keys(left).length) {
+      if (e.created && !e.keepEmpty?.length && left && typeof left === 'object' && !Object.keys(left).length) {
         fs.rmSync(e.path);
         report.push(['removed', e.path]);
         removeEmptyDirs(e.dirs);
         continue;
       }
-      // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
-      for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       fs.writeFileSync(e.path, text);
       report.push(['reverted our keys', e.path]);
     } else if (e.kind === 'block') {
       fs.writeFileSync(e.path, removeBlock(now, e.id));
       report.push(['removed our block', e.path]);
+    } else if (untouched && e.backup && !e.noRestore) {
+      report.push(['left (backup missing)', e.path]);
     } else {
       report.push(['left (you edited it)', e.path]);
     }

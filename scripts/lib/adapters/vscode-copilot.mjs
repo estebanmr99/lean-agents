@@ -5,10 +5,9 @@ import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
+import { winAppData } from '../trust.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
-
-const REAL_HOME = os.homedir();
 
 const TOOLS = {
   'read-only': ['read', 'search'],
@@ -16,10 +15,14 @@ const TOOLS = {
   'read-write': null,
 };
 
-export function renderCopilotAgent(agent, profile, web) {
+// Web tools are dropped when other outbound calls are off; an older two-argument call keeps them on.
+export function renderCopilotAgent(agent, profile, web = true) {
   const tier = tierFor(profile, agent.name, agent.tier);
   const model = modelFor(profile, tier)?.model.replace('github-copilot/', '');
-  const tools = TOOLS[agent.access] && [...TOOLS[agent.access], ...(agent.name === 'research' && web ? ['web'] : [])];
+  // A read-write agent inherits every tool, so with outbound off it lists the documented aliases without `web`
+  // (code.visualstudio.com/docs/agents/reference/custom-agent-file-reference); with outbound on it inherits all.
+  const base = !web && agent.access === 'read-write' ? ['execute', 'read', 'edit', 'search', 'todo'] : TOOLS[agent.access];
+  const tools = base && [...base, ...(agent.name === 'research' && web ? ['web'] : [])];
   const lines = ['---', `# ${OWNED_MARK} (tier: ${tier})`, `name: ${agent.name}`, `description: ${agent.description}`];
   if (model) lines.push(`model: ${model}`);
   if (tools) lines.push(`tools: ${JSON.stringify(tools)}`);
@@ -38,8 +41,7 @@ export const skills = (tool, desc, repo, names) => ({
 export function vscodeUserDir(home, edition = 'Code') {
   if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', edition, 'User');
   if (process.platform !== 'win32') return path.join(configHome(home), edition, 'User');
-  const appData = home === REAL_HOME && process.env.APPDATA ? process.env.APPDATA : path.join(home, 'AppData', 'Roaming');
-  return path.join(appData, edition, 'User');
+  return path.join(winAppData({ home, env: process.env }), edition, 'User');
 }
 
 export function vscodeUserDirs(home) {
@@ -54,6 +56,42 @@ export function vscodeServers(core, tools) {
   return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
     return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy);
   });
+}
+
+// #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
+// `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
+// (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
+// `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
+// read the user's home, not the fake one.
+export function copilotHarnessServers(core, tools, home) {
+  // Resolved, so a HOME with a trailing or doubled slash still matches the joined paths.
+  const root = home && process.platform !== 'win32' && path.resolve(home) === path.resolve(os.homedir()) ? path.resolve(home) : null;
+  // VS Code's `${env:NAME}` is the harness's `${NAME}`, in every string including env values and headers.
+  const port = (v) => {
+    if (typeof v === 'string') return v.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, '${$1}').replace(root && new RegExp(`^${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\\\/])`), '${HOME}');
+    if (Array.isArray(v)) return v.map(port);
+    return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, port(x)])) : v;
+  };
+  // localServer hands back an argv array; mcpEdit passes it whole to the shape, so an argument with a space stays one.
+  return vscodeServers(core, tools).map((e) => {
+    // No `type`; a field without a value is not written. VS Code's `type` is not the argv shape dcp passes; env and
+    // headers live on the core's server entry, so carry them over.
+    const carried = { env: core.mcp[e.path[1]]?.env, headers: core.mcp[e.path[1]]?.headers };
+    const shape = ({ type, ...rest }) => Object.fromEntries(Object.entries({ ...rest, ...carried }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, port(v)]));
+    // A legacy entry keeps its own shape so isLegacy still matches it; only command/args entries are translated.
+    const legacy = ({ type, ...rest }) => (Array.isArray(rest.args) ? shape(rest) : rest);
+    return {
+      path: ['mcpServers', ...e.path.slice(1)],
+      value: shape(e.value),
+      mode: e.mode,
+      legacy: e.legacy?.map(legacy),
+      restorePrevious: e.restorePrevious,
+    };
+  });
+}
+
+export function copilotHarnessFile(dir) {
+  return path.join(dir, 'mcp-config.json');
 }
 
 export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCommand }) {
@@ -82,5 +120,8 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
       });
     }
   }
+  // The Copilot harness reads its own file; keep the container so a file we created stays valid after --uninstall.
+  const harness = copilotHarnessServers(core, tools, home);
+  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
   return { actions, commands };
 }

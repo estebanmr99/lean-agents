@@ -49,6 +49,8 @@ npx lean-agents@latest --uninstall   # deshace todo lo que lean-agents cambió
 
 Tras cada instalación o actualización se abre en tu navegador una página de resumen corta (`summary.html` en `~/.config/lean-agents`): qué se configuró y cómo usarlo. No se abre en CI, con `--json` ni en un dry run.
 
+Los skills `lean-update` y `setup-doctor` se instalan con cada instalación para cada agente elegido, fijados a la etiqueta del lanzamiento. `setup-doctor` lee `--doctor --json` y propone arreglos exactos; `--uninstall` elimina ambos.
+
 <img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
 
 <img src="docs/assets/demo-uninstall.gif" alt="Desinstalación: lean-agents revierte todo lo que cambió" width="720">
@@ -131,10 +133,10 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--no-core` | Omite `rtk` y `context-mode`; instala solo las `--tools` indicadas |
 | `--privacy standard\|strict` | Igual que `--network on` (`standard`) o `--network off` (`strict`) |
 | `--network on\|off` | Preajuste de telemetría, auto-updates y otras llamadas salientes |
-| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red |
+| `--telemetry`, `--auto-update`, `--outbound` `on\|off` | Anula una sola categoría de red. `--outbound off` también deniega las herramientas web de cada harness: Claude Code, OpenCode 2 y Antigravity CLI (denegación en la sesión principal de `read_url` y `execute_url`; su `search_web` no tiene denegación documentada y queda abierto), y el agente `debug` de VS Code Copilot, que lista sus herramientas sin web. Cursor no documenta una denegación web. Volver a activar outbound mantiene estas reglas de denegación hasta `--uninstall`. Algunos puntos solo están documentados, no probados en una sesión real: la denegación de OpenCode 2, la sesión principal de Antigravity y la lista del agente `debug` de VS Code Copilot (cada uno marcado **VERIFY** en `docs/compatibility.md`) |
 | `--profile <nombre>` | Perfil de modelos para OpenCode 2 (`github-copilot` o `none`). Con `none`, pon `model` en cada subagente (`agents.<name>.model` en `~/.config/opencode/opencode.jsonc`). Cualquier otro nombre, también uno guardado al usar `--update`, termina con código 1 sin cambiar nada |
 | `--lang en\|es` | Idioma de reglas y respuestas |
-| `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes |
+| `--terminal warp\|orca\|both\|none` | Integraciones de agente para una terminal que ya tienes (Orca: sus skills `orca-cli`, `orchestration` y `orca-computer-use` con `orca skills install`; versión mínima de Orca CLI **VERIFY**, opciones comprobadas en 1.4.269) |
 | `--install-terminal warp\|orca\|both` | Experimental: además instala la app (macOS y Windows; versión fijada y SHA256 verificado, salvo Warp en macOS con el cask de Homebrew) y la mantiene al día con `--update` |
 | `--install-harness claude,opencode-v2,antigravity` | Experimental: opta por instalar harnesses ausentes con sus pins (instalador nativo de Claude Code, zip de release de OpenCode 2 verificado con SHA256, Antigravity CLI) y configurarlos; solo los binarios que lean-agents posee se actualizan o eliminan |
 | `--ponytail-mode lite\|full\|ultra\|off` | Modo por defecto de Ponytail (por defecto: `lite`). Solo se escribe con `opencode-v2`: fija `defaultMode` en `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` en Windows) si aún no existe; un modo que ya elegiste se respeta |

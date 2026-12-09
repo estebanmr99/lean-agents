@@ -1,10 +1,10 @@
 # Protect `main` with required checks
 
 CI never changes repository settings. The maintainer runs this once (needs admin rights on the repo).
-`tests/branch-protection.test.mjs` fails if the check names below are not job names in `.github/workflows/ci.yml` or `secret-scan.yml`:
+`tests/branch-protection.test.mjs` fails if the check names below are not job names in `.github/workflows/ci.yml` or `secret-scan.yml`. Run the commands below from this repo clone; `gh` fills `{owner}/{repo}` from the `origin` remote, so no repo slug is hardcoded:
 
 ```bash
-gh api -X PUT repos/estebanmr99/lean-agents/branches/main/protection --input - <<'JSON'
+gh api -X PUT repos/{owner}/{repo}/branches/main/protection --input - <<'JSON'
 {
   "required_status_checks": {
     "strict": false,
@@ -25,12 +25,12 @@ gh api -X PUT repos/estebanmr99/lean-agents/branches/main/protection --input - <
 JSON
 ```
 
-To read the live list: `gh api repos/<owner>/<repo>/branches/main/protection/required_status_checks -q .contexts` (checked 2026-12-08).
+To read the live list: `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks -q .contexts` (checked 2026-12-08).
 
 - `scan` is the job of the **Secret scan** workflow (GitHub names a check after its job).
 - A conditional job that GitHub skips (`if:` false) counts as passing for its required check, so a skipped `real-*` job does not block a PR. (VERIFY against the current GitHub docs.)
 - Add a check here only after the job has been stable for a week.
-- Undo: `gh api -X DELETE repos/estebanmr99/lean-agents/branches/main/protection`.
+- Undo: `gh api -X DELETE repos/{owner}/{repo}/branches/main/protection`.
 
 ## Require review from Code Owners (owner action)
 
@@ -44,4 +44,4 @@ The same switch in the API is `required_pull_request_reviews.require_code_owner_
 
 Caveat: GitHub does not let a PR author approve their own PR. With one owner, a code-owner review blocks every PR unless you add a second reviewer or allow admin bypass. Decide that before you turn it on.
 
-To check the file: `gh api repos/estebanmr99/lean-agents/codeowners/errors` should return an empty list.
+To check the file: `gh api repos/{owner}/{repo}/codeowners/errors` should return an empty list.

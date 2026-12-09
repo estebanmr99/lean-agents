@@ -13,6 +13,8 @@ Thanks for helping. The full design is in [docs/SPEC.md](docs/SPEC.md); read its
 
 [AGENTS.md](AGENTS.md) has the full table of commands, including the real-binary checks that CI runs.
 
+CI runs in two tiers: every pull request runs `lint`, `test`, `release-build` and the secret scan; the real-binary jobs (`real-macos`, `real-windows`) run only when a pull request targets `main` or carries the `ci:full` label. A push to `main` and a manual (`workflow_dispatch`) run always run everything. Outside the full tier the `real-macos` and `real-windows` jobs are skipped, and GitHub counts a skipped job as passing for its required check.
+
 ## Ground rules
 
 - **No private data.** No personal usernames or home paths (use `~`, `$HOME`, `%USERPROFILE%`), company names or internal tools, cloud project IDs, emails, keys or tokens.
@@ -26,7 +28,7 @@ Thanks for helping. The full design is in [docs/SPEC.md](docs/SPEC.md); read its
 
 ## Issues and labels
 
-Pick a form when you open an issue (bug, feature, update finding, agent support); vulnerabilities go through [SECURITY.md](SECURITY.md), not an issue. Maintainers add a `priority:` (p0 to p2) and an `area:` label when triaging. `bash scripts/labels.sh` creates the label set.
+Pick a form when you open an issue (bug, feature, update finding, agent support); vulnerabilities go through [SECURITY.md](SECURITY.md), not an issue. Maintainers add a `priority:` (p0 to p2) and an `area:` label when triaging. The label set is defined in the repository's GitHub settings.
 
 ## Private denylist
 
@@ -38,14 +40,14 @@ Open an "Agent support" issue first with links to the agent's docs for global in
 
 1. Add an adapter at `scripts/lib/adapters/<agent>.mjs`. It returns `{ actions, commands }`; use the existing adapters as the pattern (see [SPEC section 6](docs/SPEC.md#6-subagents-and-adapters)).
 2. `agents/<agent>/` holds documentation only; do not put code there.
-3. Touch the tests: `tests/engine.test.mjs` for the engine behavior and `tests/agent-install.test.mjs` for the install flow. Add a `tests/real-<agent>.sh` check and its CI job for real binaries.
+3. Touch the tests: `tests/engine.test.mjs` for engine behavior; add a `tests/real-<agent>.sh` check and its real-* job in `.github/workflows/ci.yml` for the install flow.
 
 ## Proposing a tool
 
 Third-party tools are not added on a pull request alone. The owner decides first.
 
-1. Open an issue with the tool's details in the [SPEC section 7](docs/SPEC.md#7-third-party-tools-tools-tool) format: name, upstream link, license, what it does in one line, how to remove it, install command per OS, which agents it wires into, and tier (Minimal, Optional or Docs only).
-2. Wait for the owner to approve the tool. Only then open a pull request. It adds the recipe (`tools/<tool>/` with `README.md`, `install.sh`, `install.ps1`, the uninstall scripts and a `check` function) and follows the checklist in [AGENTS.md](AGENTS.md#git): `changes/<issue>.md`, README compatibility tables and `docs/compatibility.md`.
+1. Open an issue with the tool's details in the [SPEC section 7](docs/SPEC.md#7-third-party-tools-toolstool) format: name, upstream link, license, what it does in one line, how to remove it, install command per OS, which agents it wires into, and tier (Minimal, Optional or Docs only).
+2. Wait for the owner to approve the tool. Only then open a pull request. It adds the tool's adapter/prerequisite code in `scripts/lib/` (see `scripts/lib/system.mjs`), a docs entry in `tools/README.md`, and a `tests/real-*` check, and follows the checklist in [AGENTS.md](AGENTS.md#git): `changes/<issue>.md`, README compatibility tables and `docs/compatibility.md`.
 3. Not accepted: Oh My OpenAgent and Graphify. The owner rejected both; see [docs/faq.md](docs/faq.md).
 
 See [tools/README.md](tools/README.md) for the tools that already exist.

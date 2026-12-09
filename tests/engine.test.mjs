@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { parse } from 'jsonc-parser';
 import { applyJsonEdits, revertJsonEdits, plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
 import { releaseNotes } from '../scripts/release.mjs';
@@ -24,7 +25,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'github-copilot'];
 
 // The host Node must not decide whether Context Mode is planned (it needs Node 24.15+); child engines inherit this.
-process.env.LEAN_AGENTS_NODE ??= '24.22.2';
+process.env.LEAN_AGENTS_NODE ??= TOOL_NODE;
 // The Claude adapter respects an exported DISABLE_AUTOUPDATER (#284); a developer shell must not change what these tests expect.
 delete process.env.DISABLE_AUTOUPDATER;
 
@@ -265,7 +266,7 @@ test('XDG_CONFIG_HOME outside --home is ignored, so a test run cannot escape', (
 test('a failed install command exits 1 and still records state', { skip: process.platform === 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.2.0" && exit 0\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\nexit 1\n', { mode: 0o755 });
   const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.equal(r.status, 1, r.stdout);
@@ -305,7 +306,7 @@ test('--update replaces a stale settings.json hash from before #470; a user key 
   const settings = path.join(home, '.claude', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, '{"model":"opus"}\n');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
+  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
   const setup = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
@@ -348,7 +349,7 @@ test('--update refreshes the user hash only when the file is exactly lean-agents
     const settings = path.join(home, '.claude', 'settings.json');
     fs.mkdirSync(path.dirname(settings), { recursive: true });
     fs.writeFileSync(settings, '{"model":"opus"}\n');
-    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: '24.22.2' };
+    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
     const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
     const inst = run('--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none');
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
@@ -416,6 +417,19 @@ test('--update ignores plugin keys from an earlier install, even without --termi
   const upd = run('--update', '--no-exec', '--yes');
   assert.equal(upd.status, 0, upd.stdout + upd.stderr);
   assert.doesNotMatch(row(), /edited since install/, 'the warp keys from the prior install clear to ok');
+});
+
+test('the Antigravity RTK step is described as a rules file (#784)', { skip: process.platform === 'win32' }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
+  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 1.2.1"\n', { mode: 0o755 });
+  const args = ['--yes', '--dry-run', '--json', '--agents', 'antigravity', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  assert.equal(r.status, 0, r.stderr);
+  const step = JSON.parse(r.stdout).commands.find((c) => c.run.some((a) => a[0] === 'rtk'));
+  assert.ok(step);
+  assert.equal(step.desc, 'RTK rules file for Antigravity');
+  assert.deepEqual(step.run, [['rtk', 'init', '-g', '--agent', 'antigravity']]);
 });
 
 test('an rtk older than the pinned min skips the rtk steps and says how to update (#467)', { skip: process.platform === 'win32' }, () => {
@@ -510,7 +524,7 @@ test('--update --dry-run --no-exec runs no version probe and survives an unreada
 test('Context Mode v2: Antigravity skips with a note', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const out = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'antigravity', '--tools', 'context-mode', '--lang', 'en']);
-  assert.match(out, /no Antigravity agent id in v2\.1\.7/);
+  assert.match(out, /no Antigravity agent id in v2\.2\.11/);
   assert.ok(!/plugin install/.test(out));
 });
 
@@ -572,7 +586,7 @@ test('with nvm, Context Mode is registered with an absolute Node in every agent 
   const before = fs.readFileSync(ocFile, 'utf8');
   lean(home, args, oldNode(nvm));
   assert.equal(fs.readFileSync(ocFile, 'utf8'), before);
-  lean(home, args, { ...process.env, LEAN_AGENTS_NODE: '24.22.2', NVM_DIR: nvm });
+  lean(home, args, { ...process.env, LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm });
   assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command.slice(0, 2), [node, cli]);
   lean(home, args, oldNode(nvm));
   lean(home, ['--uninstall', '--yes'], oldNode(nvm));
@@ -614,7 +628,7 @@ test('Claude: a run on a new Node removes the absolute Context Mode MCP an earli
   const record = { desc: 'Context Mode MCP server (user scope)', ok: true, undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'context-mode']] };
   state.commands = [record];
   fs.writeFileSync(stateFile, JSON.stringify(state));
-  const plan = (rec) => { state.commands = rec; fs.writeFileSync(stateFile, JSON.stringify(state)); return lean(home, ['--yes', '--dry-run', '--agents', 'claude', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: '24.22.2', NVM_DIR: nvm }); };
+  const plan = (rec) => { state.commands = rec; fs.writeFileSync(stateFile, JSON.stringify(state)); return lean(home, ['--yes', '--dry-run', '--agents', 'claude', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm }); };
   const out = plan([record]);
   assert.match(out, /claude mcp remove --scope user context-mode/);
   assert.match(out, /Context Mode plugin/);
@@ -655,7 +669,7 @@ test('--home reaches child tools, and a failed undo exits 1', { skip: process.pl
   const real = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-real-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   const rtk = path.join(bin, 'rtk');
-  fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.2.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
+  fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
   const env = { ...process.env, HOME: real, XDG_CONFIG_HOME: path.join(real, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   const engine = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   const r = engine(['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
@@ -1199,6 +1213,7 @@ test('terminals: nothing detected means no integration; --terminal adds Warp and
   assert.deepEqual(detectTerminals(empty, { platform: 'darwin', env: {} }).filter((t) => t === 'warp'), ['warp']);
 
   fs.writeFileSync(path.join(bare, 'orca'), '#!/bin/sh\n', { mode: 0o755 });
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bare, 'orca.cmd'), '@echo off\r\n'); // CI has no real orca (#728)
   fs.writeFileSync(path.join(bare, 'warp-terminal'), '#!/bin/sh\n', { mode: 0o755 });
   process.env.PATH = bare;
   // `where` finds no extensionless stub on Windows.
@@ -1218,7 +1233,7 @@ test('terminals: nothing detected means no integration; --terminal adds Warp and
   const before = snapshot(home);
   const plan = lean(home, [...base, '--dry-run', '--terminal', 'both'], env);
   assert.match(plan, /claude plugin install warp@claude-code-warp/);
-  assert.match(plan, /skills@\d[\d.]* add stablyai\/orca#[0-9a-f]{40} --skill orca-cli -a claude-code opencode -g -y/);
+  assert.match(plan, /orca(\.cmd)? skills install --skill orca-cli --skill orchestration --skill orca-computer-use --agent claude,opencode2 --json/);
   lean(home, [...base, '--terminal', 'warp']);
   const oc = parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8'), [], { allowTrailingComma: true });
   assert.ok(oc.plugins.includes(npmSpec('warp-opencode')));
@@ -1237,8 +1252,9 @@ const NO_PROXY_ENV = { HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY:
 
 test('Orca on Windows: skill for Cursor and VS Code Copilot, telemetry and NO_PROXY commands only for the real home', () => {
   const win = { terminals: ['orca'], agents: ['cursor', 'vscode-copilot'], platform: 'win32' };
-  const skill = terminalCommands({ ...win, network: {}, env: {} }).find((c) => c.desc === 'Orca skill orca-cli');
-  assert.deepEqual(skill.run[0].slice(-5), ['-a', 'cursor', 'github-copilot', '-g', '-y']);
+  const skill = terminalCommands({ ...win, network: {}, env: {}, find: () => 'orca', run: () => ({ ok: false, out: '' }) }).find((c) => c.tool === 'orca' && c.desc.startsWith('Orca skills ('));
+  assert.deepEqual(skill.run[0].slice(1, 3), ['skills', 'install'], 'Orca\'s own installer, not the Skills CLI');
+  assert.equal(skill.run[0][skill.run[0].indexOf('--agent') + 1], 'cursor,copilot', 'Orca ids: cursor, copilot');
 
   const rd = (user, machine = null) => (scope) => (scope === 'User' ? user : machine);
   const proxied = { HTTPS_PROXY: 'http://proxy.invalid:8080' };
@@ -1513,7 +1529,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     assert.equal(egm.length, 2);
     const claude = egm.find((c) => c.agent === 'claude');
     assert.deepEqual(claude.run, [
-      ['claude', 'plugin', 'marketplace', 'add', 'google/elephant-goldfish-model#v0.1.1'],
+      ['claude', 'plugin', 'marketplace', 'add', 'google/elephant-goldfish-model#v0.2.0'],
       ['claude', 'plugin', 'install', 'egm@egm'],
     ]);
     const claudePlan = claudeAdapter({
@@ -1545,7 +1561,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     ]);
     for (const c of skills) {
       assert.equal(c.filesOnly, true);
-      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.4\.0$/);
+      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.5\.0$/);
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);

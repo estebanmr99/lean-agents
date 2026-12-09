@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -16,14 +17,16 @@ const PS = '#!/bin/sh\necho opencode\n';
 const OPENCODE = '#!/bin/sh\n[ "$1" = --version ] && echo 2.2.7\nexit 0\n';
 const NPX = '#!/bin/sh\nexit 0\n';
 
+const ORCA = '#!/bin/sh\nexit 0\n'; // #728: `orca skills install` changes no file; no --run describes it
+
 function fixture({ ps = PS } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-defer-'));
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
-  for (const [name, body] of [['ps', ps], ['opencode', OPENCODE], ['npx', NPX], ['git', NPX]]) fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
+  for (const [name, body] of [['ps', ps], ['opencode', OPENCODE], ['npx', NPX], ['git', NPX], ['orca', ORCA]]) fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
-  const base = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: '24.22.2' };
+  const base = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
   const lean = (args, extra = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', env: { ...base, ...extra }, input: '' });
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   return { home, lean, state: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')), stateFile };

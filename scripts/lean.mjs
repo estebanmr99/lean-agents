@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, homeRel, sha, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -27,9 +27,9 @@ import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtk
 import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
-import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
+import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, orcaPlannedChanges, ORCA_SKILLS, parseOrcaPlan, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
-import { leanUpdateCommands } from './lib/lean-update.mjs';
+import { leanUpdateCommands, setupDoctorCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
 import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
@@ -165,7 +165,8 @@ const HELP = `Usage: lean-agents [options]
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
   --ponytail-mode lite|full|ultra|off  With ponytail: its default mode (default: lite)
-  --project <dir>        Write shared team files into one repository (AGENTS.md, .github/, .vscode/, .cursor/)
+  --project <dir>        Write shared team files into one repository (AGENTS.md, .github/, .vscode/, .cursor/);
+                         no --agents, no Node moves, no terminal apps, no commands run
   --node <version>       Use this installed Node version for Node-based tools (moves existing tools)
   --no-exec              Run no external commands
   --verbose              Print every command's output (default: one line per step, log under state dir)
@@ -508,13 +509,13 @@ function buildPlan(o) {
     commands.push(...r.commands.map((c) => ({ ...c, agent })));
     warnings.push(...(r.warnings ?? []));
   }
-  commands.push(...leanUpdateCommands(o.agents));
+  commands.push(...leanUpdateCommands(o.agents), ...setupDoctorCommands(o.agents));
   if (o.tools.includes('lean-team')) {
     actions.push(leanTeamRosterAction(o.home));
     commands.push(...leanTeamCommands(o.agents));
   }
   if (o.tools.includes('egm')) commands.push(...egmCommands(o.agents));
-  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform }));
+  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform, ...(o.path && { env: { ...process.env, PATH: o.path } }), ...(!o.exec && { run: () => ({ ok: false, out: '' }) }) }));
   actions.push(...gitBashActions({ home: o.home, terminals: o.terminals, agents: o.agents }));
   if (o.bun && o.network.telemetry === 'off') {
     actions.push({ kind: 'block', toml: true, path: path.join(o.home, '.bunfig.toml'), body: 'telemetry = false' });
@@ -526,9 +527,10 @@ function buildPlan(o) {
 // runner, so a moved pin needs no step of its own.
 const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool));
 
-// --update leaves a step that succeeded before and whose pin did not move (#724). Only these re-runnable steps: others are
-// planned only when something is missing or stale. `prior` is empty outside --update (a plain re-run repeats everything) and
-// after a lean-agents upgrade (a release can change a step's arguments without moving a pin).
+// --update leaves a step that succeeded before and whose pin did not move (#724). Only the steps below keep their record when
+// something is already there (skipIfExists or skipIfOutput); every other step, and every REPEATABLE one with nothing there,
+// runs again. `prior` is empty outside --update (a plain re-run repeats everything) and after a lean-agents upgrade (a release
+// can change a step's arguments without moving a pin).
 const REPEATABLE = (a) => (a[0] === 'claude' && a[1] === 'plugin' && (a[2] === 'install' || (a[2] === 'marketplace' && a[3] === 'add')))
   || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a.some((x) => /^skills(@|$)/.test(x)) && a.includes('add'));
 const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.every(REPEATABLE)
@@ -626,6 +628,7 @@ function jsonEdits(f, home) {
 function printJson(o, planned, commands, behind, retiring = []) {
   // Shared helpers: case-insensitive on Windows, so a `c:\` path cannot leak a `C:\` home (#717).
   const rel = (t) => homeRel(t, o.home);
+  // Paths only: the machine-readable plan is run by a consumer, so masking the user or host word would mangle argv.
   const inText = (t) => tilde(t, o.home);
   const out = {
     agents: o.agents, tools: o.tools, privacy: o.privacy, lang: o.lang, profile: o.profile ?? null, terminals: o.terminals,
@@ -673,9 +676,9 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
     console.log('\nCommands:');
     for (const c of commands) {
       const there = pinSkip(c, behind, prior) || (!behind.has(c.tool) && ((c.skipIfExists && exists(c.skipIfExists)) || (o.exec && c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)));
-      console.log(`  - ${c.desc}${c.agent ? ` (${c.agent})` : ''}${there ? ': already there, skipped' : ''}`);
+      console.log(redactText(`  - ${c.desc}${c.agent ? ` (${c.agent})` : ''}${there ? ': already there, skipped' : ''}`, { home: o.home }));
       if (there) continue;
-      for (const argv of [...c.run, ...(c.always ?? [])]) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
+      for (const argv of [...c.run, ...(c.always ?? [])]) console.log(`      $ ${redactText(tilde(argv.join(' '), o.home), { home: o.home })}`);
     }
   }
   console.log('');
@@ -830,7 +833,7 @@ async function install(o) {
     } catch (e) { console.log(`! cannot write the step log (${e.code ?? e.message}); showing every command's output instead.`); logFile = null; }
   }
   const tail = [];
-  const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${c.desc}. full output: ${tilde(logFile, o.home)}`);
+  const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
   const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
@@ -855,6 +858,7 @@ async function install(o) {
   const kept = new Set();
   let finished = false;
   const tracked = () => [...(previous?.files ?? []), ...files];
+  // Only regular files are read: a recorded Orca skill folder (#728) is a directory, and reading it would throw EISDIR.
   const snap = () => new Map(tracked().map((f) => [f.path, fs.existsSync(f.path) && fs.statSync(f.path).isFile() ? sha(fs.readFileSync(f.path, 'utf8')) : null]));
   const refreshHashes = (before) => { for (const [fp, h] of snap()) if (h !== null && h !== before.get(fp)) for (const f of tracked()) if (f.path === fp) { f.hash = h; if (Array.isArray(f.ignore) && f.ignore.every((e) => Array.isArray(e?.path))) { const u = userHash(fs.readFileSync(fp, 'utf8'), f.ignore); if (u) f.userHash = u; } } };
   const refreshUserHashes = () => {
@@ -922,6 +926,13 @@ async function install(o) {
     } finally { if (applied || files.length) save(); }
     const report = [];
     const errors = [];
+    // Buffers a command's own stdout and stderr for the old Node copy's undo, which prints the home and the user name.
+    const drainInto = (buf) => (stdout, stderr) => {
+      for (const s of [stdout, stderr]) {
+        const t = String(s ?? '');
+        if (t) buf.push(...t.split(/\r?\n/).filter(Boolean));
+      }
+    };
     if (o.exec) {
       for (const [i, c] of commands.entries()) {
         if (prereqSkip(c, behind) || pinSkip(c, behind, done)) continue;
@@ -940,11 +951,16 @@ async function install(o) {
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
           if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
           tail.length = 0;
-          if (!c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail }))) {
+          // Same masking as a plain step: the undo's argv and its own output can carry the home path and the user name.
+          const undoBuf = [];
+          const undoOk = c.undo.every((argv) => run(argv, { dryRun: false, log: (l) => undoBuf.push(tilde(l, o.home)), env: c.env, json: o.json, logFile, tail, capture: drainInto(undoBuf) }));
+          if (undoBuf.length) console.log(redactText(undoBuf.join('\n'), { home: o.home }));
+          if (!undoOk) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
-            console.log(`  ! could not remove the old ${c.desc}; left as it is.`);
+            const why = redactText(`could not remove the old ${c.desc}`, { home: o.home });
+            console.log(`  ! ${why}; left as it is.`);
             failed++;
-            errors.push(`could not remove the old ${c.desc}`);
+            errors.push(why);
             continue;
           }
         }
@@ -957,8 +973,37 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
-        const out = (l) => console.log(tilde(l, o.home));
-        const ok = c.run.every((argv) => { tail.length = 0; return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail }); });
+        // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
+        // lines are buffered and masked as one block, since a path inside an argv does not end the line.
+        const plain = (l) => console.log(redactText(tilde(l, o.home), { home: o.home }));
+        const logBuf = [];
+        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
+        const ok = c.run.every((argv, i) => {
+          // A plan-carrying step prints one object at the end of its output: keep every line of that step (only the last command's).
+          if (!(c.orcaPlan && i > 0)) tail.length = 0;
+          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
+        });
+        if (logBuf.length) console.log(redactText(logBuf.join('\n'), { home: o.home }));
+        // #728: Orca writes the copies itself; its plan (the step's output) becomes one file row per copy it wrote, with a digest.
+        // --uninstall removes a row only while that digest still matches (fsops undo), so an edited copy stays.
+        if (ok && c.orcaPlan) {
+          const plan = parseOrcaPlan(tail.join('\n'));
+          for (const ch of orcaPlannedChanges(plan)) {
+            if (!['write', 'link', 'replace'].includes(ch.action)) continue;
+            const hash = digestPath(ch.path);
+            // A recorded row, not a pending one: the copy is already on disk, so the plan carries an empty action that applies nothing.
+            // `orca-skill`, not `file`: a folder copy is removed whole only while its digest matches (undo's own branch).
+            const row = { kind: 'orca-skill', path: ch.path, content: '', home: o.home, tool: 'orca', skill: ch.skill, action: ch.action, hash, noBackup: true, silent: true };
+            // Only a skill's own folder, inside the roots, becomes a deletable row: any other path Orca reports stays on disk.
+            const blocked = ORCA_SKILLS.includes(ch.skill) && path.basename(ch.path) === ch.skill ? unsafeSkill(ch.path, writeRoots(o)) : 'not a skill folder';
+            if (hash !== null && !blocked) {
+              planned.push({ ...row, before: null, after: null, status: 'unchanged' });
+              files.push(row);
+            } else if (hash !== null) {
+              console.log(`  ! Orca wrote ${ch.path} (${blocked}): not recorded, so --uninstall leaves it.`);
+            }
+          }
+        }
         // Installers add their folder to PATH for new shells only; later steps in this run (claude plugin ...) need the binary now.
         const newBin = !ok ? null
           : c.harness === 'claude' && c.harnessSource === 'native' ? path.join(o.home, '.local', 'bin')
@@ -971,12 +1016,16 @@ async function install(o) {
         else if (logFile && !ok) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
         refreshHashes(before);
         report.push({ desc: c.desc, ok, exit: codes.at(-1) ?? null });
-        if (!ok && !c.optional) errors.push(c.desc);
+        // An old Node copy's undo names the home path in its own desc; both the JSON list and the line carry that masking.
+        const why = c.removeCmdDesc ? redactText(`could not remove the old ${c.removeCmdDesc}`, { home: o.home }) : redactText(c.desc, { home: o.home });
+        if (!ok && !c.optional) errors.push(why);
         if (ui) ui.result(ok || c.optional, c.desc);
-        else if (!ok && !c.optional && !logFile) console.log(`  ! failed: ${c.desc}. Run the command above by hand, then --doctor.`);
+        else if (!ok && !c.optional && !logFile) console.log(c.removeCmdDesc
+          ? `  ! ${why}; left as it is.`
+          : `  ! failed: ${why}. Run the command above by hand, then --doctor.`);
         if (!ok && c.optional) {
           console.log(c.tool === 'gh' ? '! gh install failed; install it yourself (--no-gh skips it).'
-            : c.tool === 'lean-update' ? '! lean-update skill failed to install; it is retried on the next --update.'
+            : c.tool === 'lean-update' || c.tool === 'setup-doctor' ? `! ${c.tool} skill failed to install; it is retried on the next --update.`
               : c.tool === 'bun' || c.tool === 'bun-path' ? '! Bun install failed; Context Mode will run on Node.'
                 : `! ${c.desc} failed; the rest of the install stands and --update retries it.`);
           optionalFailed.add(c.tool); ran.pop(); save(); continue;
@@ -987,8 +1036,8 @@ async function install(o) {
       }
     }
     if (failed) {
-      console.log(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`);
-      ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, `Backups: ${backupDir}`], false);
+      console.log(redactText(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`, { home: o.home }));
+      ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, redactText(`Backups: ${backupDir}`, { home: o.home })], false);
       deferredLine();
       process.exitCode = 1;
       return o.json && printApplied(o, files, report, errors, pendingJson());
@@ -996,14 +1045,14 @@ async function install(o) {
     finished = true;
     save();
     if (o.json) printApplied(o, files, report, errors, pendingJson());
-    console.log(`\nDone. Backups: ${backupDir}`);
+    console.log(redactText(`\nDone. Backups: ${backupDir}`, { home: o.home }));
     deferredLine();
     if (o.project) return console.log('Next: review and commit these files. Each teammate runs the installer once for the tools (rtk, context-mode, ...).');
     console.log('Next: restart your agents, log in to your providers, then run --doctor.');
     if (o.agents.includes('opencode-v2') && !o.profile) console.log(MANUAL_MODEL.en);
     const shell = shellNotice();
     if (shell) console.log(shell.text);
-    const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents, exec: o.exec }).filter((t) => !t.check?.());
+    const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents, exec: o.exec, ...(o.path && { env: { ...process.env, PATH: o.path } }) }).filter((t) => !t.check?.());
     if (todo.length) console.log(`Still needed from you:\n${todo.map((t) => `  - ${t.text}`).join('\n')}`);
     if (o.tools.includes('playwright-extension')) console.log(`Signed-in browser: ${EXTENSION_NOTE}`);
     if (o.gh) console.log('GitHub CLI: run `gh auth login` yourself; lean-agents never handles tokens.');
@@ -1011,7 +1060,7 @@ async function install(o) {
     if (o.network.telemetry === 'off' && o.agents.includes('cursor')) console.log('Strict privacy: turn on Privacy Mode in Cursor settings. It is stored on your account.');
     if (o.network.telemetry === 'off' && o.agents.includes('antigravity')) console.log('Strict privacy: turn off "Enable Telemetry" in Antigravity settings. It is stored on your account.');
     summaryPage(o);
-    ui?.summary('Summary', [`${files.length} files written, ${ran.length} commands run`, `Backups: ${backupDir}`], true);
+    ui?.summary('Summary', [`${files.length} files written, ${ran.length} commands run`, redactText(`Backups: ${backupDir}`, { home: o.home })], true);
   } finally { stopOnce(); }
 }
 
@@ -1087,7 +1136,7 @@ async function uninstall(o) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   fs.renameSync(path.join(dir, 'state.json'), path.join(dir, `state.uninstalled-${stamp}.json`));
   const backups = path.join(dir, 'backups');
-  if (fs.existsSync(backups)) console.log(`Backups are kept in ${tilde(backups, o.home)}.`);
+  if (fs.existsSync(backups)) console.log(redactText(`Backups are kept in ${tilde(backups, o.home)}.`, { home: o.home }));
   console.log('Uninstalled.');
 }
 

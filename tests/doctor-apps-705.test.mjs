@@ -1,4 +1,5 @@
 // Regression tests for #705: Warp/Orca ownership, Antigravity IDE/app rows, and agy self-update.
+import './stub-orca.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -137,24 +138,24 @@ test('Antigravity IDE and app rows never list antigravity-cli and isolate their 
 
 test('agy self-update newer than pin is ok, never a failure, and never downgraded', () => {
   const pin = PINS['antigravity-cli-win'].version;
-  assert.equal(pin, '1.5.3');
+  assert.equal(pin, '1.5.26');
 
   const newer = planHarnesses({
     update: true,
     platform: 'win32',
     arch: 'x64',
-    saved: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.3' } },
-    installed: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.25' } },
+    saved: { antigravity: { owner: 'lean', source: 'zip', version: pin } },
+    installed: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.27' } },
   });
   assert.equal(newer.commands.length, 0);
-  assert.deepEqual(newer.notes, ['agy updated itself to 1.5.25 (newer than pin 1.5.3): left as it is']);
+  assert.deepEqual(newer.notes, [`agy updated itself to 1.5.27 (newer than pin ${pin}): left as it is`]);
 
   const equal = planHarnesses({
     update: true,
     platform: 'win32',
     arch: 'x64',
-    saved: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.3' } },
-    installed: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.3' } },
+    saved: { antigravity: { owner: 'lean', source: 'zip', version: pin } },
+    installed: { antigravity: { owner: 'lean', source: 'zip', version: pin } },
   });
   assert.equal(equal.commands.length, 0);
   assert.equal(equal.notes.length, 0);
@@ -171,11 +172,11 @@ test('agy self-update newer than pin is ok, never a failure, and never downgrade
   assert.match(older.commands[0].desc, /^update Antigravity CLI/);
 
   const [docRow] = harnessDoctorRows(
-    { antigravity: { owner: 'lean', source: 'zip', version: '1.5.25' } },
+    { antigravity: { owner: 'lean', source: 'zip', version: '1.5.27' } },
     PINS,
     new Set(['antigravity']),
     'win32',
   );
   assert.equal(docRow.status, 'ok');
-  assert.equal(docRow.detail, 'agy updated itself to 1.5.25 (newer than pin 1.5.3): left as it is');
+  assert.equal(docRow.detail, `agy updated itself to 1.5.27 (newer than pin ${pin}): left as it is`);
 });
