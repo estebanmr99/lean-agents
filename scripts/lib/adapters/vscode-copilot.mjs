@@ -6,7 +6,8 @@ import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
 import { winAppData } from '../trust.mjs';
-import { localServer, mcpEdit } from './opencode-v2.mjs';
+import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
+import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 
 const TOOLS = {
@@ -58,7 +59,16 @@ export function vscodeServers(core, tools) {
   });
 }
 
-// #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
+// #730: team servers in VS Code's own `servers` shape. The profile mcp.json expands `${env:VAR}` in args and env values.
+// A server the harness also gets is written here first, then ported by copilotHarnessServers below.
+export function vscodeCustomServers(servers = []) {
+  return customMcpEdits(['servers'], servers, (s) => {
+    const r = envRefs(s, (name) => `\${env:${name}}`);
+    return { type: 'stdio', command: r.command, args: r.args, env: r.env };
+  });
+}
+
+// #782: the Copilot harness (its agent-session runtime) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
 // `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
 // (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
@@ -110,8 +120,9 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
     commands.push(skills('i-have-adhd', 'i-have-adhd skill for VS Code Copilot', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
   }
   for (const user of vscodeUserDirs(home)) {
-    const edits = vscodeServers(core, tools);
-    if (edits.length) actions.push({ kind: 'json', path: path.join(user, 'mcp.json'), edits });
+    const edits = [...vscodeServers(core, tools), ...vscodeCustomServers(opts.customMcp)];
+    // `customMcp`: the team servers this install declared, recorded in state.json for --doctor.
+    if (edits.length) actions.push({ kind: 'json', path: path.join(user, 'mcp.json'), edits, ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) });
     if (opts.privacy === 'strict') {
       actions.push({
         kind: 'json',
@@ -121,7 +132,10 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
     }
   }
   // The Copilot harness reads its own file; keep the container so a file we created stays valid after --uninstall.
-  const harness = copilotHarnessServers(core, tools, home);
-  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
+  // #730: the harness reads `command` + `args` strings and `${VAR}` (not `${env:VAR}`), so it keeps the team file's refs.
+  const harness = [...copilotHarnessServers(core, tools, home),
+    ...customMcpEdits(['mcpServers'], opts.customMcp, (s) => ({ command: s.command, args: s.args, env: s.env }))];
+  // `customMcp` here too: the editor's mcp.json can plan `unchanged` while this file is rewritten, so its record must ride along for --remove-agents.
+  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']], ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) });
   return { actions, commands };
 }

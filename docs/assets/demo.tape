@@ -2,6 +2,7 @@
 Output docs/assets/demo-dry-run.gif
 
 Set Shell "bash"
+Set Theme "Catppuccin Mocha"
 Set FontSize 16
 Set Width 1200
 Set Height 720

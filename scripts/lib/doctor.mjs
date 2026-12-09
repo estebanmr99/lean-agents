@@ -20,6 +20,9 @@ import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotM
 import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
 import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
+import { vscodeUserDirs, copilotHarnessFile } from './adapters/vscode-copilot.mjs';
+import { configPath } from './adapters/opencode-v2.mjs';
+import { customMcpFile } from './custom-mcp.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -153,6 +156,58 @@ function hasClaudePlugin(home, id, reader) {
     }
   } catch { /* missing or unreadable */ }
   return false;
+}
+
+// #730: the install records the team servers it declared on the JSON action that wrote them, so --doctor checks every
+// selected agent without reading custom.json. The record names the file lean wrote, not necessarily the file the server
+// lives in (Claude's record sits on settings.json, the server in ~/.claude.json), so the check maps a record to the agent's files.
+export function checkCustomMcp({ home, state, platform, fsx }, add) {
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
+  const rel = (p) => homeRel(p, home, platform);
+  const copilot = envDir(home, 'COPILOT_HOME', path.join(home, '.copilot'));
+  const claudeDir = path.join(home, '.claude');
+  const oc = configPath(path.join(configHome(home), 'opencode'));
+  const ag = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  const vscodeFiles = [...vscodeUserDirs(home).map((d) => path.join(d, 'mcp.json')), copilotHarnessFile(copilot)];
+  // Where each agent's servers live, keyed the same as the record file that declares them (a command names its agent).
+  // Windows paths differ only by case, so compare folded ones.
+  const same = (a, b) => (platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const harness = copilotHarnessFile(copilot);
+  const targets = {
+    claude: { record: (p) => same(p, path.join(home, '.claude.json')) || (p.length > claudeDir.length && same(p.slice(0, claudeDir.length + 1), claudeDir + path.sep)), files: [[path.join(home, '.claude.json'), ['mcpServers']]] },
+    'opencode-v2': { record: (p) => same(p, oc), files: [[oc, ['mcp', 'servers']]] },
+    antigravity: { record: (p) => same(p, ag), files: [[ag, ['mcpServers']]] },
+    'vscode-copilot': { record: (p) => vscodeFiles.some((file) => same(p, file)), files: vscodeFiles.map((file) => [file, same(file, harness) ? ['mcpServers'] : ['servers']]) },
+  };
+  const names = new Map(); // agent -> declared server names
+  const note = (agent, list) => {
+    if (!targets[agent]) return;
+    if (!names.has(agent)) names.set(agent, new Set());
+    for (const s of list) names.get(agent).add(s.name);
+  };
+  for (const f of state?.files ?? []) {
+    if (!f.customMcp?.length) continue;
+    const agent = Object.keys(targets).find((a) => targets[a].record(f.path));
+    if (agent) note(agent, f.customMcp);
+  }
+  for (const [agent, servers] of names) {
+    const files = targets[agent].files;
+    const label = agent === 'vscode-copilot' ? 'vscode' : agent;
+    for (const name of servers) {
+      const gone = files.filter(([file]) => !exists(file));
+      const missing = gone.length ? [] : files.filter(([file, key]) => !mcpServers(file, key, reader).some((m) => m.name === name));
+      const ok = missing.length === 0 && gone.length === 0;
+      add(`${label} mcp ${name}`, ok ? 'ok' : 'note',
+        ok ? `team server, in ${files.map(([file]) => rel(file)).join(', ')}`
+          : missing.length ? `declared in ${rel(customMcpFile(home))} but missing from ${rel(missing[0][0])}; run lean-agents --update`
+            : `the config file is gone (${rel(gone[0][0])}); run lean-agents --update`);
+    }
+  }
+  // #816: the custom skills the install recorded, one row. The Skills CLI owns the folders and this is not a network
+  // check: the names come from the records, so the row works with custom.json gone.
+  const skills = [...new Set((state?.commands ?? []).filter((c) => c.ok && c.customSkill).map((c) => c.customSkill))];
+  if (skills.length) add('custom skills', 'ok', `${skills.join(', ')} (declared in ${rel(customMcpFile(home))}, installed through the Skills CLI)`);
 }
 
 // #731: check EGM plugin files on disk when egm is in active tools (no CLI calls).
@@ -393,6 +448,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         else add(rel, 'error', 'missing. Fix: run lean-agents again to restore it');
         continue;
       }
+      const st = fs.lstatSync(f.path);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        add(rel, 'note', 'a link or a folder, not a file; run lean-agents --update to drop its record');
+        continue;
+      }
       const text = fs.readFileSync(f.path, 'utf8');
       const usableIgnore = Array.isArray(f.ignore) && f.ignore.every((e) => e && Array.isArray(e.path) && e.path.length && e.path.every((k) => typeof k === 'string'));
       const same = f.userHash && usableIgnore ? userHash(text, f.ignore) === f.userHash : sha(text) === f.hash;
@@ -508,6 +568,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   checkMcpPins({ home, env, platform, fsx }, add);
+  checkCustomMcp({ home, state, platform, fsx }, add);
   openCodeTuiRows({ home, state, platform, fsx }, add);
   const oc1 = opencode1Leftovers({ home, state, fsx });
   if (oc1.paths.length || oc1.pathEntry) {

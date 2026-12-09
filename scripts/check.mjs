@@ -1,4 +1,4 @@
-// Runs the local gate in order: workflow lint, privacy check, shellcheck (when installed), tests.
+// Runs the local gate in order: workflow lint, privacy check, shellcheck (when installed), changelog fragments, tests.
 //   node scripts/check.mjs
 // Steps that need a missing tool (bash, shellcheck) are skipped with a note, so this works on Windows.
 import { spawnSync } from 'node:child_process';
@@ -11,6 +11,9 @@ export const STEPS = [
   { name: 'lint-workflows', cmd: null, args: ['scripts/lint-workflows.mjs'], needs: 'node' },
   { name: 'check-private', cmd: 'bash', args: ['scripts/check-private.sh'], needs: 'bash', posixOnly: true },
   { name: 'shellcheck', cmd: 'shellcheck', args: ['install.sh', 'scripts/*.sh', 'tests/*.sh'], needs: 'shellcheck' },
+  { name: 'changelog', cmd: null, args: ['scripts/changelog.mjs', '--check'], needs: 'node' },
+  { name: 'check-claims', cmd: null, args: ['scripts/check-claims.mjs'], needs: 'node' },
+  { name: 'check-stale', cmd: null, args: ['scripts/check-stale.mjs'], needs: 'node' },
   { name: 'test', cmd: null, args: ['scripts/run-tests.mjs'], needs: 'node' },
 ];
 

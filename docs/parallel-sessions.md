@@ -44,7 +44,7 @@ Run inside the repository (or pass `--repo <dir>`).
 - **Orca** (when `orca agent-context --json` answers): `orca worktree create`; the helper renames Orca's branch to `lean/<task>`. VERIFY: unproven in CI.
 - **Claude Code**: `claude --bg -n <task> --model <alias> --permission-mode acceptEdits <instruction>`: accepts edits so it can commit, still asks before other tools.
 - **OpenCode**: `opencode run --title <task> --agent plan -m <model> -f <file>`, started with the worktree as working directory: its `plan` agent, its model from `-m`.
-- **Anything else, or no binary**: the helper prints the command to paste into a new terminal. Copilot CLI stays print-only (VERIFY).
+- **Anything else, or no binary**: the helper prints the command to paste into a new terminal.
 
 So only the direct OpenCode worker starts in its `plan` agent, and the direct Claude Code worker starts in `acceptEdits`. A Claude worker launched through Orca does not get `acceptEdits`: it runs with Orca's permission default (Settings > Agents), which is `own` and adds no flag, so it can stop on edit prompts until the user approves them in Orca. Set Orca's permission default for Claude to `acceptEdits` (or similar) if the worker should edit on its own.
 

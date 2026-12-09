@@ -31,9 +31,10 @@ import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCo
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
 import { leanUpdateCommands, setupDoctorCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
-import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
+import { leanTeamCommands, leanTeamRosterAction, SKILLS_AGENT } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
+import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
@@ -126,6 +127,7 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
+      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); o.customFile = path.resolve(o.customFile); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -178,6 +180,7 @@ const HELP = `Usage: lean-agents [options]
   --uninstall            Undo everything lean-agents changed
   --doctor               Check the install
   --no-mcp               With --doctor: start no MCP server (no mcp list, opencode debug config or npx codeburn)
+  --custom-file <path>   Custom MCP servers for every agent (default: <config>/lean-agents/custom.json, optional)
   --usage                Print GitHub Copilot credits left (one gh call, no model request)
   --version              Print the lean-agents version
 `;
@@ -509,6 +512,9 @@ function buildPlan(o) {
     commands.push(...r.commands.map((c) => ({ ...c, agent })));
     warnings.push(...(r.warnings ?? []));
   }
+  // #816: custom skills ride the same file as the team servers, one Skills CLI step per selected agent. The command
+  // carries its own `customSkill` marker and `agent`, so state.json keeps them for --uninstall, --remove-agents and --doctor.
+  commands.push(...customSkillCommands(o.agents, o.customSkills));
   commands.push(...leanUpdateCommands(o.agents), ...setupDoctorCommands(o.agents));
   if (o.tools.includes('lean-team')) {
     actions.push(leanTeamRosterAction(o.home));
@@ -635,8 +641,11 @@ function printJson(o, planned, commands, behind, retiring = []) {
     gh: !!o.gh, bun: !!o.bun, network: o.network,
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null, ...(f.applied && { edits: jsonEdits(f, o.home) }) })),
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
-    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
+    // A command that carries a secret (a team server's env in `claude mcp add-json`) is redacted like the human output.
+    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), ...(c.refresh && { refresh: c.refresh.map((a) => a.map((x) => redactText(inText(x), { home: o.home }))) }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map((x) => redactText(inText(x), { home: o.home }))) })),
     ...(behind && { behind }),
+    ...(o.customMcp?.length && { customMcp: redactCustomMcp(o.customMcp) }),
+    ...(o.customSkills?.length && { customSkills: o.customSkills.map((s) => ({ skill: s.skill, source: s.source })) }),
     ...(o.appRows?.length && { apps: o.appRows }),
   };
   process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
@@ -663,6 +672,9 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
   if (o.network.telemetry === 'off') for (const n of terminalPrivacyNotes(o.terminals, { orcaEnvSet: orcaEnvSet({ system: o.home === REAL_HOME }) })) console.log(`  ${n}`);
   if (o.tools.includes('context-mode')) console.log(`  bun: ${o.bun ? `on${bunPresent(o.home) ? ' (already installed)' : ''}` : 'off'}`);
   console.log(`  network: ${CATEGORIES.map((c) => `${c} ${o.network[c]}`).join(', ')}`);
+  // Built-in adapters add these to each client in 730b; here the plan only lists names and env key names, never values.
+  if (o.customMcp?.length) console.log(`  custom MCP: ${o.customMcp.map((s) => `${s.name} (${s.command}${Object.keys(s.env).length ? `, env: ${Object.keys(s.env).join(',')}` : ''})`).join(', ')}`);
+  if (o.customSkills?.length) console.log(`  custom skills: ${o.customSkills.map((s) => `${s.skill} (${s.source})`).join(', ')}`);
   const net = proxyReport();
   if (net.length) console.log(`  proxy and CA (passed to every command): ${net.join(' ')}`);
   if (o.tools.includes('playwright-extension')) console.log(`  signed-in browser: ${EXTENSION_NOTE}`);
@@ -726,6 +738,11 @@ async function install(o) {
     console.log(`Note: your saved setup is ${prior.agents.join(', ')} with profile ${prior.profile ?? 'none'}; this run changes it. To keep it, use --update, or --add-tools a,b to add tools.`);
   }
 
+  // #730: only install and update read the team file, so a bad one stops the run before anything is written while
+  // --doctor, --remove-tools and --remove-agents (planFor) keep working. Values stay as "${VAR}". #816 adds its skills.
+  const custom = loadCustomMcp({ home: o.home, file: o.customFile });
+  o.customMcp = custom.servers;
+  o.customSkills = custom.skills;
   const { planned, commands: agentCommands, warnings = [] } = buildPlan(o);
   for (const w of warnings) (o.json ? console.error : console.log)(tilde(w, o.home));
   const harnesses = o.exec ? detectHarnesses({ home: o.home, state: saved?.harnesses, system: o.home === REAL_HOME }) : (saved?.harnesses ?? {});
@@ -821,6 +838,9 @@ async function install(o) {
   try { if (!yesNo(await p.ask('Apply these changes?', 'y'))) { console.log('Cancelled.'); return; } } finally { p.close(); }
   const ui = p.menus ? await menuProgress() : null;
   Object.assign(process.env, childEnv(o.network));
+  // --update replaces a team server by running `c.refresh` first: a server no longer there (`claude mcp remove`) must not
+  // stop the install, so the remove is best effort and the add decides the step.
+  const refresh = (c) => Boolean(c.refresh?.length);
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupDir = path.join(stateDir(o.home), 'backups', stamp);
@@ -834,7 +854,7 @@ async function install(o) {
   }
   const tail = [];
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
-  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
+  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
   const previous = readState(o.home);
@@ -888,11 +908,13 @@ async function install(o) {
       updatedAt: new Date().toISOString(),
       // A deferred or failed optional step keeps the old pin, so --doctor lists it as behind and --update retries it.
       pins: Object.fromEntries(Object.entries(pinVersions()).map(([k, v]) => [k, optionalFailed.has(pinTool(k)) || kept.has(pinTool(k)) || deferred.some((d) => d.file || d.tool === pinTool(k)) ? previous?.pins?.[k] ?? 'unknown' : v])),
-      options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null },
+      options: { agents: o.agents, tools: o.chosenTools ?? o.tools, privacy: o.privacy, network: o.network, keepUpdater: !!o.keepUpdater, gh: o.gh, terminals: o.terminals, installTerminals: o.installTerminals ?? [], adoptedTerminals: o.adoptedTerminals ?? [], declinedTerminals: o.declinedTerminals ?? [], lang: o.lang, profile: o.profile, bun: o.bun, shell: o.shell, adhdAlways: o.adhdAlways ?? null, ponytailMode: o.ponytailMode ?? null, ...(o.customSkills?.length && { customSkills: o.customSkills }) },
       ...(o.leanNode && { leanNode: o.leanNode }),
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       // A record whose file is gone and that no current agent or tool plans is dead weight (#719: doctor called it missing).
-      files: [...(previous?.files ?? []).filter((f) => fs.existsSync(f.path) || planned.some((p) => p.path === f.path)), ...files],
+      // A server added between runs leaves settings.json unchanged, and apply() skips that entry: its record goes on the
+      // retained one, so --doctor still knows the server (#730 review).
+      files: [...(previous?.files ?? []).filter((f) => fs.existsSync(f.path) || planned.some((p) => p.path === f.path)).map((f) => { const p = planned.find((x) => x.path === f.path && x.customMcp?.length); return p && p.customMcp !== f.customMcp ? { ...f, customMcp: p.customMcp } : f; }), ...files],
       ...(pendingRec() && { pending: pendingRec() }),
       ...(previous?.opencode1 && { opencode1: previous.opencode1 }), // 1.2.x record: --uninstall still needs it (#720)
       harnesses: (() => {
@@ -910,7 +932,9 @@ async function install(o) {
         return tracked;
       })(),
       // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
-      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc)), ...ran],
+      // A custom skill's desc carries its source, so a ref bump would leave the old record beside the new one: one record
+      // per (customSkill, agent), the latest (#816).
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc || (r.customSkill && c.customSkill === r.customSkill && c.agent === r.agent))), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -946,7 +970,7 @@ async function install(o) {
           continue;
         }
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
-        if (there) {
+        if (there && !refresh(c)) {
           if (!behind.has(c.tool)) continue;
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
           if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
@@ -967,12 +991,17 @@ async function install(o) {
         step++;
         if (ui) ui.step(i + 1, commands.length, c.desc);
         else if (!logFile) console.log(`- ${c.desc}`);
-        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
+        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
         ran.push(rec);
         save();
         const codes = [];
         const before = snap();
         tail.length = 0;
+        // A refresh step is a best-effort remove before the add: its failure is reported, never counted.
+        if (c.refresh?.length) {
+          for (const argv of c.refresh) run(argv, { dryRun: false, log: (l) => tail.push(tilde(l, o.home)), env: c.env, json: o.json, codes, logFile, tail });
+          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${codes.every((x) => x === 0) ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
+        }
         // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
         const plain = (l) => console.log(redactText(tilde(l, o.home), { home: o.home }));
@@ -1168,7 +1197,9 @@ async function removeTools(o) {
   for (const t of absent) console.log(`! ${t} is not in your installed tools`);
   if (!present.length) return console.log('Nothing to remove.');
 
-  const matchCmd = (c, t) => c.tool === t || (!c.tool && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
+  // A declared skill and a declared server are not tools: no `tool` tag, so --remove-tools never offers them (that
+  // untagged-desc fallback skips `customSkill`/`customMcp`; a skill named "caveman.extra" must not answer `caveman`).
+  const matchCmd = (c, t) => c.tool === t || (!c.tool && !c.customMcp && !c.customSkill && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
   const filesFor = (t) => (S.files ?? []).filter((f) => f.tool === t);
   const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && c.undo?.length);
   // Edits a tool made inside a JSON file it shares with others (opencode.jsonc plugins): reverted one by one.
@@ -1232,7 +1263,7 @@ async function removeTools(o) {
   // A tool whose command could not be undone keeps its files too, so it stays whole for the next try.
   const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
   for (const f of [...fileUndo].reverse()) {
-    const [res] = undo([f], writeRoots(o));
+      const [res] = undo([f], writeRoots(o));
     if (!res) continue; // already deleted: only the record goes
     console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
     if (res[0].startsWith('left')) keptFiles.push(f);
@@ -1273,7 +1304,12 @@ async function removeTools(o) {
 
 // The plan the saved options would produce for these agents; used to tell which records an agent owns.
 function planFor(o, S, agents) {
-  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]) });
+  // The declared servers and skills come from state.json, not from custom.json: a broken or missing file must not block a
+  // removal. A skill comes back from its successful records (skill and source, the agent from its own record), not from
+  // S.options.customSkills, which --update overwrites.
+  const customMcp = (S.files ?? []).flatMap((f) => f.customMcp ?? []);
+  const customSkills = [...new Map((S.commands ?? []).filter((c) => c.ok && c.customSkill && SKILLS_AGENT[c.agent]).map((c) => [c.customSkill, { skill: c.customSkill, source: / \((.+)\)$/.exec(c.desc)?.[1] }])).values()];
+  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]), customMcp: customMcp.filter((s, i) => customMcp.findIndex((x) => x.name === s.name) === i), customSkills: customSkills.filter((s) => s.source) });
 }
 
 // --remove-agents (#719): undo the files and commands only the named agents plan; what a remaining agent also plans stays.

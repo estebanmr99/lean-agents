@@ -27,6 +27,38 @@ What lean-agents configures per agent, how, and when each command or key was las
 
 `setup-doctor` (2026-12-08, #781) installs for every selected agent like `lean-update`: through the Skills CLI at the release tag (`estebanmr99/lean-agents#<tag>`), undone by `--uninstall`, with `scripts/release.mjs` refusing a release whose pin is not `v<version>`. It reads `npx -y lean-agents@<version> --doctor --json` and explains the statuses the doctor prints (`ok`, `error`, `missing`, `changed`, `note`, `skipped`). **VERIFY**: `tests/real-restored.sh` installs it from the checkout; the published tag is not exercised yet.
 
+## README claim evidence
+
+Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has a row here; `node scripts/check-claims.mjs` fails when one does not. Evidence is a test file (`tests/<name>.test.mjs`, `tests/<name>.sh` or `tests/<name>.ps1`: a regular file inside `tests/`, no `..`, not absolute) or `ci:<job>` for the job in `.github/workflows/ci.yml` that installs or runs the real agent. Cite a job only for an agent its steps actually exercise. A cell with no row here must be ⚠️ in both READMEs.
+
+| Agent | Column | Evidence |
+| --- | --- | --- |
+| Claude Code | macOS | ci:real-macos-part, tests/engine.test.mjs |
+| Claude Code | Windows | ci:real-windows-part, tests/real-native.ps1 |
+| Claude Code | Rules | ci:real-macos-part, tests/engine.test.mjs |
+| Claude Code | Subagents | tests/roundtrip.test.mjs, tests/engine.test.mjs |
+| Claude Code | MCP tools | tests/context-mode-agent.test.mjs, tests/engine.test.mjs |
+| OpenCode 2.x | macOS | ci:real-macos-part, tests/real-opencode.sh |
+| OpenCode 2.x | Windows | ci:real-windows-part, tests/real-windows.ps1 |
+| OpenCode 2.x | Rules | tests/roundtrip.test.mjs, tests/engine.test.mjs |
+| OpenCode 2.x | Subagents | tests/roundtrip.test.mjs, tests/real-opencode.sh |
+| OpenCode 2.x | MCP tools | tests/real-opencode.sh, tests/opencode2-windows-fixes.test.mjs |
+| Antigravity (CLI & IDE) | macOS | tests/engine.test.mjs |
+| Antigravity (CLI & IDE) | Windows | tests/engine.test.mjs, tests/antigravity-ide.test.mjs |
+| Antigravity (CLI & IDE) | Subagents | tests/roundtrip.test.mjs, tests/engine.test.mjs |
+| Antigravity (CLI & IDE) | MCP tools | tests/engine.test.mjs |
+| VS Code Copilot | macOS | tests/engine.test.mjs |
+| VS Code Copilot | Windows | tests/vscode-copilot-mcp.test.mjs, tests/engine.test.mjs |
+| VS Code Copilot | Rules | tests/engine.test.mjs |
+| VS Code Copilot | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
+| VS Code Copilot | MCP tools | tests/vscode-copilot-mcp.test.mjs |
+| Cursor | macOS | tests/engine.test.mjs |
+| Cursor | Windows | tests/engine.test.mjs, tests/roundtrip.test.mjs |
+| Cursor | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
+| Cursor | MCP tools | tests/engine.test.mjs, tests/context-mode-agent.test.mjs |
+
+**VERIFY:** no CI job installs Antigravity, VS Code Copilot or Cursor, so their macOS cells rest on temp-HOME tests only, not on a real binary; `ci:real-macos-part` exercises Claude Code and OpenCode 2.x alone (`real-macos` group `native` runs `tests/real-native.sh`, group `extras` runs `tests/real-terminals.sh claude` and `opencode-v2`). `ci:real-windows-part` is cited only where it runs a Windows script for that agent: group `install` runs `tests/real-windows.ps1` (install.ps1, OpenCode 2 config, Context Mode and uninstall) and group `native` runs `tests/real-native.ps1` (Claude Code and OpenCode 2 zip).
+
 `--update` never upgrades harnesses installed by the user; `--update` and `--uninstall` manage only binaries recorded as lean-owned by `--install-harness`.
 ### Methodology and shared team skill
 
@@ -58,7 +90,22 @@ VS Code Insiders (1.2.1): `mcp.json` and the strict-privacy settings also go to 
 
 With both `copilot-cli` and `vscode-copilot`, the shared `~/.copilot` files and skills are written once.
 
-Copilot harness MCP (#782, 2026-12-08): VS Code's Local harness reads the profile `mcp.json` above and is deprecated (removed February 2027); the Copilot harness (agent sessions on the Copilot SDK, shared with Copilot CLI) ignores it and reads `$COPILOT_HOME/mcp-config.json` (default `~/.copilot/mcp-config.json`) and, per repository, `.mcp.json`. lean-agents writes the same four servers to both as `mcpServers` entries with `command`/`args` strings, no `type: stdio`, and `${VAR}` substitution (never `${env:VAR}`); a path under the real home becomes `${HOME}`. User entries stay, and `--uninstall` removes only lean's keys (`mcpServers` itself stays, because the harness rejects a file without it). The profile `mcp.json` stays until the Local harness is gone. `--doctor` reads both files (pin rows name `copilot-harness`). Sources, seen 2026-12-08: [MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), [migrate customizations](https://code.visualstudio.com/docs/agent-customization/migrate-customizations), [agents overview](https://code.visualstudio.com/docs/copilot/agents/overview), [Copilot CLI: add MCP servers](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers). **VERIFY**: whether a given VS Code build bundles the Copilot CLI (lean-agents does not install it for VS Code), and the default of `github.copilot.chat.cli.customAgents.enabled`. Proven by `tests/vscode-copilot-mcp.test.mjs` (temp HOME, `COPILOT_HOME`, `--project`, `--uninstall`, `--doctor`). Proxies: Cursor CLI has `network.useHttp1ForAgent` in `~/.cursor/cli-config.json`; lean-agents sets it (merge, `setIfAbsent`, session 17) when a proxy variable is set; the proxy values stay out of the file (#25).
+Copilot harness MCP (#782, 2026-12-08): VS Code's Local harness reads the profile `mcp.json` above and is deprecated (removed February 2027); the Copilot harness (agent sessions on the Copilot SDK, shared with Copilot CLI) ignores it and reads `$COPILOT_HOME/mcp-config.json` (default `~/.copilot/mcp-config.json`) and, per repository, `.mcp.json`. lean-agents writes the same four servers to both as `mcpServers` entries with `command`/`args` strings, no `type: stdio`, and `${VAR}` substitution (never `${env:VAR}`); a path under the real home becomes `${HOME}`. User entries stay, and `--uninstall` removes only lean's keys (`mcpServers` itself stays, because the harness rejects a file without it). The profile `mcp.json` stays until the Local harness is gone. `--doctor` reads both files (pin rows name `copilot-harness`). Sources, seen 2026-12-08: [MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), [migrate customizations](https://code.visualstudio.com/docs/agent-customization/migrate-customizations), [agents overview](https://code.visualstudio.com/docs/copilot/agents/overview), [Copilot CLI: add MCP servers](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers). **VERIFY**: whether a given VS Code build bundles the Copilot CLI (lean-agents does not install it for VS Code), and the default of `github.copilot.chat.cli.customAgents.enabled`. Proven by `tests/vscode-copilot-mcp.test.mjs` (temp HOME, `COPILOT_HOME`, `--project`, `--uninstall`, `--doctor`).
+
+Team MCP servers (#730, 2026-12-08): a server from `custom.json` / `--custom-file` (default `$XDG_CONFIG_HOME/lean-agents/custom.json` when set, otherwise `~/.config/lean-agents/custom.json`) reaches every selected agent in that agent's own format, `--update` refreshes the entry lean-agents wrote (a same-named entry of yours stays), `--uninstall` removes only lean-agents' entry, and `--doctor` names each declared server per agent. Env values must be a `${VAR}` reference (NAME is the shell variable and may differ from the key), rewritten to each client's syntax; the team file, every user file and state.json keep the name (state.json stores `<set>`), never the value.
+
+Custom skills (#816, 2026-12-09): a `skills` entry (`{ "source": "owner/repo#ref", "skill": "<name>" }`) in the same `custom.json` / `--custom-file` reuses the Skills CLI path above through `customSkillCommands` in `scripts/lib/custom-mcp.mjs`: `npx -y <skills-cli pin> add <source> --skill <name> -a <agent> -g -y`, one step per selected agent on the same `SKILLS_AGENT` map `lean-team.mjs` exports, and the undo is the per-agent `npx -y <skills-cli pin> remove <name> -a <agent> -g -y` (the `-a` keeps a folder another agent may share, and lets `--remove-agents` drop one agent). The ref is required because `skills add` ignores `@tag` (see `scripts/lib/pins.mjs`); names lean-agents installs itself are rejected. `--doctor` lists the recorded names from state.json, no network. Proven by `tests/custom-skills.test.mjs` (temp HOME, a stub `npx`, `--uninstall`, `--remove-agents`, `--remove-tools`, `--update`).
+
+| Agent | File | Key | Env reference | Source (as used above) |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude.json` (via `claude mcp add-json --scope user`; lean-agents never edits the file) | `mcpServers` | `${VAR}` | [MCP docs](https://code.claude.com/docs/en/mcp), 2026-12-08; `add-json` seen in the pinned 2.1.332 |
+| OpenCode 2 | `~/.config/opencode/opencode.jsonc` | `mcp.servers` | `{env:VAR}` | [MCP servers](https://opencode.ai/docs/mcp-servers/), 2026-12-08 |
+| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers` | `${VAR}` | [docs](https://antigravity.google/docs), 2026-10-30 |
+| VS Code Copilot (profile `mcp.json` and the #782 Copilot harness file `$COPILOT_HOME/mcp-config.json`) | `.../Code/User/mcp.json` (`servers`, `${env:VAR}`); `$COPILOT_HOME/mcp-config.json` (`mcpServers`, `${VAR}`) | both | both | [MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), 2026-12-08 |
+
+**VERIFY**: no real-binary CI job loads these entries in each client yet. Proven by `tests/custom-mcp-adapters.test.mjs` (temp HOME, every format, `--update`, `--uninstall`, `--doctor`).
+
+Proxies: Cursor CLI has `network.useHttp1ForAgent` in `~/.cursor/cli-config.json`; lean-agents sets it (merge, `setIfAbsent`, session 17) when a proxy variable is set; the proxy values stay out of the file (#25).
 
 ## Windows
 
@@ -79,6 +126,7 @@ Copilot harness MCP (#782, 2026-12-08): VS Code's Local harness reads the profil
 - macOS jobs cancelled with "job was not acquired by Runner" (#166, run 43249931041, 2026-11-12) are runner capacity, not a code failure; rerun them, do not change the workflow (**VERIFY** GitHub's runner-capacity wording).
 - `npx` `ECOMPROMISED` ("Lock compromised", #706, 2026-12-05): comes from `libnpmexec`'s lock on `<npm cache>/_npx/<hash>` (`workspaces/libnpmexec/lib/with-lock.js` in [npm/cli](https://github.com/npm/cli), via `proper-lockfile`), not a tarball integrity mismatch (`EINTEGRITY`). `doctor` runs all `npx` probes sequentially via `spawnSync`, so lean-agents does not contend on the cache. `npm cache verify` only checks `_cacache` ([npm-cache docs](https://docs.npmjs.com/cli/v11/commands/npm-cache)); clearing `_npx` (`%LOCALAPPDATA%\npm-cache\_npx` on Windows, `~/.npm/_npx` on macOS) removes stale locks.
 - Windows child output encoding (#706, 2026-12-05): Windows PowerShell 5.1 writes in the console OEM code page (e.g. CP850 on Spanish Windows, turning `í`/`á` into U+FFFD when decoded as UTF-8; [`Console.OutputEncoding`](https://learn.microsoft.com/en-us/dotnet/api/system.console.outputencoding)). `spawnFor` prefixes `try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{};` to PowerShell `-Command` scripts (ignoring "The handle is invalid" when no console is attached) and decodes non-UTF-8 child buffers as CP850.
+- PATH lookup (#814, 2026-12-09): `whereFirstIn` (`scripts/lib/system.mjs`) realpaths both the PATH entry and the `where.exe` answer, so an 8.3 entry (`PROGRA~1`) and the long path are one folder; when that realpath throws, the folder is compared as written and the other spelling still matches. `whereFirst` returns the first `.exe`/`.cmd`/`.bat` line, so an extension-less or `.js` line listed before it is ignored. No code change: `tests/where-win-814.test.mjs` locks the three cases with a stubbed platform (no Windows needed); the third fails when the `try`/`catch` around realpath is removed. The real 8.3 behaviour on `C:\PROGRA~1` is **VERIFY** until a `real-windows` run prints it.
 
 ## Terminals
 

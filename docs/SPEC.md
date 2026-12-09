@@ -38,7 +38,7 @@ Repeat the same prompt for each session. Each session must leave the repository 
 
 ## 1. Product
 
-**One-line pitch:** A cross-agent, token-efficient AI coding setup. One command installs the same rules, cheap-by-default subagents, context-saving tools and MCP servers into Claude Code, OpenCode (1.x and 2.x), GitHub Copilot CLI and Antigravity CLI, on macOS and Windows.
+**One-line pitch:** A cross-agent, token-efficient AI coding setup. One command installs the same rules, cheap-by-default subagents, context-saving tools and MCP servers into Claude Code, OpenCode 2.x, Antigravity, VS Code Copilot and Cursor, on macOS and Windows.
 
 **Audience:** developers who already use one AI coding agent and want it to spend fewer tokens, answer more clearly and behave the same across agents. Secondary: teams who want a shared, reviewable baseline.
 
@@ -109,7 +109,7 @@ lean-agents/
 │  ├─ team-rollout.md        # team rollout guide (README.es twin: team-rollout.es.md)
 │  ├─ privacy.md             # what strict mode changes, per agent
 │  ├─ faq.md
-│  └─ assets/                # banner.svg, demo.gif, codeburn screenshots
+│  └─ assets/                # banner-dark.svg, banner-light.svg, demo GIFs, codeburn screenshots
 ├─ tests/                    # installer tests (bats for sh, Pester for ps1)
 └─ .github/
    ├─ workflows/{ci.yml, bench-savings.yml, secret-scan.yml, release.yml}
@@ -300,47 +300,10 @@ Installer: `curl -fsSL https://opencode.ai/v2/install | bash` (Windows: from Git
 - i-have-adhd: `git clone https://github.com/ayghri/i-have-adhd ~/.config/opencode/vendor/i-have-adhd`, loader `~/.config/opencode/plugins/i-have-adhd.ts` containing `export { default } from '../vendor/i-have-adhd/.opencode/plugins/i-have-adhd.mjs';`, optional flag `~/.config/opencode/.i-have-adhd-always`.
 - Ponytail default mode: `~/.config/ponytail/config.json` (Windows `%APPDATA%\ponytail\config.json`) `{"defaultMode": "lite"}`; ask the user (lite recommended, full is upstream default).
 - Agents: each rendered entry has `model` (`provider/model-id` from profile), `reasoning`/variant per tier (**VERIFY** v2 key, e.g. `model#high` suffix vs `reasoningEffort`), `description`, `mode` (`primary` for plan/build, `subagent` otherwise), `permission` for read-only (`edit: deny`, `bash: ask` or git-read allowlist).
-- Strict privacy: `"share": "disabled"`, `"update": "disable"`, provider policy denying the `opencode` (Zen) provider unless the user picked an OpenCode profile (**VERIFY** v2 key; on the reference Mac it was a `policy` deny on `provider.use opencode`).
+- Strict privacy: `share: disabled`, `update: disable`, deny the Zen provider unless the user picked an OpenCode profile (**VERIFY** the `policies` key; on the reference Mac it was a `policy` deny on `provider.use opencode`).
 - Compaction note: DCP has no V2 release; native compaction with a 40K buffer on ~200K-context models replaces it.
 
-### 6.4 OpenCode 1.x adapter (`agents/opencode-v1/`) — removed in 2.0.0
-
-Target: OpenCode `>=1.18.29` (needed by i-have-adhd), reference version 1.19.0. Installer `curl -fsSL https://opencode.ai/install | bash`.
-
-```jsonc
-{
-  "instructions": ["~/.config/lean-agents/AGENTS.md"],
-  "plugin": ["@tarquinen/opencode-dcp@latest", "context-mode", "@dietrichgebert/ponytail"],
-  "mcp": {
-    "serena": { "type": "local", "command": ["uvx", "-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "ide", "--project-from-cwd"], "enabled": true },
-    "playwright": { "type": "local", "command": ["npx", "-y", "@playwright/mcp@latest"], "enabled": true }
-  },
-  "agent": { /* rendered */ }
-}
-```
-
-- Strict privacy: `"share": "disabled"`, `"autoupdate": false`, `"experimental": {"openTelemetry": false}`, `"disabled_providers": ["opencode"]` (unless an OpenCode profile is chosen).
-- DCP: `opencode plugin @tarquinen/opencode-dcp@latest --global`; then `~/.config/opencode/dcp.jsonc`:
-
-```jsonc
-{
-  "$schema": "https://raw.githubusercontent.com/Opencode-DCP/opencode-dynamic-context-pruning/master/dcp.schema.json",
-  "compress": { "minContextLimit": 100000, "maxContextLimit": 160000 }
-}
-```
-
-  Values are for 200K context; scale for other windows (min = 50%, max = 80%).
-- Context Mode: plugin route only (`npm install -g context-mode` + `"context-mode"` in `plugin`). Never also enable `mcp.context-mode`.
-- Ponytail: `opencode plugin @dietrichgebert/ponytail --global` (update with `--force`).
-- RTK: `rtk init -g --opencode` (local plugin `plugins/rtk.ts`).
-- i-have-adhd: same vendor + loader as V2. If `plugins/package.json` declares CommonJS, the `.ts` loader is required (do not copy upstream source).
-- `docs/migrate-opencode-v1-to-v2.md` (removed in 2.0.0): back up, translate keys (table in 6.3), drop V1-only plugins (DCP), move Context Mode to MCP, check `tui.json` for stale references, verify with `/status`.
-
-### 6.5 GitHub Copilot CLI adapter (`agents/copilot-cli/`) — VERIFY ALL
-
-Research current docs first and record findings in `docs/compatibility.md`. Expected surface: global instructions file (e.g. `~/.copilot/copilot-instructions.md` or AGENTS.md support), custom agents (`~/.copilot/agents/*.agent.md`), MCP config (`~/.copilot/mcp-config.json`), skills support. Map: rules -> instructions file marker block; subagents -> custom agents with model from the Copilot profile; MCP -> Serena, Playwright, Context Mode. Ponytail and i-have-adhd: not supported as plugins; i-have-adhd rules may be included as an instruction block if the user opts in. Install: official installer or `npm install -g @github/copilot` (**VERIFY**).
-
-### 6.6 Antigravity CLI adapter (`agents/antigravity/`) — VERIFY ALL
+### 6.5 Antigravity CLI adapter (`agents/antigravity/`) — VERIFY ALL
 
 Same approach: research the current CLI (binary name, global rules location, workflows, MCP config file). Map rules -> global rules file, MCP -> Serena, Playwright, Context Mode; subagents only if supported. Mark everything else "not supported" honestly.
 
@@ -357,21 +320,19 @@ Each recipe: `README.md` (what, why, upstream, license, per-agent wiring, remove
 | Tool | Upstream | macOS | Windows | Wires into | Tier |
 | --- | --- | --- | --- | --- | --- |
 | RTK | github.com/rtk-ai/rtk | `brew install rtk` (**VERIFY** formula) | winget `rtk-ai.rtk` or release zip `rtk-x86_64-pc-windows-msvc.zip` to `%USERPROFILE%\tools\rtk` + user PATH | Claude hook, OpenCode plugin | Minimal |
-| Context Mode | github.com/mksglu/context-mode | `npm install -g context-mode` | same | Claude plugin, OC v1 plugin, OC v2/Copilot/Antigravity MCP | Minimal |
+| Context Mode | github.com/mksglu/context-mode | `npm install -g context-mode` | same | Claude plugin, OC v2/VS Code Copilot MCP | Minimal |
 | Bun (optional speed-up for Context Mode) | bun.sh | `brew install oven-sh/bun/bun` | `winget install Oven-sh.Bun` | — | Optional |
 | Serena | github.com/oraios/serena | needs `uv` (`brew install uv`) | `winget install astral-sh.uv` | MCP everywhere | Optional |
 | Playwright MCP | github.com/microsoft/playwright-mcp | npx | npx | MCP everywhere | Optional |
-| Ponytail | github.com/DietrichGebert/ponytail | plugin per agent | same | Claude, OC v1, OC v2 | Optional |
+| Ponytail | github.com/DietrichGebert/ponytail | plugin per agent | same | Claude, OC v2 | Optional |
 | Caveman | github.com/juliusbrussee/caveman | `npx skills add juliusbrussee/caveman -a <agent> -g` (skills: caveman, caveman-compress, caveman-stats) | same | Skills | Optional |
 | i-have-adhd | github.com/ayghri/i-have-adhd | plugin (Claude), vendor + loader (OpenCode) | same | Claude, OC | Optional |
 | Codeburn | getagentseal/codeburn (**VERIFY** repo URL and package) | `npx codeburn` (no global install by default) | same | Usage/cost report across agents | Optional, recommended |
 | Skills CLI | vercel `skills` (`npx skills`) | npx | npx | Skill install for any agent | Optional |
-| AutoSkills | **VERIFY** package identity before shipping (`npx autoskills`) | npx | npx | Suggests skills from the project | Optional |
-| GSD Core | github.com/open-gsd/gsd-core | `npx @opengsd/gsd-core@latest` (interactive; pick agent + global) | same | OC, Claude | Optional, off by default |
 | GitHub CLI | cli.github.com | `brew install gh` | `winget install GitHub.cli` | Used by update-models and PR workflows | Optional |
 | Context7 | upstream `npx ctx7 setup --<agent>` | needs an account/API key: document only, never store the key | same | MCP | Docs only |
 
-For `npx` tools, pin a version in the recipe once verified, and document how to update. For GSD, ship `profiles/<profile>/gsd-defaults.json` examples that map GSD agents to tiers (planner/roadmapper/advisor/executor/verifier = balanced or strong; researchers/checkers/mappers = fast; debugger = strong) and back up `~/.gsd/defaults.json` before applying.
+For `npx` tools, pin a version in the recipe once verified, and document how to update.
 
 ## 8. MCP servers (`core/mcp.json`)
 
@@ -417,9 +378,9 @@ Off by default. When on, per agent:
 | Claude Code | env flags in 6.2; manual step to disable model-training in account settings |
 | OpenCode v2 | `share: disabled`, `update: disable`, deny Zen provider (unless chosen) |
 | OpenCode v1 | `share: disabled`, `autoupdate: false`, `experimental.openTelemetry: false`, `disabled_providers: ["opencode"]` |
-| Copilot CLI | **VERIFY** telemetry/auto-update settings; document the org/account policy for prompt retention |
+| Copilot (VS Code) | **VERIFY** the app's own telemetry/auto-update settings; document the org/account policy for prompt retention |
 | Antigravity | **VERIFY** |
-| Tools | GSD/OMO-style telemetry env vars off where they exist; Serena dashboard off; no tool that phones home without opt-in |
+| Tools | Telemetry env vars off where they exist; Serena dashboard off; no tool that phones home without opt-in |
 
 Strict mode also: forbids profiles using providers that train on prompts, shows a reminder that updates are now manual (`lean-agents --update` and `docs/update.md`), and records the choice in `state.json`. `docs/privacy.md` explains every switch, its source link and verification date.
 
@@ -435,7 +396,7 @@ Strict mode also: forbids profiles using providers that train on prompts, shows 
 
 Order of `README.md`:
 
-1. Banner (`docs/assets/banner.svg`), one-line pitch, badges: license, CI, platforms (macOS | Windows), agents supported, latest release, stars.
+1. Banner (`docs/assets/banner-dark.svg` and `docs/assets/banner-light.svg` via `<picture>`), one-line pitch, badges: license, CI, platforms (macOS | Windows), agents supported, latest release, stars.
 2. "Leer en español" link.
 3. 15-second demo GIF of the installer (`docs/assets/demo.gif`, recorded with vhs or asciinema + agg; script in `docs/assets/demo.tape`).
 4. **Quick start**: the two one-liners, then "or let your agent install it" linking `INSTALL_WITH_AGENT.md`.
@@ -460,7 +421,7 @@ Mark each `[x]` when merged.
 - [x] **Session 3 — Windows + OpenCode 1.x + wider CI** (PR #4). `install.ps1`, OpenCode 1.x adapter, optional DCP, tool rules, CI with real binaries on Windows, OpenCode 1.19, Claude Code and real tool installs. (OpenCode 1.x and DCP removed in 2.0.0.)
 - [x] **Session 4 — Copilot CLI, Antigravity CLI, tools, skills, models** (PR #5). Both adapters, Codeburn, opt-in GSD and AutoSkills, three skills, three profiles, `models-refresh`, `XDG_CONFIG_HOME`, `--home` passed to child tools, real Copilot, Antigravity and winget jobs. Open: Copilot `model` format and Antigravity rule and skill loading need a logged-in check. (Copilot CLI, Codeburn, GSD, AutoSkills and `models-refresh` removed in 2.0.0.)
 - [x] **Session 5 — Launch** (PR #7). Banner, demo GIF, social preview, launch kit, release workflow, skills undo and HOME fixes.
-- [x] **Session 6 — Enterprise and team basics** (PR #11). Proxy passed to every command and shown redacted, network presets (`--network`, per-category flags, saved in `state.json`), `gh` prerequisite, interactive menus with `@clack/prompts`, notes or default for undocumented settings, `docs/SECURITY-REVIEW.md`, real proxy and pty CI jobs. Open: Antigravity telemetry and auto-update, Serena config path, winget persistent proxy, download hosts, DCP/GSD/AutoSkills telemetry and Windows arrow-key menus stay VERIFY.
+- [x] **Session 6 — Enterprise and team basics** (PR #11). Proxy passed to every command and shown redacted, network presets (`--network`, per-category flags, saved in `state.json`), `gh` prerequisite, interactive menus with `@clack/prompts`, notes or default for undocumented settings, `docs/SECURITY-REVIEW.md`, real proxy and pty CI jobs. Open: Antigravity telemetry and auto-update, Serena config path, winget persistent proxy, download hosts, DCP telemetry and Windows arrow-key menus stay VERIFY.
 - [x] **Session 7 — VS Code Copilot, Cursor, team repos, Claude through Copilot** (PR #10). Adapters `vscode-copilot` (user rules, agents, MCP, skills, strict settings) and `cursor` (agents, MCP, RTK hook, skills), `--project <dir>` team mode with state outside the repo, `docs/claude-with-copilot.md` (removed in 2.0.0; partner agent only, token proxies not supported), `--home` kept inside the temp dir on Windows, real Cursor CLI and VS Code CLI CI jobs. Open: VS Code user `mcp.json` path on Windows, `.agent.md` `model` format, VS Code reading Copilot CLI hooks, Cursor CLI reading `~/.cursor/agents`, Context Mode hooks for Cursor and VS Code, Claude agent plans, policy labels and minimum VS Code version stay VERIFY.
 - [x] **Session 8 — Terminals: Warp, Orca, or neither.** Integrations for users who already have the terminal (`--terminal`, detected and preselected), apps never installed, CI `real-terminals`. Open: Orca hooks on/off from lean-agents, Orca OpenCode plugin, Warp minimum version and no-op outside Warp, app paths on Windows stay **VERIFY**.
 - [ ] **Session 9 — Showcase.** Logo, GIF per use case, who it is for. — deferred (paused after 2.1.0)
