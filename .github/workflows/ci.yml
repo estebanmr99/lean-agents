@@ -98,6 +98,7 @@ jobs:
           # uppercase name alone: it holds no secret, while every other variable stays out, so no secret is logged.
           ENV_BLOCK="$(env | grep -E '^(SYSTEMROOT|windir|TEMP|TMP|USERPROFILE|APPDATA|MSYS2_[A-Z_]+|MSYSTEM|MSYS=)=' | grep -v '^TMP=$' || true)"
           WIN_PATH="$(tr '\n\0' '  ' < /proc/$$/environ | tr -s ' ' '\n' | grep '^PATH=' | head -1)"
+          echo "PATH handed to the run: ${WIN_PATH:-none}"
           MSYS_ENV="$ENV_BLOCK${ENV_BLOCK:+$'\n'}$WIN_PATH"
           # shellcheck disable=SC2086 # the split is the point: one KEY=value per environment entry.
           env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" $MSYS_ENV "$NODE" scripts/run-tests.mjs || status=$?
