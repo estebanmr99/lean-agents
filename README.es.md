@@ -23,6 +23,8 @@ Un comando configura **Claude Code**, **OpenCode 2.x**, **Antigravity**, **VS Co
 npx lean-agents@latest --dry-run
 ```
 
+**Para quién es:** desarrolladores individuales · equipos ([guía de despliegue](docs/team-rollout.es.md), `--project`) · PCs de trabajo detrás de un proxy ([detalles](#en-una-pc-de-trabajo-proxy-y-privacidad)).
+
 <img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
 
 `--dry-run` lista cada archivo y comando sin cambiar nada. Necesitas Node.js 22.20+ (Context Mode además necesita 24.15+; sin esa versión, la instalación omite Context Mode). PowerShell usa el mismo comando.
@@ -59,7 +61,7 @@ npx lean-agents@latest --project . --tools serena
 
 ### Servidores MCP propios
 
-Pon los servidores del equipo en `~/.config/lean-agents/custom.json` (`$XDG_CONFIG_HOME/lean-agents/` si defines esa variable), o pasa una ruta de archivo con la opción de MCP propios (llega con #730, PR #829; hasta entonces el motor la rechaza). El archivo es un objeto con un array `servers`; `name` y `command` son obligatorios, `args` y `env` opcionales:
+Pon los servidores del equipo en `~/.config/lean-agents/custom.json` (bajo `$XDG_CONFIG_HOME/lean-agents/` si defines esa variable), o pasa `--custom-file <ruta>`. El archivo es un objeto con un array `servers`, no un array suelto ni un mapa `mcpServers`:
 
 ```json
 {
@@ -69,7 +71,9 @@ Pon los servidores del equipo en `~/.config/lean-agents/custom.json` (`$XDG_CONF
 }
 ```
 
-Cada valor de `env` debe ser una referencia `${VAR}`: el secreto se queda en tu shell y nunca se escribe en la configuración de un cliente ni se imprime. `serena`, `playwright`, `playwright-extension` y `context-mode` son nombres reservados. Cada servidor llega a cada agente en su formato; `--update` actualiza las entradas que escribió lean-agents, `--uninstall` borra solo esas, y `--doctor` nombra cada una por agente. Si falta el archivo por defecto no pasa nada; uno inválido detiene la ejecución antes de escribir nada.
+`name` y `command` son obligatorios; `args` (textos) y `env` (objeto) son opcionales. Cada valor de `env` debe ser una referencia `${VAR}` (`"TOKEN": "${CONFLUENCE_TOKEN}"`: el servidor lee `TOKEN`, tu shell tiene `CONFLUENCE_TOKEN`); un valor literal se rechaza, así el secreto queda en tu entorno y nunca se escribe en la configuración de un cliente ni se imprime. Los nombres empiezan con letra o dígito, las claves de `env` son estilo shell (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` y `context-mode` están reservados. Si falta el archivo por defecto no pasa nada; uno inválido detiene la ejecución antes de escribir nada.
+
+Cada servidor llega a cada agente en su propio formato: `claude mcp add-json` en ámbito de usuario (Claude guarda los servidores de usuario en `~/.claude.json`, que lean-agents nunca edita), `mcp.servers` con `{env:VAR}` (OpenCode 2), `mcp_config.json` con `${VAR}` (Antigravity), y el `mcp.json` de VS Code (`${env:VAR}`) más el `mcp-config.json` del harness de Copilot (`${VAR}`). `--update` actualiza las entradas que escribió lean-agents; una entrada tuya con el mismo nombre se queda. `--uninstall` borra solo las entradas de lean-agents, y `--doctor` nombra cada servidor declarado por agente.
 
 ## Qué obtienes
 
@@ -176,6 +180,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
 | `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
+| `--custom-file <ruta>` | Servidores MCP de equipo o propios para todos los agentes, desde un archivo JSON (por defecto: `~/.config/lean-agents/custom.json`, opcional). Cada entrada es `name`, `command`, `args`, `env`; escribe los secretos como `${VAR}`: lean-agents pasa el nombre y nunca lee el valor |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
@@ -214,7 +219,7 @@ curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/i
 ### En una PC de trabajo: proxy y privacidad
 
 - **Revisa primero:** [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) y [docs/privacy.md](docs/privacy.md).
-- **Proxy y CA corporativa:** define `HTTPS_PROXY`, `NO_PROXY` y `NODE_EXTRA_CA_CERTS` en tu shell antes de ejecutar; nunca se escriben en disco.
+- **Proxy y CA corporativa:** define `HTTPS_PROXY`, `NO_PROXY` y `NODE_EXTRA_CA_CERTS` en tu shell antes de ejecutar. lean-agents las reenvía en ambas grafías a los comandos hijos, oculta las contraseñas en la salida y nunca escribe los valores del proxy en disco.
 - **Sin administrador:** todos los cambios viven en tu perfil de usuario y `--uninstall` los revierte limpiamente.
 - **Versiones fijadas y auto-updates:** los paquetes MCP y skills están fijados en [core/pins.json](core/pins.json). En una PC de trabajo, el preajuste restringido (`--network off` / `--privacy strict`, o `--auto-update off`) escribe `DISABLE_AUTOUPDATER=1` en Claude Code y `update: "disable"` en OpenCode 2 sin tocar un binario gestionado por la organización, para que las versiones cambien solo con lanzamientos de `lean-agents`. En una PC personal, el preajuste **All on** (`--network on` / `--privacy standard`, el valor por defecto con `--yes`) deja activos los actualizadores propios de cada herramienta (y quita `DISABLE_AUTOUPDATER` o `update: "disable"` en una nueva ejecución si los escribió `lean-agents`, respetando cualquier valor que hayas puesto tú), y `--update` nunca baja de versión un harness que se actualizó solo.
 
@@ -233,6 +238,8 @@ Tabla completa, gráfica y JSON sin editar: [docs/benchmark.md](docs/benchmark.m
 
 `--doctor` informa versiones, rutas, fuentes y propiedad detectadas; el estado registra esas observaciones durante la instalación/actualización. Los harnesses existentes siguen siendo tuyos. `--update` nunca actualiza un harness que instalaste tú, y `--uninstall` elimina solo binarios instalados por lean-agents con `--install-harness`.
 
+<img src="docs/assets/demo-uninstall.gif" alt="Desinstalación: lean-agents deshace todo lo que cambió" width="720">
+
 ### Fuera de alcance
 
 Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está fuera de alcance a propósito:
@@ -240,7 +247,7 @@ Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está f
 - **Linux:** el soporte oficial y CI cubren solo **macOS y Windows**. Linux queda sin soporte / solo comunidad.
 - **OpenCode 1.x y migración 1.x→2.x:** solo OpenCode 2.x. No se soportan esquemas 1.x ni herramientas de migración automática.
 - **GitHub Copilot CLI:** usa **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** con el perfil `github-copilot`, o el modo equipo `--project`. Ten en cuenta que `copilot` en `PATH` puede ser el shim de VS Code / VS Code Insiders, y `~/.copilot` se comparte con VS Code Copilot (instrucciones, agentes, plugins, `mcp-oauth`): `lean-agents` solo escribe su bloque marcado en `~/.copilot/copilot-instructions.md`, sus archivos `agents/*.agent.md` y sus skills ahí, y `--uninstall` solo elimina lo que escribió `lean-agents`.
-- **Plugins de nicho o alto mantenimiento:** Oh My OpenAgent, Graphify, AutoSkills y proxies MCP propios.
+- **Plugins de nicho o alto mantenimiento:** Oh My OpenAgent, Graphify, GSD Core, AutoSkills y proxies MCP propios.
 - **Adopción de máquinas manuales o migración entre harnesses (`--adopt`, `--migrate`, `--everything`):** `lean-agents` solo gestiona lo que escribe y nunca pisa tus claves.
 
 ### Seguridad
