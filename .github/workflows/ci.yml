@@ -36,6 +36,8 @@ jobs:
           shellcheck install.sh scripts/*.sh tests/*.sh
       - name: Workflow lint (no piped downloads)
         run: node scripts/lint-workflows.mjs
+      - name: Changelog fragments (#813)
+        run: node scripts/changelog.mjs --check
       - name: Private data check
         env:
           PRIVATE_DENYLIST: ${{ secrets.PRIVATE_DENYLIST }}
@@ -107,7 +109,8 @@ jobs:
   # Outside that tier the parts and the aggregators are all skipped. Inside it, `always()` makes the aggregator run after a failed part, so the required check fails.
   # `labeled` re-runs CI when any label is added, so adding `ci:full` starts these jobs; removing it does not cancel a run.
   real-macos-part:
-    name: real-macos (${{ matrix.group }})
+    # A static name (#805): a skipped job never expands its matrix, so the check would read the expression itself. The group shows in each step's log.
+    name: real-macos-part
     runs-on: macos-latest
     timeout-minutes: 35
     needs: platform
@@ -183,7 +186,8 @@ jobs:
         run: test "$RESULT" = success
 
   real-windows-part:
-    name: real-windows (${{ matrix.group }})
+    # A static name (#805), as real-macos-part: the group shows in the step logs.
+    name: real-windows-part
     runs-on: windows-latest
     timeout-minutes: 35
     needs: platform

@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   render:
+    name: demo-gifs
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
