@@ -82,7 +82,8 @@ jobs:
         shell: bash
         run: |
           # setup-node puts its Node first on PATH; the dirs after it are the system ones, never another Node, nvm or a
-          # tool install, so the tests still find git and bash.
+          # tool install, so the tests still find git and bash. Git for Windows keeps git.exe in cmd, not /usr/bin.
+          GIT_DIR="$(dirname "$(command -v git)")"
           NODE="$(command -v node)"
           HOME_DIR="$(mktemp -d)"
           NVM_DIR="$(mktemp -d)"
@@ -94,7 +95,7 @@ jobs:
           # let bash map them to Unix paths. Nothing else is passed: these are a list of KEY=value lines, split into arguments.
           MSYS_ENV="$(env | grep -E '^(SYSTEMROOT|windir|TEMP|TMP|USERPROFILE|APPDATA|MSYS2_[A-Z_]+|MSYSTEM|MSYS=)=' | grep -v '^TMP=$' || true)"
           # shellcheck disable=SC2086 # the split is the point: one KEY=value per environment entry.
-          env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" $MSYS_ENV "$NODE" scripts/run-tests.mjs || status=$?
+          env -i PATH="$(dirname "$NODE"):$GIT_DIR:/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" $MSYS_ENV "$NODE" scripts/run-tests.mjs || status=$?
           # Windows can keep a temp folder locked for a moment; a leftover temp HOME is not a test failure.
           rm -rf "$HOME_DIR" "$NVM_DIR" 2>/dev/null || true
           exit $status
