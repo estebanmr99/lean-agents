@@ -31,7 +31,7 @@ import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCo
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
 import { leanUpdateCommands, setupDoctorCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
-import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
+import { leanTeamCommands, leanTeamRosterAction, SKILLS_AGENT } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
@@ -932,7 +932,9 @@ async function install(o) {
         return tracked;
       })(),
       // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
-      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc)), ...ran],
+      // A custom skill's desc carries its source, so a ref bump would leave the old record beside the new one: one record
+      // per (customSkill, agent), the latest (#816).
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc || (r.customSkill && c.customSkill === r.customSkill && c.agent === r.agent))), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -1303,12 +1305,11 @@ async function removeTools(o) {
 // The plan the saved options would produce for these agents; used to tell which records an agent owns.
 function planFor(o, S, agents) {
   // The declared servers and skills come from state.json, not from custom.json: a broken or missing file must not block a
-  // removal. A declared skill is one whose record this install wrote (`customSkill`), so a skill --remove-tools dropped
-  // or an agent that was dropped earlier never comes back into a later plan.
+  // removal. A skill comes back from its successful records (skill and source, the agent from its own record), not from
+  // S.options.customSkills, which --update overwrites.
   const customMcp = (S.files ?? []).flatMap((f) => f.customMcp ?? []);
-  const recordedSkills = new Set((S.commands ?? []).map((c) => c.customSkill).filter(Boolean));
-  const customSkills = (S.options?.customSkills ?? []).filter((s) => recordedSkills.has(s.skill));
-  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]), customMcp: customMcp.filter((s, i) => customMcp.findIndex((x) => x.name === s.name) === i), customSkills });
+  const customSkills = [...new Map((S.commands ?? []).filter((c) => c.ok && c.customSkill && SKILLS_AGENT[c.agent]).map((c) => [c.customSkill, { skill: c.customSkill, source: / \((.+)\)$/.exec(c.desc)?.[1] }])).values()];
+  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]), customMcp: customMcp.filter((s, i) => customMcp.findIndex((x) => x.name === s.name) === i), customSkills: customSkills.filter((s) => s.source) });
 }
 
 // --remove-agents (#719): undo the files and commands only the named agents plan; what a remaining agent also plans stays.

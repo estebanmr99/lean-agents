@@ -19,7 +19,10 @@ export const BUILTIN_SKILL_NAMES = ['lean-team', 'lean-update', 'setup-doctor', 
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // `skills add` ignores a trailing @tag but honors #ref (scripts/lib/pins.mjs), so a custom skill must name one.
-const SKILL_SOURCE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+#[A-Za-z0-9._/-]+$/;
+const SKILL_SOURCE = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+#[A-Za-z0-9._/-]+$/;
+// A segment that git or the Skills CLI would read as a path or a flag, not a GitHub repo or ref.
+const badRepo = (repo) => repo === '.' || repo === '..' || repo.startsWith('-');
+const badRef = (ref) => ref.startsWith('-') || ref.startsWith('/') || ref.endsWith('/') || ref.includes('..') || ref.includes('//');
 // 730b writes env keys as flags, TOML keys or config keys: keep them shell-variable shaped.
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const TOP_KEYS = ['servers', 'skills', '$schema'];
@@ -67,27 +70,34 @@ function skill(entry, where, seen) {
   const { source, skill: name, ...rest } = entry;
   if (Object.keys(rest).length) fail(where, `unknown key ${Object.keys(rest)[0]} (only source, skill)`);
   if (typeof name !== 'string' || !NAME.test(name)) fail(where, 'skill must match [A-Za-z0-9][A-Za-z0-9._-]*');
-  if (BUILTIN_SKILL_NAMES.includes(name)) fail(where, `skill "${name}" is a built-in lean-agents skill; pick another name`);
-  if (seen.has(name)) fail(where, `duplicate skill "${name}"`);
-  seen.add(name);
+  // Lowercase: macOS and Windows filesystems ignore case, so `Lean-Team` lands on lean-team's folder and `A`/`a` are one name.
+  const key = name.toLowerCase();
+  if (BUILTIN_SKILL_NAMES.some((b) => b.toLowerCase() === key)) fail(where, `skill "${name}" is a built-in lean-agents skill; pick another name`);
+  if (seen.has(key)) fail(where, `duplicate skill "${name}"`);
+  seen.add(key);
   // owner/repo#ref only: the Skills CLI takes a GitHub owner/repo, and #ref pins what it fetches.
+  const at = typeof source === 'string' ? source.lastIndexOf('#') : -1;
+  const repo = at > 0 ? source.slice(0, at) : '';
+  const ref = at > 0 ? source.slice(at + 1) : '';
+  if (repo && badRepo(repo.split('/').at(-1))) fail(where, `source repo "${repo}" must be a GitHub owner/repo, not a path or a flag`);
+  if (ref && badRef(ref)) fail(where, `source ref "${ref}" must be a branch, tag or commit, not a path or a flag`);
   if (typeof source !== 'string' || !SKILL_SOURCE.test(source)) fail(where, 'source must be owner/repo#ref, like "acme/skills#v1.2.0" (a ref is required: `skills add` ignores @tag)');
   return { source, skill: name };
 }
 
 // Custom skills (#816): one Skills CLI step per selected agent, shaped like leanTeamCommands in lean-team.mjs.
-// `customSkill` marks the record for --remove-tools (never a tool) and --doctor; `agent` is the Skills CLI name the undo
-// needs, so dropping one agent keeps the skill for the others.
+// `customSkill` marks the record for --remove-tools (never a tool) and --doctor. `agent` is the lean-agents ID every other
+// per-agent record uses, which --remove-agents matches on; the Skills CLI name lives in the desc, run and undo.
 export function customSkillCommands(agents, skills = []) {
-  return [...new Set(agents.map((a) => SKILLS_AGENT[a]).filter(Boolean))].flatMap((agent) => skills.map((s) => ({
+  return [...new Set(agents)].filter((a) => SKILLS_AGENT[a]).flatMap((a) => skills.map((s) => ({
     customSkill: s.skill,
-    agent,
+    agent: a,
     optional: true,
-    desc: `custom skill ${s.skill} for ${agent} (${s.source})`,
-    run: [['npx', '-y', skillsCli(), 'add', s.source, '--skill', s.skill, '-a', agent, '-g', '-y']],
+    desc: `custom skill ${s.skill} for ${SKILLS_AGENT[a]} (${s.source})`,
+    run: [['npx', '-y', skillsCli(), 'add', s.source, '--skill', s.skill, '-a', SKILLS_AGENT[a], '-g', '-y']],
     filesOnly: true,
     // Per agent: `remove -g` without -a keeps the folder another agent may share, and --remove-agents must undo one.
-    undo: [['npx', '-y', skillsCli(), 'remove', s.skill, '-a', agent, '-g', '-y']],
+    undo: [['npx', '-y', skillsCli(), 'remove', s.skill, '-a', SKILLS_AGENT[a], '-g', '-y']],
   })));
 }
 

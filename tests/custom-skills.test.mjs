@@ -1,6 +1,7 @@
 // #816: custom skills from the same custom.json. The loader accepts a `skills` array next to `servers`, rejects a
-// source without a #ref or with shell characters, and the install plans one Skills CLI add per selected agent whose undo
-// is a `skills remove`. Temp HOME throughout; no real npx runs.
+// source without a #ref, with shell characters, or whose owner/repo/ref is a path or a flag, and a name that hits a
+// built-in in any case or duplicates one in another case. The install plans one Skills CLI add per selected agent whose
+// undo is a `skills remove`, and every record keeps the lean-agents agent ID. Temp HOME throughout; no real npx runs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,6 +79,48 @@ test('#816 rejects a skill source without a #ref, and one with shell characters'
   assert.deepEqual(loadCustomMcp({ home: ok }).skills.map((s) => s.skill), ['a', 'b']);
 });
 
+test('#816 rejects a skill name lean-agents installs itself in any case, and two names that differ only in case', async () => {
+  const { loadCustomMcp } = await loader();
+  // macOS and Windows filesystems ignore case, so Lean-Team lands on lean-team's folder and its undo would remove it.
+  for (const name of ['Lean-Team', 'CAVEMAN', 'I-Have-Adhd', 'orca-CLI']) {
+    const h = home();
+    writeJson(defaultFile(h), { skills: [{ source: 'acme/skills#v1', skill: name }] });
+    assert.throws(() => loadCustomMcp({ home: h }), /built-in/, name);
+  }
+  // The two would share one folder: the first install would be overwritten by the second.
+  const h = home();
+  writeJson(defaultFile(h), { skills: [{ source: 'acme/skills#v1', skill: 'deploy-helper' }, { source: 'acme/skills#v1', skill: 'Deploy-Helper' }] });
+  assert.throws(() => loadCustomMcp({ home: h }), /duplicate skill "Deploy-Helper"/);
+  // Case still works for a name that collides with nothing.
+  const ok = home();
+  writeJson(defaultFile(ok), { skills: [{ source: 'acme/skills#v1', skill: 'Deploy-Helper' }] });
+  assert.equal(loadCustomMcp({ home: ok }).skills[0].skill, 'Deploy-Helper');
+});
+
+test('#816 rejects a source whose owner, repo or ref is a path or a flag', async () => {
+  const { loadCustomMcp } = await loader();
+  const bad = [
+    ['-a/repo#v1', /source must be owner\/repo#ref/], // `git clone -a/repo` would read -a as a flag
+    ['--copy/repo#v1', /source must be owner\/repo#ref/],
+    ['../repo#v1', /source must be owner\/repo#ref/],
+    ['./repo#v1', /source must be owner\/repo#ref/],
+    ['acme/..#v1', /repo "acme\/\.\." must be/],
+    ['acme/repo#../v1', /ref "\.\.\/v1" must be/],
+    ['acme/repo#-v1', /ref "-v1" must be/],
+    ['acme/repo#/v1', /ref "\/v1" must be/],
+    ['acme/repo#v1/', /ref "v1\/" must be/],
+    ['acme/repo#v1//x', /ref "v1\/\/x" must be/],
+  ];
+  for (const [source, re] of bad) {
+    const h = home();
+    writeJson(defaultFile(h), { skills: [{ source, skill: 'deploy-helper' }] });
+    assert.throws(() => loadCustomMcp({ home: h }), re, source);
+  }
+  const ok = home();
+  writeJson(defaultFile(ok), { skills: [{ source: 'acme/skills#v1.2.0', skill: 'a' }, { source: 'acme/skills#0123456789abcdef0123456789abcdef01234567', skill: 'b' }, { source: 'acme/mono#feature/x', skill: 'c' }] });
+  assert.deepEqual(loadCustomMcp({ home: ok }).skills.map((s) => s.source), ['acme/skills#v1.2.0', 'acme/skills#0123456789abcdef0123456789abcdef01234567', 'acme/mono#feature/x']);
+});
+
 test('#816 rejects a bad skill name, an unknown key, a duplicate and a built-in name', async () => {
   const { loadCustomMcp, BUILTIN_SKILL_NAMES } = await loader();
   const bad = [
@@ -117,14 +160,15 @@ test('#816 customSkillCommands: one add and one per-agent undo for each selected
   const { SKILLS_AGENT } = await import('../scripts/lib/lean-team.mjs');
   const cmds = customSkillCommands(['claude', 'opencode-v2'], [SKILL]);
   assert.equal(cmds.length, 2, 'one step per agent');
-  for (const [i, agent] of ['claude-code', 'opencode'].entries()) {
+  // The record keeps the lean-agents ID (what --remove-agents matches on); only the Skills CLI words use its -a name.
+  for (const [i, [id, agent]] of [['claude', 'claude-code'], ['opencode-v2', 'opencode']].entries()) {
     const c = cmds[i];
     assert.equal(c.desc, `custom skill deploy-helper for ${agent} (acme/skills#v1.2.0)`);
     assert.equal(c.filesOnly, true);
     assert.equal(c.optional, true);
     assert.equal(c.tool, undefined, 'a declared skill is not a tool');
     assert.equal(c.customSkill, 'deploy-helper', 'the record marks it as a custom skill');
-    assert.equal(c.agent, agent, 'the record keeps the Skills CLI name its undo needs');
+    assert.equal(c.agent, id, 'the record keeps the lean-agents agent ID');
     assert.equal(c.run.length, 1);
     assert.equal(c.run[0][0], 'npx');
     assert.equal(c.run[0][1], '-y');
@@ -135,6 +179,8 @@ test('#816 customSkillCommands: one add and one per-agent undo for each selected
   }
   assert.equal(SKILLS_AGENT.claude, 'claude-code', 'the mapping is the exported lean-team one');
   assert.deepEqual(customSkillCommands(['unknown-agent'], [SKILL]), [], 'an agent the Skills CLI does not know is skipped');
+  // Same agent twice: one step, keyed by the lean-agents ID.
+  assert.deepEqual(customSkillCommands(['claude', 'claude'], [SKILL]).map((c) => c.agent), ['claude']);
 });
 
 const plan = (h, args) => {
@@ -229,7 +275,7 @@ test('#816 a real install runs one add per agent, saves the declared skill, and 
   for (const w of adds) assert.deepEqual(w, ['add', 'acme/skills#v1.2.0', '--skill', 'deploy-helper', '-a', agentOf(w), '-g', '-y']);
   const state = JSON.parse(fs.readFileSync(path.join(h, '.config', 'lean-agents', 'state.json'), 'utf8'));
   assert.deepEqual(state.options.customSkills, [SKILL], 'the install saves the declared skills');
-  assert.deepEqual(state.commands.filter((c) => c.customSkill === 'deploy-helper').map((c) => c.agent).sort(), ['claude-code', 'opencode'], 'each agent step keeps its record');
+  assert.deepEqual(state.commands.filter((c) => c.customSkill === 'deploy-helper').map((c) => c.agent).sort(), ['claude', 'opencode-v2'], 'each agent step keeps its record, keyed by the lean-agents agent ID');
   // The file is gone by uninstall time in the real world; the saved record must still plan and run the undo.
   fs.rmSync(defaultFile(h));
   const planOut = run(['--uninstall', '--yes', '--dry-run']);
@@ -266,9 +312,58 @@ test('#816 --remove-agents plans and runs only the dropped agent\'s skill remova
   assert.deepEqual(removes.map(agentOf), ['opencode'], `the dropped agent's step is undone once\n${JSON.stringify(removes)}\n${r1.stdout}`);
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const kept = state.commands.filter((c) => c.customSkill === 'deploy-helper');
-  assert.deepEqual(kept.map((c) => c.agent), ['claude-code'], "the remaining agent's record stays");
+  assert.deepEqual(kept.map((c) => c.agent), ['claude'], "the remaining agent's record stays");
   // claude states the same servers and skills, so a re-plan keeps the two; a later --remove-agents still sees it.
   assert.deepEqual(state.options.customSkills, [SKILL], 'the declared skill stays for the remaining agent');
+});
+
+// Both agents install the skill; then --update sees a bumped ref or no skill at all, and --remove-agents claude must still
+// find claude's own records, which are keyed by the lean-agents agent ID every other per-agent record uses.
+test('#816 after --update, --remove-agents drops the claude skill record and keeps the opencode one', () => {
+  for (const next of [[{ source: 'acme/skills#v2', skill: 'deploy-helper' }], []]) {
+    const h = home();
+    const stub = stubNpx(h);
+    const stateFile = path.join(h, '.config', 'lean-agents', 'state.json');
+    const run = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env: stub.env });
+    writeJson(defaultFile(h), { skills: [SKILL] });
+    const r0 = run(['--yes', '--agents', 'claude,opencode-v2', '--no-tools']);
+    assert.equal(r0.status, 0, r0.stdout.slice(-1500) + r0.stderr);
+    writeJson(defaultFile(h), { skills: next });
+    const r1 = run(['--update', '--yes']);
+    assert.equal(r1.status, 0, r1.stdout.slice(-1500) + r1.stderr);
+    fs.rmSync(defaultFile(h), { force: true });
+    const planOut = run(['--remove-agents', 'claude', '--yes', '--dry-run']);
+    assert.equal(planOut.status, 0, planOut.stdout.slice(-1500) + planOut.stderr);
+    const rows = planOut.stdout.split('\n').filter((l) => /remove deploy-helper -a \S+ -g -y$/.test(l));
+    assert.equal(rows.length, 1, `only claude's removal is planned, next=${JSON.stringify(next)}\n${planOut.stdout}`);
+    assert.match(rows[0], /-a claude-code -g -y$/, 'claude-code, not opencode');
+    const r2 = run(['--remove-agents', 'claude', '--yes']);
+    assert.equal(r2.status, 0, r2.stdout.slice(-1500) + r2.stderr);
+    const removes = stub.calls().map(argv).filter((w) => verb(w)[0] === 'remove' && verb(w)[1] === 'deploy-helper');
+    assert.ok(removes.some((w) => agentOf(w) === 'claude-code'), `claude-code's removal ran\n${JSON.stringify(removes)}\n${r2.stdout}`);
+    assert.equal(removes.some((w) => agentOf(w) === 'opencode'), false, `opencode's stays\n${JSON.stringify(removes)}`);
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(state.commands.some((c) => c.agent === 'claude' && c.customSkill), false, "claude's record is gone");
+    assert.equal(state.commands.some((c) => c.agent === 'opencode-v2' && c.customSkill), true, "opencode's record stays");
+  }
+});
+
+test('#816 a ref bump leaves one skill record per agent in state.json', () => {
+  const h = home();
+  const stub = stubNpx(h);
+  const stateFile = path.join(h, '.config', 'lean-agents', 'state.json');
+  const run = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env: stub.env });
+  const skills = () => JSON.parse(fs.readFileSync(stateFile, 'utf8')).commands.filter((c) => c.customSkill === 'deploy-helper').map((c) => [c.agent, c.desc]);
+  writeJson(defaultFile(h), { skills: [SKILL] });
+  const r0 = run(['--yes', '--agents', 'claude,opencode-v2', '--no-tools']);
+  assert.equal(r0.status, 0, r0.stdout.slice(-1500) + r0.stderr);
+  assert.equal(skills().length, 2, 'one record per agent');
+  writeJson(defaultFile(h), { skills: [{ source: 'acme/skills#v2.0.0', skill: 'deploy-helper' }] });
+  const r1 = run(['--update', '--yes']);
+  assert.equal(r1.status, 0, r1.stdout.slice(-1500) + r1.stderr);
+  const after = skills();
+  assert.deepEqual(after.map(([agent]) => agent).sort(), ['claude', 'opencode-v2'], `one record per agent, not the old and the new\n${JSON.stringify(after)}\n${r1.stdout}`);
+  for (const [, desc] of after) assert.match(desc, /\(acme\/skills#v2\.0\.0\)$/, 'the record names the new ref');
 });
 
 test('#816 the doctor lists the custom skill each install record names, with no file read', async () => {
