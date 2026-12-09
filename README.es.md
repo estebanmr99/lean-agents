@@ -75,6 +75,21 @@ Pon los servidores del equipo en `~/.config/lean-agents/custom.json` (bajo `$XDG
 
 Cada servidor llega a cada agente en su propio formato: `claude mcp add-json` en ámbito de usuario (Claude guarda los servidores de usuario en `~/.claude.json`, que lean-agents nunca edita), `mcp.servers` con `{env:VAR}` (OpenCode 2), `mcp_config.json` con `${VAR}` (Antigravity), y el `mcp.json` de VS Code (`${env:VAR}`) más el `mcp-config.json` del harness de Copilot (`${VAR}`). `--update` actualiza las entradas que escribió lean-agents; una entrada tuya con el mismo nombre se queda. `--uninstall` borra solo las entradas de lean-agents, y `--doctor` nombra cada servidor declarado por agente.
 
+El mismo archivo admite un array `skills` junto a `servers` (puede faltar cualquiera de los dos), para skills de un repo de GitHub: `source` es `owner/repo#ref` (la ref es obligatoria: `skills add` ignora `@tag`) y `skill` es el nombre de la carpeta de la skill. lean-agents instala cada una con el mismo Skills CLI fijado que usa para las suyas, una vez por cada agente seleccionado, y `--uninstall` y `--remove-agents` la deshacen por agente. Un nombre que lean-agents ya instala (`lean-team`, `lean-update`, `setup-doctor`, las skills de Caveman y de i-have-adhd, las de Orca) se rechaza, igual que un nombre o un `owner/repo/ref` que sea una ruta o un flag (`..`, `./acme`, `-a/repo`, `#../v1`); los nombres se comparan sin distinguir mayúsculas, igual que la carpeta.
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ],
+  "skills": [
+    { "source": "acme/agent-skills#v1.2.0", "skill": "deploy-helper" }
+  ]
+}
+```
+
+`--doctor` lista las skills propias que instaló, sin llamadas de red.
+
 ## Qué obtienes
 
 ```mermaid

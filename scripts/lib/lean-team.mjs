@@ -4,7 +4,8 @@
 import path from 'node:path';
 import { skillSource, skillsCli } from './pins.mjs';
 
-const SKILLS_AGENT = {
+// Skills CLI `-a` name per lean-agents agent; custom skills (#816) reuse it.
+export const SKILLS_AGENT = {
   claude: 'claude-code',
   'opencode-v2': 'opencode',
   'vscode-copilot': 'github-copilot',
