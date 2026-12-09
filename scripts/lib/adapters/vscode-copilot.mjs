@@ -60,6 +60,7 @@ export function vscodeServers(core, tools) {
 }
 
 // #730: team servers in VS Code's own `servers` shape. The profile mcp.json expands `${env:VAR}` in args and env values.
+// A server the harness also gets is written here first, then ported by copilotHarnessServers below.
 export function vscodeCustomServers(servers = []) {
   return customMcpEdits(['servers'], servers, (s) => {
     const r = envRefs(s, (name) => `\${env:${name}}`);
@@ -67,7 +68,7 @@ export function vscodeCustomServers(servers = []) {
   });
 }
 
-// #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
+// #782: the Copilot harness (its agent-session runtime) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
 // `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
 // (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would

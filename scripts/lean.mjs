@@ -127,7 +127,7 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--mcp-file': o.mcpFile = next() ?? ''; if (!o.mcpFile.trim()) throw new Error('--mcp-file needs a path: the value is empty'); o.mcpFile = path.resolve(o.mcpFile); break;
+      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); o.customFile = path.resolve(o.customFile); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -180,7 +180,7 @@ const HELP = `Usage: lean-agents [options]
   --uninstall            Undo everything lean-agents changed
   --doctor               Check the install
   --no-mcp               With --doctor: start no MCP server (no mcp list, opencode debug config or npx codeburn)
-  --mcp-file <path>      Custom MCP servers for every agent (default: ~/.config/lean-agents/custom-mcp.json, optional)
+  --custom-file <path>   Custom MCP servers for every agent (default: <config>/lean-agents/custom.json, optional)
   --usage                Print GitHub Copilot credits left (one gh call, no model request)
   --version              Print the lean-agents version
 `;
@@ -639,7 +639,7 @@ function printJson(o, planned, commands, behind, retiring = []) {
     files: planned.map((f) => ({ status: f.status, path: rel(f.path), note: f.note ?? null, ...(f.applied && { edits: jsonEdits(f, o.home) }) })),
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
     // A command that carries a secret (a team server's env in `claude mcp add-json`) is redacted like the human output.
-    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map((x) => redactText(inText(x), { home: o.home }))) })),
+    commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), ...(c.refresh && { refresh: c.refresh.map((a) => a.map((x) => redactText(inText(x), { home: o.home }))) }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map((x) => redactText(inText(x), { home: o.home }))) })),
     ...(behind && { behind }),
     ...(o.customMcp?.length && { customMcp: redactCustomMcp(o.customMcp) }),
     ...(o.appRows?.length && { apps: o.appRows }),
@@ -735,7 +735,7 @@ async function install(o) {
 
   // #730: only install and update read the team file, so a bad one stops the run before anything is written while
   // --doctor, --remove-tools and --remove-agents (planFor) keep working. Values stay as "${VAR}".
-  o.customMcp = loadCustomMcp({ home: o.home, file: o.mcpFile });
+  o.customMcp = loadCustomMcp({ home: o.home, file: o.customFile });
   const { planned, commands: agentCommands, warnings = [] } = buildPlan(o);
   for (const w of warnings) (o.json ? console.error : console.log)(tilde(w, o.home));
   const harnesses = o.exec ? detectHarnesses({ home: o.home, state: saved?.harnesses, system: o.home === REAL_HOME }) : (saved?.harnesses ?? {});
@@ -831,6 +831,9 @@ async function install(o) {
   try { if (!yesNo(await p.ask('Apply these changes?', 'y'))) { console.log('Cancelled.'); return; } } finally { p.close(); }
   const ui = p.menus ? await menuProgress() : null;
   Object.assign(process.env, childEnv(o.network));
+  // --update replaces a team server by running `c.refresh` first: a server no longer there (`claude mcp remove`) must not
+  // stop the install, so the remove is best effort and the add decides the step.
+  const refresh = (c) => Boolean(c.refresh?.length);
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupDir = path.join(stateDir(o.home), 'backups', stamp);
@@ -844,7 +847,7 @@ async function install(o) {
   }
   const tail = [];
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
-  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
+  const total = logFile && o.exec ? commands.filter((c) => !c.manual && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
   const previous = readState(o.home);
@@ -956,7 +959,7 @@ async function install(o) {
           continue;
         }
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
-        if (there) {
+        if (there && !refresh(c)) {
           if (!behind.has(c.tool)) continue;
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
           if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
@@ -983,6 +986,11 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
+        // A refresh step is a best-effort remove before the add: its failure is reported, never counted.
+        if (c.refresh?.length) {
+          for (const argv of c.refresh) run(argv, { dryRun: false, log: (l) => tail.push(tilde(l, o.home)), env: c.env, json: o.json, codes, logFile, tail });
+          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${codes.every((x) => x === 0) ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
+        }
         // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
         const plain = (l) => console.log(redactText(tilde(l, o.home), { home: o.home }));
@@ -1163,10 +1171,8 @@ async function removeTools(o) {
     return;
   }
   // A tool retired in 2.0 can still be removed while its records remain (#719).
-  // The team MCP commands record themselves under `custom-mcp`, so it is removable by name even though no install offers it.
-  const ACCEPTED = ['custom-mcp'];
   const retired = (t) => !known.includes(t) && ((S.files ?? []).some((f) => f.tool === t) || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length));
-  const unknown = req.filter((t) => !known.includes(t) && !ACCEPTED.includes(t) && !retired(t));
+  const unknown = req.filter((t) => !known.includes(t) && !retired(t));
   if (unknown.length) {
     console.error(`lean-agents: unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);
     process.exitCode = 2;
@@ -1175,7 +1181,7 @@ async function removeTools(o) {
   const profile = S.options?.profile;
   if (profile && S.options.agents?.includes('opencode-v2') && !OPENCODE_PROFILES.includes(profile)) console.log(`! your saved OpenCode profile "${profile}" is no longer offered: next time run --update --profile github-copilot or --update --profile none`);
   const saved = S.options?.tools ?? [];
-  const present = req.filter((t) => saved.includes(t) || ACCEPTED.includes(t) || retired(t));
+  const present = req.filter((t) => saved.includes(t) || retired(t));
   const absent = req.filter((t) => !present.includes(t));
   for (const t of absent) console.log(`! ${t} is not in your installed tools`);
   if (!present.length) return console.log('Nothing to remove.');

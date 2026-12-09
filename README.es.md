@@ -158,14 +158,14 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
 | `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
-| `--mcp-file <ruta>` | Servidores MCP de equipo o propios para todos los agentes, desde un archivo JSON (por defecto: `~/.config/lean-agents/custom-mcp.json`, opcional). Cada entrada es `name`, `command`, `args`, `env`; escribe los secretos como `${VAR}`: lean-agents pasa el nombre y nunca lee el valor |
+| `--custom-file <ruta>` | Servidores MCP de equipo o propios para todos los agentes, desde un archivo JSON (por defecto: `~/.config/lean-agents/custom.json`, opcional). Cada entrada es `name`, `command`, `args`, `env`; escribe los secretos como `${VAR}`: lean-agents pasa el nombre y nunca lee el valor |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
 
 ## Servidores MCP propios
 
-Pon los servidores del equipo en `~/.config/lean-agents/custom-mcp.json` (o pasa `--mcp-file <ruta>`). El archivo es un objeto con un array `servers`, no un array suelto ni un mapa `mcpServers`:
+Pon los servidores del equipo en `~/.config/lean-agents/custom.json` (bajo `$XDG_CONFIG_HOME/lean-agents/` si defines esa variable), o pasa `--custom-file <ruta>`. El archivo es un objeto con un array `servers`, no un array suelto ni un mapa `mcpServers`:
 
 ```json
 {

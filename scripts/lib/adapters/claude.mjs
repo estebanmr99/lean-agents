@@ -191,10 +191,11 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const add = ['claude', 'mcp', 'add-json', '--scope', 'user', s.name, JSON.stringify({ type: 'stdio', command: s.command, args: s.args, env: s.env })];
     const recorded = (opts.prior ?? []).some((c) => c.ok && c.desc === `custom MCP ${s.name} (user scope)`
       && (c.run ?? []).some((a) => a[0] === 'claude' && a[1] === 'mcp' && a[2] === 'add-json' && a[5] === s.name));
-    // `tool: 'custom-mcp'` names the record, so `--remove-tools custom-mcp` undoes these commands alone.
+    // A declared server comes from the file, not from `--tools`, so no `tool` tag: --remove-tools does not offer it and
+    // `claude mcp remove` rejects an unknown name. Edit the file, then --update.
     commands.push(recorded
-      ? { tool: 'custom-mcp', desc: `custom MCP ${s.name} (user scope)`, run: [remove, add], undo: [remove] }
-      : { tool: 'custom-mcp', desc: `custom MCP ${s.name} (user scope)`, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', s.name], ok: true } });
+      ? { desc: `custom MCP ${s.name} (user scope)`, refresh: [remove], run: [add], undo: [remove] }
+      : { desc: `custom MCP ${s.name} (user scope)`, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', s.name], ok: true } });
   }
   if (tools.includes('caveman')) {
     commands.push({

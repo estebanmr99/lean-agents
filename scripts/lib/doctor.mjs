@@ -22,6 +22,7 @@ import { serviceGuard } from './opencode-service.mjs';
 import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
 import { vscodeUserDirs, copilotHarnessFile } from './adapters/vscode-copilot.mjs';
 import { configPath } from './adapters/opencode-v2.mjs';
+import { customMcpFile } from './custom-mcp.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -158,8 +159,8 @@ function hasClaudePlugin(home, id, reader) {
 }
 
 // #730: the install records the team servers it declared on the JSON action that wrote them, so --doctor checks every
-// selected agent without the team file. The record names the file lean wrote, not necessarily the file the server lives in
-// (Claude's record sits on settings.json, the server in ~/.claude.json), so the check maps a record to the agent's files.
+// selected agent without reading custom.json. The record names the file lean wrote, not necessarily the file the server
+// lives in (Claude's record sits on settings.json, the server in ~/.claude.json), so the check maps a record to the agent's files.
 export function checkCustomMcp({ home, state, platform, fsx }, add) {
   const reader = fsx?.readFileSync ? fsx : fs;
   const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
@@ -199,7 +200,7 @@ export function checkCustomMcp({ home, state, platform, fsx }, add) {
       const ok = missing.length === 0 && gone.length === 0;
       add(`${label} mcp ${name}`, ok ? 'ok' : 'note',
         ok ? `team server, in ${files.map(([file]) => rel(file)).join(', ')}`
-          : missing.length ? `declared in the team MCP file but missing from ${rel(missing[0][0])}; run lean-agents --update`
+          : missing.length ? `declared in ${rel(customMcpFile(home))} but missing from ${rel(missing[0][0])}; run lean-agents --update`
             : `the config file is gone (${rel(gone[0][0])}); run lean-agents --update`);
     }
   }

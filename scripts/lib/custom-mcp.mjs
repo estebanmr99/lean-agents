@@ -1,11 +1,12 @@
-// Optional team MCP servers from .config/lean-agents/custom-mcp.json or --mcp-file (#730).
+// Optional team MCP servers from <config>/lean-agents/custom.json or --custom-file (#730).
 // Pure: validates the file and returns normalized entries. It never resolves ${VAR} values, so a secret
 // stays in the plan as a name and no log or plan line can print it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse, parseTree, printParseErrorCode } from 'jsonc-parser';
+import { configHome } from './system.mjs';
 
-export const CUSTOM_MCP_FILE = path.join('.config', 'lean-agents', 'custom-mcp.json');
+export const customMcpFile = (home) => path.join(configHome(home), 'lean-agents', 'custom.json');
 // Names lean-agents owns itself; taking one would collide with a managed entry in every client.
 // Same core/mcp.json the doctor reads, so the two lists cannot drift.
 export const BUILTIN_MCP_NAMES = Object.keys(JSON.parse(fs.readFileSync(new URL('../../core/mcp.json', import.meta.url), 'utf8')).servers);
@@ -53,11 +54,11 @@ function server(entry, where, seen) {
   return { name, command, args: list, env: vars };
 }
 
-// Missing default file: []. Missing explicit --mcp-file: an error, so a typo in the path is not silent.
+// Missing default file: []. Missing explicit --custom-file: an error, so a typo in the path is not silent.
 export function loadCustomMcp({ home, file } = {}) {
-  // file != null: an empty --mcp-file is a mistake, not a request for the default file.
-  if (file != null && !String(file).trim()) fail('file', 'the --mcp-file value is empty; pass a path or drop the flag');
-  const target = file ? path.resolve(file) : path.join(home, CUSTOM_MCP_FILE);
+  // file != null: an empty --custom-file is a mistake, not a request for the default file.
+  if (file != null && !String(file).trim()) fail('file', 'the --custom-file value is empty; pass a path or drop the flag');
+  const target = file ? path.resolve(file) : customMcpFile(home);
   let text;
   try {
     text = fs.readFileSync(target, 'utf8');

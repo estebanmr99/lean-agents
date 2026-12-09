@@ -1,4 +1,4 @@
-// Custom MCP loader: default path, --mcp-file, validation and secret redaction (#730). Temp HOME, no real binaries.
+// Custom MCP loader: default path, --custom-file, validation and secret redaction (#730). Temp HOME, no real binaries.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const SECRET = 'super-secret-token-value-1234567890';
 
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'custom-mcp-'));
-const defaultFile = (h) => path.join(h, '.config', 'lean-agents', 'custom-mcp.json');
+const defaultFile = (h) => path.join(h, '.config', 'lean-agents', 'custom.json');
 
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -50,7 +50,33 @@ test('a missing default file is a no-op', async () => {
   assert.deepEqual(loadCustomMcp({ home: home() }), []);
 });
 
-test('--mcp-file reads another file', async () => {
+// The default file follows XDG_CONFIG_HOME when it is set (#730): <config>/lean-agents/custom.json.
+test('the default file lives under XDG_CONFIG_HOME when it is set', async () => {
+  const { loadCustomMcp, customMcpFile } = await loader();
+  const h = home();
+  const saved = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = path.join(h, 'xdg');
+  try {
+    assert.equal(customMcpFile(h), path.join(h, 'xdg', 'lean-agents', 'custom.json'));
+    writeJson(path.join(h, 'xdg', 'lean-agents', 'custom.json'), { servers: [{ name: 'zephyr', command: 'zephyr-mcp' }] });
+    assert.deepEqual(loadCustomMcp({ home: h }).map((s) => s.name), ['zephyr']);
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved;
+  }
+  // Unset: the file sits under ~/.config.
+  assert.equal(customMcpFile(h), path.join(h, '.config', 'lean-agents', 'custom.json'));
+});
+
+// The help names the flag and the default file, never the unreleased names they replaced (MCP in them).
+test('--help names --custom-file and the custom.json default', () => {
+  const r = lean(home(), ['--help']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /--custom-file <path>.*custom\.json/);
+  assert.doesNotMatch(r.stdout, /--mcp-|custom-mcp\b/i, 'no pre-rename flag or file name');
+});
+
+test('--custom-file reads another file', async () => {
   const { loadCustomMcp } = await loader();
   const h = home();
   const file = path.join(h, 'team', 'mcp.json');
@@ -58,7 +84,7 @@ test('--mcp-file reads another file', async () => {
   assert.deepEqual(loadCustomMcp({ home: h, file }).map((s) => s.name), ['zephyr']);
 });
 
-test('a missing explicit --mcp-file is an error that names the path', async () => {
+test('a missing explicit --custom-file is an error that names the path', async () => {
   const { loadCustomMcp } = await loader();
   const h = home();
   const file = path.join(h, 'missing.json');
@@ -115,10 +141,10 @@ test('--dry-run --json reports the loaded custom servers with env values redacte
   assert.match(r.stdout, /team/);
 });
 
-test('the CLI errors on a missing explicit --mcp-file and writes nothing', async () => {
+test('the CLI errors on a missing explicit --custom-file and writes nothing', async () => {
   const h = home();
   const file = path.join(h, 'nope.json');
-  const r = lean(h, ['--yes', '--no-exec', '--agents', 'claude', '--mcp-file', file]);
+  const r = lean(h, ['--yes', '--no-exec', '--agents', 'claude', '--custom-file', file]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /nope\.json/);
   assert.equal(fs.existsSync(path.join(h, '.claude')), false);
@@ -163,12 +189,12 @@ test('rejects env keys that are not shell-style identifiers', async () => {
   assert.deepEqual(Object.keys(loadCustomMcp({ home: h })[0].env), ['_A1', 'TOKEN_2']);
 });
 
-// MEDIUM: --mcp-file and the plan's redaction, end to end through the CLI.
-test('--mcp-file --dry-run --json loads that file and redacts env values to "<set>"', async () => {
+// MEDIUM: --custom-file and the plan's redaction, end to end through the CLI.
+test('--custom-file --dry-run --json loads that file and redacts env values to "<set>"', async () => {
   const h = home();
   const file = path.join(h, 'team', 'mcp.json');
   writeJson(file, { servers: [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { TOKEN: '${ZEPHYR_TOKEN}' } }] });
-  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--mcp-file', file], { ZEPHYR_TOKEN: SECRET });
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--custom-file', file], { ZEPHYR_TOKEN: SECRET });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, new RegExp(SECRET));
   const out = JSON.parse(r.stdout);
@@ -185,7 +211,7 @@ test('rejects unknown keys on a server and at the top level', async () => {
   writeJson(defaultFile(h2), { servers: [], mcpServers: { a: { command: 'c' } } });
   assert.throws(() => loadCustomMcp({ home: h2 }), /unknown top-level key mcpServers/i, 'top-level key');
   const h3 = home();
-  writeJson(defaultFile(h3), { $schema: 'https://example.invalid/custom-mcp.json', servers: [{ name: 'a', command: 'c' }] });
+  writeJson(defaultFile(h3), { $schema: 'https://example.invalid/custom.json', servers: [{ name: 'a', command: 'c' }] });
   assert.equal(loadCustomMcp({ home: h3 }).length, 1, '$schema is allowed');
 });
 
@@ -233,13 +259,13 @@ test('names the jsonc parse error in the malformed JSON message', async () => {
   assert.throws(() => loadCustomMcp({ home: h }), /commaexpected/i, 'missing comma');
 });
 
-// LOW: an empty --mcp-file is a mistake, not a request for the default file.
-test('rejects an empty --mcp-file value', async () => {
+// LOW: an empty --custom-file is a mistake, not a request for the default file.
+test('rejects an empty --custom-file value', async () => {
   const { loadCustomMcp } = await loader();
   assert.throws(() => loadCustomMcp({ home: home(), file: '' }), /empty/);
   const h = home();
   writeJson(defaultFile(h), { servers: [{ name: 'a', command: 'c' }] });
-  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--mcp-file', '']);
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--custom-file', '']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /empty/);
   // The engine must not resolve '' to the working directory and then read it.
@@ -247,11 +273,11 @@ test('rejects an empty --mcp-file value', async () => {
 });
 
 // MEDIUM: a flag with no value must reach the friendly error, not a TypeError from .trim() on undefined.
-test('--mcp-file as the last argument reports the missing path', async () => {
+test('--custom-file as the last argument reports the missing path', async () => {
   const h = home();
-  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--mcp-file']);
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--custom-file']);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /--mcp-file needs a path/);
+  assert.match(r.stderr, /--custom-file needs a path/);
   assert.doesNotMatch(r.stderr, /TypeError|cannot read/i);
 });
 
