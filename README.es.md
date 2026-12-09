@@ -1,40 +1,31 @@
 <div align="center">
 
-<img src="docs/assets/banner-es.svg" alt="lean-agents: tu agente rinde tanto como su configuración" width="640">
-
-# lean-agents
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+  <img src="docs/assets/banner-light.svg" alt="lean-agents" width="480">
+</picture>
 
 **Tu agente rinde tanto como su configuración. lean-agents se encarga de la configuración.**
 
-[![npm](https://img.shields.io/npm/v/lean-agents.svg)](https://www.npmjs.com/package/lean-agents) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![CI](https://github.com/estebanmr99/lean-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/estebanmr99/lean-agents/actions/workflows/ci.yml) [![Secret scan](https://github.com/estebanmr99/lean-agents/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/estebanmr99/lean-agents/actions/workflows/secret-scan.yml) ![GitHub stars](https://img.shields.io/github/stars/estebanmr99/lean-agents?style=social)
+[![npm](https://img.shields.io/npm/v/lean-agents?style=flat-square&color=38bdf8)](https://www.npmjs.com/package/lean-agents)
+[![Licencia: MIT](https://img.shields.io/badge/license-MIT-38bdf8?style=flat-square)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/estebanmr99/lean-agents/ci.yml?style=flat-square&color=38bdf8)](https://github.com/estebanmr99/lean-agents/actions/workflows/ci.yml)
+[![Plataformas: macOS | Windows](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-38bdf8?style=flat-square)](#agentes-compatibles-macos-y-windows)
 
 [Read in English](README.md)
 
 </div>
 
-Una configuración enfocada y eficiente en tokens para **macOS y Windows**: un comando instala reglas compartidas, subagentes económicos por defecto y herramientas de ahorro de tokens (RTK, Context Mode, Serena, Playwright, `copilot-usage`) en **Claude Code**, **OpenCode 2.x**, **Antigravity**, **VS Code Copilot** y **Cursor** — sin sobrescribir tus archivos y con `--uninstall` limpio.
-
-**Para quién es:** desarrolladores individuales · equipos ([guía de despliegue](docs/team-rollout.es.md), `--project`) · PCs de trabajo detrás de un proxy ([detalles](#en-una-pc-de-trabajo-proxy-y-privacidad)).
-
-Necesitas Node.js 22.20+ (Node.js 24.15+ para Context Mode 2). `--dry-run` lista cada archivo y comando sin cambiar nada:
+Un comando configura **Claude Code**, **OpenCode 2.x**, **Antigravity**, **VS Code Copilot** y **Cursor** para **macOS y Windows**: reglas compartidas, subagentes económicos por defecto y herramientas que ahorran tokens, sin sobrescribir tus archivos y con `--uninstall` limpio.
 
 ```bash
 npx lean-agents@latest --dry-run
 ```
 
-PowerShell usa el mismo comando. ¿Aún no tienes Node.js? Ve [Bootstraps](#bootstraps).
+<img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
 
-## Agentes compatibles (macOS y Windows)
-
-| Agente | Nivel | macOS | Windows | Reglas | Subagentes | Herramientas MCP | Notas |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + hook RTK + subagentes por nivel |
-| **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Context Mode con `node.exe` directo en Windows, `shell` Git Bash, plugin RTK, medidor TUI `copilot-usage` |
-| **Antigravity (CLI e IDE)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Reglas, subagentes, MCP y RTK compartidos en `~/.gemini/config` |
-| **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | `mcp.json` de usuario, reglas/subagentes en `~/.copilot`, modo equipo `--project` |
-| **Cursor** | Tier 2 | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagentes, hook RTK |
-
-Detalles y fechas de verificación: [docs/compatibility.md](docs/compatibility.md).
+`--dry-run` lista cada archivo y comando sin cambiar nada. Necesitas Node.js 22.20+ (Context Mode además necesita 24.15+; sin esa versión, la instalación omite Context Mode). PowerShell usa el mismo comando.
 
 ## Inicio rápido
 
@@ -47,15 +38,7 @@ npx lean-agents@latest --update      # actualiza reglas, configs y pins en un so
 npx lean-agents@latest --uninstall   # deshace todo lo que lean-agents cambió
 ```
 
-Tras cada instalación o actualización se abre en tu navegador una página de resumen corta (`summary.html` en `~/.config/lean-agents`): qué se configuró y cómo usarlo. No se abre en CI, con `--json` ni en un dry run.
-
-Los skills `lean-update` y `setup-doctor` se instalan con cada instalación para cada agente elegido, fijados a la etiqueta del lanzamiento. `setup-doctor` lee `--doctor --json` y propone arreglos exactos; `--uninstall` elimina ambos.
-
-<img src="docs/assets/demo-dry-run.gif" alt="Vista previa: lean-agents muestra cada archivo y comando sin cambiar nada" width="720">
-
-<img src="docs/assets/demo-uninstall.gif" alt="Desinstalación: lean-agents revierte todo lo que cambió" width="720">
-
-Usa `--lang es` para reglas y respuestas en español.
+Tras cada instalación o actualización se abre en tu navegador una página de resumen corta (`summary.html` en `~/.config/lean-agents`): qué se configuró y cómo usarlo. No se abre en CI, con `--json` ni en un dry run. Usa `--lang es` para reglas y respuestas en español.
 
 ### Ejemplos comunes
 
@@ -74,19 +57,45 @@ npx lean-agents@latest --remove-tools caveman
 npx lean-agents@latest --project . --tools serena
 ```
 
-<img src="docs/assets/demo-team.gif" alt="Modo equipo (--project): lean-agents configura AGENTS.md y la configuración del repositorio" width="720">
+## Qué obtienes
 
-### Reglas personales
+```mermaid
+flowchart LR
+  LA["lean-agents"]
+  R["Reglas<br/>AGENTS.md"]
+  SA["Subagentes<br/>explore · research · review · debug · planner"]
+  T["Herramientas<br/>RTK · Context Mode · Serena · Playwright"]
+  A1["Claude Code"]
+  A2["OpenCode 2.x"]
+  A3["Antigravity"]
+  A4["VS Code Copilot"]
+  A5["Cursor"]
+  LA --> R
+  LA --> SA
+  LA --> T
+  R --> A1 & A2 & A3 & A4 & A5
+  SA --> A1 & A2 & A3 & A4 & A5
+  T --> A1 & A2 & A3 & A4 & A5
+  classDef la fill:#38bdf8,stroke:#6366f1,color:#0d1117;
+  classDef part fill:#6366f1,color:#ffffff;
+  classDef agent fill:#38bdf8,color:#0d1117;
+  class LA la
+  class R,SA,T part
+  class A1,A2,A3,A4,A5 agent
+```
 
-Agrega tus propias reglas donde las lee cada agente:
+- **Reglas globales cortas (`core/AGENTS.md`):** responde primero, declara supuestos, ediciones quirúrgicas, verifica antes de dar algo por terminado y delega búsquedas amplias a subagentes económicos. Agrega tus propias reglas donde cada agente las lee: **Claude Code** `~/.claude/CLAUDE.md` (fuera del bloque de `lean-agents`), **OpenCode 2.x** `instructions` en `~/.config/opencode/opencode.jsonc`, **VS Code Copilot** `~/.copilot/copilot-instructions.md` (fuera del bloque de `lean-agents`), **Antigravity** un archivo `.md` en `~/.gemini/config/rules/`, **Cursor** configuración (User Rules).
+- **Subagentes por nivel (`explore`, `research`, `review`, `debug`, `planner`):** exploración, investigación y revisión van a modelos rápidos y baratos en lugar de gastar el contexto de tu modelo principal.
+- **Herramientas base que ahorran tokens (incluidas por defecto; `--no-core` las omite):**
+  - **RTK:** comprime la salida ruidosa del shell (`git`, test runners, `ls`, logs de build) antes de que llegue al modelo.
+  - **Context Mode:** mantiene logs, docs y salidas de comandos grandes en un sandbox indexado fuera de la ventana de contexto. En Windows, OpenCode 2 registra `node.exe` + `cli.mjs` directos con `--agent opencode` en lugar de un shim `.cmd`.
+- **Los skills `lean-update` y `setup-doctor`:** se instalan con cada instalación para cada agente elegido, fijados a la etiqueta del lanzamiento. `setup-doctor` lee `--doctor --json` y propone arreglos exactos; `--uninstall` elimina ambos.
+- **Herramientas opcionales (`--tools` / `--all-tools`):** `serena` (navegación por símbolos), `playwright` / `playwright-extension` ([automatización de navegador](docs/browser-extension.md)), `caveman` (respuestas breves), `copilot-usage` (medidor de créditos Copilot en la TUI de OpenCode 2), `dcp` (poda salida vieja), `codeburn` (panel local de gasto, `npx codeburn`), `lean-team` (skill de orquestación), y las experimentales `ponytail`, `i-have-adhd` y `egm`. Cada herramienta, su valor por defecto y sus límites: [Todas las opciones](#todas-las-opciones).
+- **Integraciones de terminal:** `--terminal warp|orca|both|none` conecta Orca y Warp si ya las tienes; `--install-terminal` además instala la app (experimental).
+- **Sesiones en paralelo:** `scripts/parallel.mjs` ejecuta un agente por tarea en worktrees de git aislados ([docs/parallel-sessions.md](docs/parallel-sessions.md)).
 
-- **Claude Code:** `~/.claude/CLAUDE.md` (fuera del bloque de `lean-agents`)
-- **OpenCode 2.x:** `instructions` en `~/.config/opencode/opencode.jsonc`
-- **VS Code Copilot:** `~/.copilot/copilot-instructions.md` (fuera del bloque de `lean-agents`)
-- **Antigravity:** un archivo `.md` aparte en `~/.gemini/config/rules/`
-- **Cursor:** configuración en la interfaz de Cursor (User Rules)
-
-### Herramientas opcionales (`--tools` / `--all-tools`)
+<details>
+<summary>Detalle de herramientas: las experimentales y las opciones de <code>lean-team</code></summary>
 
 - `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros.
 - `playwright` / `playwright-extension` (opcional): automatización de navegador (ver [docs/browser-extension.md](docs/browser-extension.md)).
@@ -105,23 +114,18 @@ Elige `--tools lean-team` (o `--all-tools`) y dile al agente que iniciaste **“
 
 `lean-team` usa el método elefante/goldfish de [EGM de Google](https://github.com/google/elephant-goldfish-model) y la [charla de Lauren Tan](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine); sus pautas de simplicidad y cambios quirúrgicos también parafrasean las [guías de Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (sin licencia; no se copió texto).
 
-### Bootstraps (si aún no tienes Node.js)
+### Integraciones de terminal
 
-Ambos scripts verifican los checksums contra `SHA256SUMS` antes de ejecutarse:
+`--terminal warp|orca|both|none` configura integraciones para Orca (skills `orca-cli`, `orchestration` y `orca-computer-use` con el propio `orca skills install`; versión mínima de Orca CLI **VERIFY**, opciones comprobadas en 1.4.269; `NO_PROXY` de loopback + helpers de Git Bash en Windows) y Warp (plugins solo de configuración) cuando ya están instalados. `--install-terminal warp|orca|both` (experimental, sin prueba real en CI) además instala la app (macOS y Windows: versión fijada y SHA256 verificado; Warp en macOS: el cask de Homebrew), y `--update` la mantiene al día; si falla la instalación de la app, el resto de la instalación queda intacto; una app que instalaste tú solo se actualiza si aceptas, y `--uninstall` nunca la elimina.
 
-```bash
-# macOS / Git Bash
-curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/install.sh | bash -s -- --dry-run
-```
-
-```powershell
-# Windows PowerShell 5.1 / 7 (sin permisos de administrador)
-& ([scriptblock]::Create((irm https://github.com/estebanmr99/lean-agents/releases/latest/download/install.ps1))) -DryRun
-```
+</details>
 
 ## Todas las opciones
 
-Cada opción de `--help` (en PowerShell las opciones comunes también funcionan en PascalCase como `-DryRun`, `-Agents`, `-Tools`, `-Profile`):
+<details>
+<summary>Cada opción de <code>--help</code></summary>
+
+En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRun`, `-Agents`, `-Tools`, `-Profile`.
 
 | Opción | Qué hace |
 | --- | --- |
@@ -162,14 +166,45 @@ Cada opción de `--help` (en PowerShell las opciones comunes también funcionan 
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |
 
-## En una PC de trabajo: proxy y privacidad
+</details>
+
+## Agentes compatibles (macOS y Windows)
+
+| Agente | Nivel | macOS | Windows | Reglas | Subagentes | Herramientas MCP | Notas |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + hook RTK + subagentes por nivel |
+| **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Context Mode con `node.exe` directo en Windows, `shell` Git Bash, plugin RTK, medidor TUI `copilot-usage` |
+| **Antigravity (CLI e IDE)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Reglas, subagentes, MCP y RTK compartidos en `~/.gemini/config` |
+| **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | `mcp.json` de usuario, reglas/subagentes en `~/.copilot`, modo equipo `--project` |
+| **Cursor** | Tier 2 | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagentes, hook RTK |
+
+✅ probado en CI o verificado con binarios reales · ⚠️ escrito, la carga en el IDE no se puede probar sin interfaz · ➖ no aplica. Detalles y fechas de verificación: [docs/compatibility.md](docs/compatibility.md).
+
+<details>
+<summary>Bootstraps, PCs de trabajo, benchmark, seguimiento de harnesses y alcance</summary>
+
+### Bootstraps (si aún no tienes Node.js)
+
+Ambos scripts verifican los checksums contra `SHA256SUMS` antes de ejecutarse:
+
+```bash
+# macOS / Git Bash
+curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/install.sh | bash -s -- --dry-run
+```
+
+```powershell
+# Windows PowerShell 5.1 / 7 (sin permisos de administrador)
+& ([scriptblock]::Create((irm https://github.com/estebanmr99/lean-agents/releases/latest/download/install.ps1))) -DryRun
+```
+
+### En una PC de trabajo: proxy y privacidad
 
 - **Revisa primero:** [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) y [docs/privacy.md](docs/privacy.md).
 - **Proxy y CA corporativa:** define `HTTPS_PROXY`, `NO_PROXY` y `NODE_EXTRA_CA_CERTS` en tu shell antes de ejecutar; nunca se escriben en disco.
 - **Sin administrador:** todos los cambios viven en tu perfil de usuario y `--uninstall` los revierte limpiamente.
 - **Versiones fijadas y auto-updates:** los paquetes MCP y skills están fijados en [core/pins.json](core/pins.json). En una PC de trabajo, el preajuste restringido (`--network off` / `--privacy strict`, o `--auto-update off`) escribe `DISABLE_AUTOUPDATER=1` en Claude Code y `update: "disable"` en OpenCode 2 sin tocar un binario gestionado por la organización, para que las versiones cambien solo con lanzamientos de `lean-agents`. En una PC personal, el preajuste **All on** (`--network on` / `--privacy standard`, el valor por defecto con `--yes`) deja activos los actualizadores propios de cada herramienta (y quita `DISABLE_AUTOUPDATER` o `update: "disable"` en una nueva ejecución si los escribió `lean-agents`, respetando cualquier valor que hayas puesto tú), y `--update` nunca baja de versión un harness que se actualizó solo.
 
-## Benchmark
+### Benchmark
 
 Medido en **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3 repeticiones, 100% de éxito, [ejecución CI #46174104167](https://github.com/estebanmr99/lean-agents/actions/runs/46174104167)):
 
@@ -180,21 +215,21 @@ Medido en **OpenCode v2.2.7** (`openrouter/deepseek/deepseek-v4.1-flash-1017`, 3
 
 Tabla completa, gráfica y JSON sin editar: [docs/benchmark.md](docs/benchmark.md).
 
-## Seguimiento de harnesses
+### Seguimiento de harnesses
 
 `--doctor` informa versiones, rutas, fuentes y propiedad detectadas; el estado registra esas observaciones durante la instalación/actualización. Los harnesses existentes siguen siendo tuyos. `--update` nunca actualiza un harness que instalaste tú, y `--uninstall` elimina solo binarios instalados por lean-agents con `--install-harness`.
 
-## Fuera de alcance / No soportado
+### Fuera de alcance
 
 Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está fuera de alcance a propósito:
 
 - **Linux:** el soporte oficial y CI cubren solo **macOS y Windows**. Linux queda sin soporte / solo comunidad.
 - **OpenCode 1.x y migración 1.x→2.x:** solo OpenCode 2.x. No se soportan esquemas 1.x ni herramientas de migración automática.
 - **GitHub Copilot CLI:** usa **VS Code Copilot** (`vscode-copilot`), **OpenCode 2** con el perfil `github-copilot`, o el modo equipo `--project`. Ten en cuenta que `copilot` en `PATH` puede ser el shim de VS Code / VS Code Insiders, y `~/.copilot` se comparte con VS Code Copilot (instrucciones, agentes, plugins, `mcp-oauth`): `lean-agents` solo escribe su bloque marcado en `~/.copilot/copilot-instructions.md`, sus archivos `agents/*.agent.md` y sus skills ahí, y `--uninstall` solo elimina lo que escribió `lean-agents`.
-- **Plugins de nicho o alto mantenimiento:** Oh My OpenAgent, Graphify, GSD Core, AutoSkills y proxies MCP propios.
+- **Plugins de nicho o alto mantenimiento:** Oh My OpenAgent, Graphify, AutoSkills y proxies MCP propios.
 - **Adopción de máquinas manuales o migración entre harnesses (`--adopt`, `--migrate`, `--everything`):** `lean-agents` solo gestiona lo que escribe y nunca pisa tus claves.
 
-## Seguridad
+### Seguridad
 
 - Respalda cada archivo que `lean-agents` edita directamente antes de modificarlo; `--uninstall` restaura los archivos sin cambios y quita solo las claves gestionadas de los editados. Los archivos que modifican CLIs externos que invoca `lean-agents` **no** los respalda `lean-agents` (aunque `--uninstall` ejecuta el comando de desinstalación de cada herramienta):
   - `rtk init`: `~/.claude/hooks/rtk-rewrite.sh` (y la entrada del hook en `~/.claude/settings.json`), `~/.config/opencode/plugins/rtk.ts`, `~/.gemini/config/plugins/rtk/`, `~/.cursor/hooks.json`
@@ -204,10 +239,14 @@ Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está f
 - Nunca sobrescribe tu `AGENTS.md` ni tu `CLAUDE.md` — agrega un bloque marcado o un import `@`.
 - Nunca pide, lee ni guarda claves de API ni tokens.
 
+</details>
+
+<img src="docs/assets/demo-team.gif" alt="Modo equipo (--project): lean-agents configura AGENTS.md y la configuración del repositorio" width="720">
+
 ## Créditos
 
-[EGM de Google](https://github.com/google/elephant-goldfish-model) (Apache-2.0), la [charla de Lauren Tan](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) y las [guías de Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (fuente sin licencia; principios parafraseados, sin copiar texto).
+`lean-agents` es pegamento fino sobre grandes herramientas de código abierto: [RTK](https://github.com/rtk-ai/rtk), [Context Mode](https://github.com/mksglu/context-mode), [Serena](https://github.com/oraios/serena), [Playwright MCP](https://github.com/microsoft/playwright-mcp), [Caveman](https://github.com/juliusbrussee/caveman), [Ponytail](https://github.com/DietrichGebert/ponytail), [i-have-adhd](https://github.com/ayghri/i-have-adhd), [DCP](https://www.npmjs.com/package/@tarquinen/opencode-dcp), [Codeburn](https://www.npmjs.com/package/codeburn), [Orca](https://github.com/stablyai/orca), [Warp](https://www.warp.dev) y [Skills CLI](https://vercel.com/changelog/introducing-skills-the-open-agent-skills-ecosystem). Fuentes de metodología: [EGM de Google](https://github.com/google/elephant-goldfish-model) (Apache-2.0), la [charla de Lauren Tan](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) y las [guías de Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (fuente sin licencia; principios parafraseados, sin copiar texto).
 
-## Licencia
+## Contribuir y licencia
 
-[MIT](LICENSE). Ver [CONTRIBUTING.md](CONTRIBUTING.md) y [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Los issues y PRs dentro del alcance son bienvenidos — lee primero [CONTRIBUTING.md](CONTRIBUTING.md) y nuestro [Código de Conducta](CODE_OF_CONDUCT.md). [Licencia MIT](LICENSE).

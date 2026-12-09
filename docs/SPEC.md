@@ -109,7 +109,7 @@ lean-agents/
 │  ├─ team-rollout.md        # team rollout guide (README.es twin: team-rollout.es.md)
 │  ├─ privacy.md             # what strict mode changes, per agent
 │  ├─ faq.md
-│  └─ assets/                # banner.svg, demo.gif, codeburn screenshots
+│  └─ assets/                # banner-dark.svg, banner-light.svg, demo GIFs, codeburn screenshots
 ├─ tests/                    # installer tests (bats for sh, Pester for ps1)
 └─ .github/
    ├─ workflows/{ci.yml, bench-savings.yml, secret-scan.yml, release.yml}
@@ -396,7 +396,7 @@ Strict mode also: forbids profiles using providers that train on prompts, shows 
 
 Order of `README.md`:
 
-1. Banner (`docs/assets/banner.svg`), one-line pitch, badges: license, CI, platforms (macOS | Windows), agents supported, latest release, stars.
+1. Banner (`docs/assets/banner-dark.svg` and `docs/assets/banner-light.svg` via `<picture>`), one-line pitch, badges: license, CI, platforms (macOS | Windows), agents supported, latest release, stars.
 2. "Leer en español" link.
 3. 15-second demo GIF of the installer (`docs/assets/demo.gif`, recorded with vhs or asciinema + agg; script in `docs/assets/demo.tape`).
 4. **Quick start**: the two one-liners, then "or let your agent install it" linking `INSTALL_WITH_AGENT.md`.
