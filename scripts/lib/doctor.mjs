@@ -180,11 +180,15 @@ function checkInventory({ home, exec, run, env, platform, fsx, state }, add) {
     if (!nodeVersion && exec && m.launch.node) nodeVersion = /\d+\.\d+\.\d+/.exec(run([m.launch.node, '--version'], 20000).out ?? '')?.[0] ?? null;
     const launch = { ...m.launch, nodeVersion };
     const v = classify(launch, m.pin);
-    const status = v.status === 'wrong-node' ? 'error' : v.status === 'unknown' ? 'note' : 'ok';
+    // #782: a project .mcp.json is shared in git and npx follows the Node that opens the repo there, so any Node is right.
+    const anyNode = m.client === 'copilot-harness-project';
+    const status = v.status === 'wrong-node' ? (anyNode ? 'note' : 'error') : v.status === 'unknown' ? 'note' : 'ok';
     const where = `${m.client} mcp ${m.name}`;
     const major = minVersion(v.range)[0];
     const detail = v.status === 'wrong-node'
-      ? `${m.pin} needs Node ${v.range} but this entry runs Node ${nodeVersion} (${launch.style}); run --update to register an absolute Node ${major}+ command (docs/manual-install.md)`
+      ? anyNode
+        ? `${m.pin} needs Node ${v.range}; this repo's .mcp.json keeps the npx entry so every teammate's Node opens it (here ${nodeVersion})`
+        : `${m.pin} needs Node ${v.range} but this entry runs Node ${nodeVersion} (${launch.style}); run --update to register an absolute Node ${major}+ command (docs/manual-install.md)`
       : v.status === 'unknown' ? `${m.pin} needs Node ${v.range}; the Node behind this ${launch.style} entry could not be read`
         : `Node ${nodeVersion} (${launch.style})${v.fragile ? '; follows nvm use or PATH, so it can change, and VS Code or Cursor started outside this shell can resolve another Node' : ''}`;
     add(`node for ${where}`, status, detail);

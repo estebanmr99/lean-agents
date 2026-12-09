@@ -136,7 +136,8 @@ function parseArgs(argv) {
     const unknown = o.installHarnesses.filter((h) => !INSTALLABLE_HARNESSES.includes(h));
     if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
   }
-  if (!o.core && o.tools) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
+  // --project reads as --no-core (it always runs --no-exec), so its tools stay as listed or as saved in the repo.
+  if (!o.core && !o.project && o.tools) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
   return o;
 }
 
@@ -313,7 +314,7 @@ async function choose(o, saved) {
       if (yesNo(a)) o.tools.push('copilot-usage');
     }
   }
-  if (!o.core) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
+  if (!o.core && !o.project) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
   const unknown = o.tools.filter((t) => !known.includes(t));
   if (unknown.length) throw new Error(`unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);
   for (const [t, agent] of Object.entries(AGENT_ONLY)) {
@@ -375,7 +376,8 @@ async function choose(o, saved) {
       } else {
         const resolved = resolveToolNodes({ pins: needs, active: NODE_VERSION, nvm, latest: (major) => nvmLatest(nvm, major, { run: quiet }) });
         for (const s of resolved.skipped) console.log(s.line);
-        o.tools = o.tools.filter((t) => !resolved.skipped.some((s) => s.tool === t));
+        // A repo's entries go to every teammate unchanged: Context Mode on a Node too old here is --doctor's row, not a removal.
+        if (!o.project) o.tools = o.tools.filter((t) => !resolved.skipped.some((s) => s.tool === t));
         o.toolNode = resolved.toolNode && { ...resolved.toolNode, nvmDir: nvm.dir };
         if (o.toolNode) o.leanNode = { version: o.toolNode.version, path: o.toolNode.node };
       }
@@ -1358,8 +1360,15 @@ async function main() {
   checkNodeFloor(o);
   if (o.project && o.agents?.length) throw new Error('--project writes repository files only: run --agents in a separate install');
   if (o.project) { project = o.project; o.agents = []; o.exec = false; }
-  if (o.json) console.log = console.error;
   isolate(o.home);
+  // --dry-run and --doctor read the state before choose() runs: name the project folder (#782), and take the tools a
+  // first --project run in this repo saved; a first run starts with the core tools.
+  if (o.project) {
+    const prev = readState(o.home);
+    o.tools ??= prev?.options?.tools ?? MINIMAL_TOOLS;
+    o.leanNode ??= prev?.leanNode;
+  }
+  if (o.json) console.log = console.error;
   shareProxy();
   if (o.command === 'help') return console.log(HELP);
   if (o.command === 'version') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);

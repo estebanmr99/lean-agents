@@ -19,6 +19,7 @@ import { npmSpec, PINS } from '../scripts/lib/pins.mjs';
 import { resolveWindowsContextMode } from '../scripts/lib/node-runtime.mjs';
 import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 import { leanTeamCommands } from '../scripts/lib/lean-team.mjs';
+import { agentFor } from '../scripts/lib/context-mode.mjs';
 import { egmCommands } from '../scripts/lib/egm.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -960,7 +961,10 @@ test('--project writes the team files into the repo, keeps user content, and und
   fs.mkdirSync(path.join(repo, '.vscode'));
   fs.writeFileSync(path.join(repo, '.vscode', 'mcp.json'), '{\n  // ours\n  "servers": { "docs": { "type": "http", "url": "https://docs" } }\n}\n');
   const before = snapshot(repo);
-  const out = lean(home, ['--yes', '--project', repo, '--tools', 'serena,playwright', '--privacy', 'standard', '--lang', 'en']);
+  // A repo shared in git must not name one machine's nvm path (#782): Node 24 only counts when it is the run itself.
+  const noNvm = { ...process.env, HOME: home, NVM_DIR: path.join(home, '.nvm') };
+  const project = ['--project', repo, '--tools', 'serena,playwright', '--privacy', 'standard', '--lang', 'en'];
+  const out = lean(home, ['--yes', ...project], noNvm);
   assert.match(out, /commit these files/);
   assert.doesNotMatch(out, /Commands:/);
 
@@ -971,7 +975,9 @@ test('--project writes the team files into the repo, keeps user content, and und
   assert.match(files['.github/agents/planner.agent.md'], /^model: claude-opus-5\.5$/m);
   const vscode = parse(files['.vscode/mcp.json']).servers;
   assert.equal(vscode.docs.url, 'https://docs');
-  assert.deepEqual(Object.keys(vscode).sort(), ['context-mode', 'docs', 'playwright', 'serena']);
+  const harness = JSON.parse(files['.mcp.json']).mcpServers;
+  assert.deepEqual(Object.keys(harness).sort(), ['context-mode', 'playwright', 'playwright-extension', 'serena'], 'the harness reads .mcp.json, not .vscode/mcp.json');
+  assert.equal(harness['context-mode'].args.slice(-2).join(' '), `--agent ${agentFor('copilot-harness-project')}`, 'the id --doctor expects');
   assert.match(files['.cursor/agents/review.md'], /^readonly: true$/m);
   const cursor = JSON.parse(files['.cursor/mcp.json']).mcpServers;
   assert.equal(cursor.serena.command, 'uvx');
@@ -982,11 +988,14 @@ test('--project writes the team files into the repo, keeps user content, and und
   assert.ok(!fs.existsSync(path.join(home, '.config', 'lean-agents', 'state.json')));
   assert.equal(fs.readdirSync(path.join(home, '.config', 'lean-agents', 'projects')).length, 1);
 
-  // Another spelling of the same folder finds the same state.
-  const spelled = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--project', '.', '--doctor'], { encoding: 'utf8', cwd: repo });
+  // Another spelling of the same folder finds the same state; a team install with no --tools keeps all of them (#782).
+  lean(home, ['--yes', ...project.slice(0, 2)], noNvm);
+  const spelled = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--project', '.', '--doctor'], { encoding: 'utf8', cwd: repo, env: noNvm });
   assert.equal(spelled.status, 0, spelled.stdout);
+  assert.doesNotMatch(spelled.stdout, /error\s+node for copilot-harness-project mcp context-mode/, 'the .mcp.json context-mode entry passes doctor on any Node');
+  assert.match(spelled.stdout, /tools on: rtk, context-mode, serena, playwright/, 'a second run without --tools keeps the team setup');
   assert.match(spelled.stdout, /AGENTS\.md/);
-  lean(home, ['--project', repo, '--uninstall', '--yes']);
+  lean(home, ['--project', repo, '--uninstall', '--yes'], noNvm);
   assert.deepEqual(snapshot(repo), before);
 });
 

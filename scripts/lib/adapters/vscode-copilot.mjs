@@ -52,9 +52,10 @@ export function vscodeUserDirs(home) {
   return [...(!hasInsiders || fs.existsSync(path.dirname(stable)) ? [stable] : []), ...(hasInsiders ? [insiders] : [])];
 }
 
-export function vscodeServers(core, tools) {
+// `client` names the Context Mode agent id, as in localServer.
+export function vscodeServers(core, tools, client = 'vscode') {
   return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
-    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy);
+    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, client).command, core.mcp[name].legacy);
   });
 }
 
@@ -62,8 +63,8 @@ export function vscodeServers(core, tools) {
 // `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
 // (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
-// read the user's home, not the fake one.
-export function copilotHarnessServers(core, tools, home) {
+// read the user's home, not the fake one. `client` is the Context Mode agent id, copied into both files.
+export function copilotHarnessServers(core, tools, home, client = 'vscode') {
   // Resolved, so a HOME with a trailing or doubled slash still matches the joined paths.
   const root = home && process.platform !== 'win32' && path.resolve(home) === path.resolve(os.homedir()) ? path.resolve(home) : null;
   // VS Code's `${env:NAME}` is the harness's `${NAME}`, in every string including env values and headers.
@@ -73,7 +74,7 @@ export function copilotHarnessServers(core, tools, home) {
     return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, port(x)])) : v;
   };
   // localServer hands back an argv array; mcpEdit passes it whole to the shape, so an argument with a space stays one.
-  return vscodeServers(core, tools).map((e) => {
+  return vscodeServers(core, tools, client).map((e) => {
     // No `type`; a field without a value is not written. VS Code's `type` is not the argv shape dcp passes; env and
     // headers live on the core's server entry, so carry them over.
     const carried = { env: core.mcp[e.path[1]]?.env, headers: core.mcp[e.path[1]]?.headers };
@@ -121,7 +122,7 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
     }
   }
   // The Copilot harness reads its own file; keep the container so a file we created stays valid after --uninstall.
-  const harness = copilotHarnessServers(core, tools, home);
+  const harness = copilotHarnessServers(core, tools, home, 'copilot-harness');
   if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
   return { actions, commands };
 }

@@ -10,6 +10,8 @@ import { agentFor, contextModeCommand, CTX_AGENT_IDS } from '../scripts/lib/cont
 import { localServer } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { vscodeServers } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { cursorServers } from '../scripts/lib/adapters/cursor.mjs';
+import { projectPlan } from '../scripts/lib/project.mjs';
+import { plan, apply } from '../scripts/lib/fsops.mjs';
 import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 
@@ -23,6 +25,17 @@ test('CTX_AGENT_IDS is lean-agents\' tracked subset of the 2.2.11 ids (upstream 
   assert.equal(agentFor('cursor'), null);
   assert.equal(agentFor('antigravity'), null);
   assert.deepEqual(contextModeCommand(['npx', 'context-mode', 'server'], 'cursor'), ['npx', 'context-mode', 'server']);
+});
+
+test('#782: the project .mcp.json and its --doctor row share one Context Mode --agent id', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-782-project-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const { actions } = projectPlan(ROOT, repo, { tools: ['context-mode'], network: { outbound: 'on' }, privacy: 'standard', home: repo });
+  apply(plan(actions, [repo]), path.join(repo, '.lean-backups'), repo);
+  const entry = JSON.parse(fs.readFileSync(path.join(repo, '.mcp.json'), 'utf8')).mcpServers['context-mode'];
+  assert.deepEqual([entry.command, ...entry.args].slice(-2), ['--agent', 'copilot-cli']);
+  // Same entry as .vscode/mcp.json, so --doctor's project client (`copilot-harness-project`) flags neither file.
+  assert.deepEqual([entry.command, ...entry.args].slice(-2), ['--agent', agentFor('copilot-harness-project')]);
 });
 
 test('VS Code, OpenCode and the Claude MCP fallback get --agent; Cursor gets no Context Mode entry', () => {
