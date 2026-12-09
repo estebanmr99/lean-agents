@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judge, parseClaims, parseEvidence, parseJobIds } from '../scripts/check-claims.mjs';
+import { COLUMNS, judge, parseClaims, parseEvidence, parseJobIds } from '../scripts/check-claims.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -89,6 +90,25 @@ test('check-claims: .sh and .ps1 runners inside tests/ count as evidence', () =>
   assert.deepEqual(run({ evidence, exists: (p) => p === 'tests/a.test.mjs' || p.startsWith('tests/real-') }), []);
 });
 
+// The other tables in the doc (under a `###` heading) are not evidence: rows stop at the first non-table line.
+test('check-claims: parseEvidence stops at the first line after the rows and at any heading', () => {
+  const OTHER = ['| Agent | Column | Evidence |', '| --- | --- | --- |', '| B | macOS | tests/b.test.mjs |'];
+  const doc = ['## README claim evidence', '', ...EVIDENCE.slice(2), '| Claude Code | macOS | tests/a.test.mjs |', '### Methodology', '', ...OTHER].join('\n');
+  assert.deepEqual(parseEvidence(doc), [{ agent: 'Claude Code', column: 'macOS', evidence: ['tests/a.test.mjs'] }]);
+  for (const heading of ['# Top', '###### Deep']) {
+    const lines = ['## README claim evidence', ...EVIDENCE.slice(1), '| Claude Code | macOS | tests/a.test.mjs |', heading, '', ...OTHER];
+    assert.equal(parseEvidence(lines.join('\n')).length, 1, heading);
+  }
+});
+
+test('check-claims: the real evidence table has exactly one row per ✅ cell (round 2)', () => {
+  const evidence = parseEvidence(fs.readFileSync(join(ROOT, 'docs/compatibility.md'), 'utf8'));
+  const { rows } = parseClaims(fs.readFileSync(join(ROOT, 'README.md'), 'utf8'));
+  const cells = Object.entries(rows).flatMap(([agent, r]) => COLUMNS.filter((col) => (r[col] ?? '').startsWith('✅')).map((col) => `${agent} / ${col}`));
+  // A Set: a ✅ cell cited by two rows still counts once, so the count is the ✅ cells, not the rows.
+  assert.equal(cells.length, 23, 'update the count when a README ✅ is added or removed');
+  assert.deepEqual([...new Set(evidence.map((r) => `${r.agent} / ${r.column}`))].sort(), cells.sort());
+});
 test('check-claims: an agent row only in README.es.md fails', () => {
   const es = TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | notas |', '| **Cursor** | Tier 2 | ✅ | ➖ | ✅ | ✅ | ✅ | n |']);
   assert.deepEqual(run({ es, evidence: [...EVIDENCE, ...full], exists: (p) => p === 'tests/a.test.mjs' }), ['Cursor: only in README.es.md, missing from README.md']);
@@ -105,13 +125,43 @@ test('check-claims: the real docs cite only evidence that exercises that agent (
   }
   // Windows runs .ps1 scripts; the macOS bash runner proves nothing there.
   for (const row of evidence.filter((r) => r.column === 'Windows')) assert.ok(!row.evidence.includes('tests/real-native.sh'), `${row.agent} / Windows cites tests/real-native.sh`);
-  // Claude Code / MCP tools has no Windows job, so its evidence is a temp-HOME MCP test, not a native install.
+  // Claude Code / MCP tools rests on the temp-HOME `claude mcp add`/remove test, not on an MCP-less native install.
   const claudeMcp = evidence.find((r) => r.agent === 'Claude Code' && r.column === 'MCP tools').evidence;
-  assert.ok(claudeMcp.includes('tests/context-mode-agent.test.mjs'));
+  assert.ok(claudeMcp.includes('tests/engine.test.mjs'));
   assert.ok(!claudeMcp.includes('tests/real-native.sh'));
+  // The `.sh` reference sits on a ✅ cell (this is the cell the manual `sh`-removal check made `check-claims` report).
+  assert.ok(evidence.find((r) => r.agent === 'VS Code Copilot' && r.column === 'MCP tools').evidence.includes('tests/real-native.sh'));
   // Every tests/ ref in the table is a regular file: the real filesystem, not a fake.
   const problems = run({ evidence, exists: (p) => fs.statSync(join(ROOT, p), { throwIfNoEntry: false })?.isFile() ?? false });
   assert.ok(!problems.some((p) => p.includes('does not exist') || p.includes('inside tests/')));
+});
+
+// Real inputs only: the repository's own READMEs, evidence, ci.yml and filesystem. A parsed table passed in by hand proved
+// nothing, so the `tests/does-not-exist.test.mjs` copy shows this path reports a missing file and is not vacuous.
+test('check-claims: the real repository passes, and a mutated copy fails', () => {
+  const root = fs.mkdtempSync(join(os.tmpdir(), 'lean815-'));
+  try {
+    for (const f of ['README.md', 'README.es.md', 'docs/compatibility.md', '.github/workflows/ci.yml']) {
+      fs.mkdirSync(dirname(join(root, f)), { recursive: true });
+      fs.copyFileSync(join(ROOT, f), join(root, f));
+    }
+    fs.symlinkSync(join(ROOT, 'tests'), join(root, 'tests'), 'dir');
+    const check = (dir) => judge({
+      en: fs.readFileSync(join(dir, 'README.md'), 'utf8'),
+      es: fs.readFileSync(join(dir, 'README.es.md'), 'utf8'),
+      evidence: parseEvidence(fs.readFileSync(join(dir, 'docs/compatibility.md'), 'utf8')),
+      jobIds: parseJobIds(fs.readFileSync(join(dir, '.github/workflows/ci.yml'), 'utf8')),
+      root: dir,
+    });
+    assert.deepEqual(check(root), []);
+    const mutated = fs.readFileSync(join(root, 'docs/compatibility.md'), 'utf8').replace('tests/engine.test.mjs', 'tests/does-not-exist.test.mjs');
+    fs.writeFileSync(join(root, 'docs/compatibility.md'), mutated);
+    const problems = check(root);
+    assert.ok(problems.length > 0, 'the mutated copy passed');
+    assert.ok(problems.every((p) => p.endsWith('evidence tests/does-not-exist.test.mjs does not exist')), problems.join('\n'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('check-claims: the default existence check rejects a directory and accepts a real file', () => {

@@ -32,6 +32,7 @@ export function parseClaims(md) {
 }
 
 // The evidence table under `## README claim evidence`: `| Agent | Column | Evidence |` rows, evidence split on commas.
+// The table ends at the first line that is not a row (or at any heading): the other tables in the doc are not evidence.
 export function parseEvidence(doc) {
   const lines = doc.split('\n');
   const start = lines.findIndex((l) => HEADING.test(l));
@@ -39,7 +40,8 @@ export function parseEvidence(doc) {
   const out = [];
   let seenHeader = false;
   for (const line of lines.slice(start + 1)) {
-    if (/^##\s/.test(line)) break;
+    if (/^#{1,6}(\s|$)/.test(line)) break;
+    if (seenHeader && !line.startsWith('|')) break;
     if (!line.startsWith('|')) continue;
     const cells = line.split('|').slice(1, -1).map((c) => c.trim());
     if (!seenHeader) {

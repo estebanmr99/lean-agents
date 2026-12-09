@@ -37,7 +37,7 @@ Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has 
 | Claude Code | Windows | ci:real-windows-part, tests/real-native.ps1 |
 | Claude Code | Rules | ci:real-macos-part, tests/engine.test.mjs |
 | Claude Code | Subagents | tests/roundtrip.test.mjs, tests/engine.test.mjs |
-| Claude Code | MCP tools | tests/context-mode-agent.test.mjs, ci:real-macos-part |
+| Claude Code | MCP tools | tests/context-mode-agent.test.mjs, tests/engine.test.mjs |
 | OpenCode 2.x | macOS | ci:real-macos-part, tests/real-opencode.sh |
 | OpenCode 2.x | Windows | ci:real-windows-part, tests/real-windows.ps1 |
 | OpenCode 2.x | Rules | tests/roundtrip.test.mjs, tests/engine.test.mjs |
@@ -51,7 +51,7 @@ Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has 
 | VS Code Copilot | Windows | tests/vscode-copilot-mcp.test.mjs, tests/engine.test.mjs |
 | VS Code Copilot | Rules | tests/engine.test.mjs |
 | VS Code Copilot | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
-| VS Code Copilot | MCP tools | tests/vscode-copilot-mcp.test.mjs |
+| VS Code Copilot | MCP tools | tests/vscode-copilot-mcp.test.mjs, tests/real-native.sh |
 | Cursor | macOS | tests/engine.test.mjs |
 | Cursor | Windows | tests/engine.test.mjs, tests/roundtrip.test.mjs |
 | Cursor | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
