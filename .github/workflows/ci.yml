@@ -57,21 +57,46 @@ jobs:
         with:
           package-manager-cache: false
           node-version: 22
-      - run: npm ci
+      - name: Unit gate (npm test)
+        run: npm test
       # #811: the Node 22 setup-node just installed, with no nvm and a throwaway HOME, so a green run cannot come from a
-      # newer Node or the machine's Node. npm test only proves the file set; this is the gate.
-      - name: Hermetic Node 22 test
+      # newer Node or the machine's Node. It runs scripts/run-tests.mjs, the runner npm test runs.
+      - name: Hermetic Node 22 test (macOS)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
+          # setup-node puts its Node first on PATH; the dirs after it are the system ones, never another Node, nvm or a
+          # tool install, so the tests still find git and bash.
+          NODE="$(command -v node)"
           HOME_DIR="$(mktemp -d)"
           NVM_DIR="$(mktemp -d)"
           status=0
-          env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" "$NODE" --test tests/*.test.mjs || status=$?
+          # The empty env is the point: no NODE_OPTIONS, no nvm, no machine Node, and HOME is a throwaway that starts empty.
+          env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" "$NODE" scripts/run-tests.mjs || status=$?
+          rm -rf "$HOME_DIR" "$NVM_DIR" 2>/dev/null || true
+          exit $status
+      - name: Hermetic Node 22 test (Windows)
+        # Bash on a Windows runner is Git for Windows (or WSL), whose /usr/bin is not the Windows one, so it gets its own step.
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # setup-node puts its Node first on PATH; the dirs after it are the system ones, never another Node, nvm or a
+          # tool install, so the tests still find git and bash.
+          NODE="$(command -v node)"
+          HOME_DIR="$(mktemp -d)"
+          NVM_DIR="$(mktemp -d)"
+          status=0
+          # The empty env is the point: no NODE_OPTIONS, no nvm, no machine Node, and HOME is a throwaway that starts empty.
+          # A Windows Node also needs a few system variables to start and to reach the throwaway HOME. They are the
+          # machine's, not another Node: SYSTEMROOT and windir it loads winsock and modules from, TEMP (or TMP, whichever
+          # is set) for its temp dir, USERPROFILE and APPDATA for the profile dir it resolves HOME from. The MSYS keys
+          # let bash map them to Unix paths. Nothing else is passed: these are a list of KEY=value lines, split into arguments.
+          MSYS_ENV="$(env | grep -E '^(SYSTEMROOT|windir|TEMP|TMP|USERPROFILE|APPDATA|MSYS2_[A-Z_]+|MSYSTEM|MSYS=)=' | grep -v '^TMP=$' || true)"
+          # shellcheck disable=SC2086 # the split is the point: one KEY=value per environment entry.
+          env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" $MSYS_ENV "$NODE" scripts/run-tests.mjs || status=$?
           # Windows can keep a temp folder locked for a moment; a leftover temp HOME is not a test failure.
           rm -rf "$HOME_DIR" "$NVM_DIR" 2>/dev/null || true
           exit $status
-        env:
-          NODE: ${{ env.RUNNER_TOOL_CACHE }}/node/22.*/bin/node
-        shell: bash
 
   release-build:
     name: release-build
