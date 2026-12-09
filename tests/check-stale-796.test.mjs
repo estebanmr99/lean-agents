@@ -33,6 +33,11 @@ test('check-stale: a CHANGELOG.md or tests/ hit passes, and a path join is not G
   assert.deepEqual(judge('scripts/lib/x.mjs', ['const p = path.join(a, b);']), []);
 });
 
+test('check-stale: markers are whole words, so a model id, a path or an author never hits', () => {
+  assert.deepEqual(judge('docs/x.md', ['Prefix `opencode-v1-preview` and `xopencode-v1` are different ids.', 'Path docs/ROADMAP.md and author GSDowner never hit.']), []);
+  assert.deepEqual(judge('docs/x.md', ['Use opencode-v1.', 'See `OpenCode 1.x.md`.']), [{ file: 'docs/x.md', line: 1, marker: 'opencode-v1' }, { file: 'docs/x.md', line: 2, marker: 'OpenCode 1.x' }]);
+});
+
 test('check-stale: every marker is found and each ALLOW entry names a file with a reason', () => {
   for (const marker of MARKERS) assert.equal(judge('docs/x.md', [`text ${marker} text`])[0]?.marker, marker, marker);
   for (const [file, reason] of Object.entries(ALLOW)) {
@@ -62,7 +67,8 @@ test('check-stale: the script exits 0 on this repo and names file:line of a new 
   } finally {
     fs.writeFileSync(file, before);
   }
-  assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'restored');
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the probe file was restored');
+  assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'restored and green');
 });
 
 test('check-stale: no git repository is an error, not a pass', () => {

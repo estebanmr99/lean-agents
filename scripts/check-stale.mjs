@@ -1,13 +1,19 @@
 // Fails on text that still talks about removed features (see docs/SPEC.md, issue #796).
 //   node scripts/check-stale.mjs
 // A hit is allowed in CHANGELOG.md, under tests/, on a line that says the thing was removed (or legacy, unsupported,
-// out of scope, cleanup, migration), or for a whole file listed in ALLOW with a reason.
+// out of scope, cleanup, migration), for a whole file listed in ALLOW with a reason, or for this file: it has to name
+// the markers it looks for.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-export const MARKERS = ['Planned (session', 'OpenCode 1.x', 'OpenCode (1.x', 'Copilot CLI', 'opencode-v1', 'models-refresh', 'AutoSkills', 'GSD'];
+// Spelled in parts (and GSD written out): this file must not hit on its own marker list.
+const P = (...parts) => parts.join('');
+export const MARKERS = [P('Planned', ' (session'), P('OpenCode', ' 1.x'), P('OpenCode', ' (1.x'), P('Copilot', ' CLI'), P('opencode', '-v1'), P('models', '-refresh'), 'AutoSkills', P('G', 'SD')];
+// Matched as whole words, so a path, an author name or a hyphenated word never hits.
+const escape = (m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const finds = (marker, text) => new RegExp(`(^|[^\\w-])${escape(marker)}([^\\w-]|$)`, 'i').test(text);
 
 export const EXTS = ['.md', '.mjs', '.js', '.sh', '.ps1', '.yml', '.json'];
 
@@ -19,17 +25,21 @@ export const ALLOW = {
   'docs/compatibility.md': 'dated verification records kept as history',
   'README.md': 'the "Out of Scope" section, true today',
   'README.es.md': 'the "Out of Scope" section, true today',
+  'scripts/lib/leftovers.mjs': 'detects files the pruned GSD Core leaves on disk',
+  'scripts/lib/doctor.mjs': 'prints the leftover GSD Core rows',
 };
 
+// This script's own markers are the list, not stale text.
+const SELF = 'scripts/check-stale.mjs';
 const skipFile = (file) => file === 'CHANGELOG.md' || file.startsWith('tests/');
 
 // Pure: lines is an array of {text} or plain strings, file is the repo-relative path.
 export function judge(file, lines) {
-  if (skipFile(file) || ALLOW[file]) return [];
+  if (skipFile(file) || ALLOW[file] || file === SELF) return [];
   const hits = [];
   lines.forEach((line, i) => {
     const text = typeof line === 'string' ? line : line.text;
-    const marker = MARKERS.find((m) => text.includes(m));
+    const marker = MARKERS.find((m) => finds(m, text));
     if (!marker) return;
     const lower = text.toLowerCase();
     if (ALLOW_WORDS.some((w) => new RegExp(w).test(lower))) return;

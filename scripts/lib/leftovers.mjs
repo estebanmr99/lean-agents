@@ -1,10 +1,11 @@
 // Files left behind by removed or rejected tools (#721). Read-only: it lists, the user deletes.
+// GSD Core is the one pruned tool whose files are listed here, so its name stays; the doctor labels the rows.
 // Layouts and how each was checked: docs/compatibility.md, "Leftovers of removed tools".
 import fs from 'node:fs';
 import path from 'node:path';
 import { configHome, envDir } from './system.mjs';
 
-// The pruned tool's folder names are still matched here; entries carry the marker text the doctor greps for.
+// The pruned tool's folder names are still matched here; entries carry the tool label the doctor prints.
 export function staleLeftovers({ home, fsx = fs }) {
   const out = [];
   const ls = (dir) => { try { return fsx.readdirSync(dir).sort(); } catch { return []; } };
