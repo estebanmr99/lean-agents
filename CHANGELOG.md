@@ -4,6 +4,69 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-09
+
+### Added
+- The install says which Orca settings to check: agent status hooks, permissions, session-text indexing, prompt cache timer, keep computer awake and tab titles (#728)
+- `parallel.mjs start --orca-agent claude|opencode|antigravity` launches that harness through Orca (default `claude`); an empty or unknown value stops before anything is created, and a prompt missing from the worker terminal after three reads only warns (#756)
+- `node scripts/release-check.mjs <version>` (`npm run release-check -- <version>`) is the offline release gate: folded `CHANGELOG.md`, empty `changes/`, `<version>` in `package.json` and both `package-lock.json` fields, `v<version>` in every tag pin, and the tag on `origin/main` when it exists; no network, no gh (#758)
+- `--outbound off` denies each harness's web tools: Claude Code `permissions.deny` and `disallowedTools` on `debug`, OpenCode 2 `permissions` rules, Antigravity CLI `permissions.deny` (`read_url`, `execute_url`; `search_web` has no documented deny and stays open), and a web-free `debug` agent for VS Code Copilot; Cursor documents no web deny and is a **VERIFY** row (#765)
+- The `setup-doctor` skill is rewritten for v2 (runs `npx -y lean-agents@<version> --doctor --json`, explains the `ok`/`error`/`missing`/`changed`/`note`/`skipped` rows and proposes the exact script flag) and installed by default for every selected agent at the release tag, undone by `--uninstall`, like `lean-update` (#781)
+- VS Code's Copilot harness gets the same MCP servers as the Local one: `~/.copilot/mcp-config.json` (or `$COPILOT_HOME`) and `.mcp.json` under `--project`, `mcpServers` with `${VAR}`; `--doctor` reads both files and `--uninstall` removes only lean's entries (#782)
+
+### Changed
+- The Orca plan is read from the last JSON object Orca prints, so progress lines and a pretty-printed plan both record every copy; a folder Orca wrote is removed only while it is unchanged and inside your home (#728)
+- Orca installs its three skills (`orca-cli`, `orchestration`, `orca-computer-use`) with `orca skills install`, so Orca's own "Update skills" keeps them current; `--uninstall` takes back only the copies Orca wrote and nobody changed (#728)
+- `--force` moves a copy an earlier Skills CLI install left in `~/.agents/skills` under `~/.agents/.orca-skill-backups` and replaces it; without it, that copy is left alone (#728)
+- The skills step needs an `orca` CLI with `orca skills install`; its flags were checked on Orca CLI 1.4.269, and the minimum version is not verified. Orca now gets `--home` as its home folder, a missing `orca` no longer fails the install, and `--uninstall` says where a replaced copy was backed up (#728)
+- Group A pins to the 2026-12-08 releases: Claude Code 2.1.332, OpenCode 2.4.6 (all four release zips rehashed), Context Mode 2.2.11 and its Claude plugin `v2.2.11`, rtk v1.3.0 (`min` stays v1.2.0, CI downloads refetched), Antigravity CLI 1.5.26 on Windows and cask 1.5.25 on macOS; codeburn 0.9.28 is already latest. Node floor stays 22.20 (24.15 for Context Mode, unchanged upstream) (#754)
+- B1 moves the app and MCP pins to the 2026-12-08 releases: Orca 1.4.299 (SHA256 from the release asset digests), Warp 0.2026.12.02.08.21.stable_02 on Windows (SHA256 of the installer the pinned URL served; macOS follows the Homebrew cask), Antigravity CLI cask 1.5.26 (matches the Windows pin), Playwright MCP 0.0.86 (`engines.node >=20`). The Warp URL serves a different installer per `version=` and each matches its pinned SHA256 (checked 2026-12-08). Antigravity IDE has no pin: lean-agents never installs editors (#754)
+- B2 moves the plugin, skill and marketplace pins to the 2026-12-08 releases: Skills CLI 1.10.1, DCP 3.2.2, Caveman v5.1.0, i-have-adhd v0.5.0, Orca skill v1.4.299 (still through the Skills CLI), EGM v0.2.0; Ponytail, Warp OpenCode, Context Mode plugin and the Warp Claude plugin (`#main`) are already latest (#754)
+- The CI `test` job has an explicit 15-minute timeout (#769)
+- `scripts/release.mjs` refuses a release whose `setup-doctor` pin is not `v<version>`, like `lean-update` (#781)
+- Two-tier CI: pull requests run the `real-macos` and `real-windows` jobs only when they target `main` or carry the `ci:full` label; pushes to `main` and `workflow_dispatch` runs always do (#792)
+- `lint` and `release-build` run on `ubuntu-latest`, and `pull_request` also runs on `labeled` events (#792)
+
+### Docs
+- The direct-write guard test now also counts `fs.openSync` opened for writing (#759)
+- `tests/real-bootstrap.sh` and `.ps1` are deleted: the install.sh no-Node path and the install.ps1 dry-run are no longer claimed as CI coverage and stay **VERIFY** (#757)
+- `docs/branch-protection.md` reads the repo slug from the checkout instead of hardcoding it (#759)
+- Proven **VERIFY** marks narrowed (unproven clauses keep **VERIFY**); frozen historical sections labelled; dead file pointers fixed in `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/ROADMAP.md`, `docs/SPEC.md`, `docs/branch-protection.md` and `docs/compatibility.md`; `skills/README.md` lists every shipped skill (#759)
+- The `--project` help line, the `--remove-tools` section of the lean-update skill, the DCP/Codeburn/Ponytail/i-have-adhd pin notes and the `core/tiers.json` comment now match the code (#759)
+- The `install.sh` header describes when `NODE_EXTRA_CA_CERTS` reaches curl; a dry run from a temp copy on Windows prints the folder the engine runs from, and release notes say so when a shallow clone has no tags to list tool versions from (#759)
+- `docs/compatibility.md` records the web-deny source per harness, plus **VERIFY** rows for Cursor, Antigravity's main session and OpenCode `codesearch` (#765)
+- Turning outbound back on keeps the web-deny rules until `--uninstall`, by design, the same as `share: disabled` (#765)
+- `docs/ci-cancel-769.md` records why two macOS jobs were cancelled while queued in December 2026 (#769)
+- `docs/compatibility.md`: Copilot harness MCP files, their upstream pages (2026-12-08) and what stays VERIFY (#782)
+- Removed the top-level `agents/` folder: a placeholder from the first session that listed adapters as "Planned", including OpenCode 1.x and Copilot CLI (removed in 2.0.0). The real adapters live in `scripts/lib/adapters/` (#796)
+
+### Fixed
+- OpenCode 2 on Windows: a hand-added backslash `instructions` entry that duplicates the rules path is no longer written back by `--uninstall` after `--update` deduped it (#755)
+- Owned `file` actions (`~/.claude/.i-have-adhd-always`, agent and rules files) are created owner-only (`0o600`) instead of the default umask (#759)
+- `--remove-tools` keeps a retired tool's `statusLine` edit when you changed it after install (#759)
+- `--uninstall` says "left (backup missing)" instead of "left (you edited it)" for an untouched owned file whose backup was deleted (#759)
+- The Claude Code worker no longer starts in plan mode: it gets `--permission-mode acceptEdits`, so it can edit and commit without full bypass (#759)
+- Workflow lint checks every runnable file on a line, piped or backgrounded (`yes | bash x.sh`, `bash a.sh & ./x.sh`) (#759)
+- Workflow lint ends a `setup-node` `with:` block at a sibling `env:` (#759)
+- Workflow lint counts scripts under `tests/` as users of a `tests/ci-downloads.json` entry (#759)
+- A failed undo during `--update --node` (removing the copy under the old Node) prints its argv and the command's own output with the home path and user name masked, in the terminal, `--verbose` and `--json`, and says `could not remove the old …`; the `--dry-run` plan and its `$` lines are masked the same way, and the closing `Backups:` line is masked while the machine-readable `--json` plan masks home paths only, so a consumer can still run its argv (#759)
+- `scripts/check.mjs` fails when every check was skipped (nothing ran is not green), treats Node as always present since its steps run through `process.execPath` (`availableTools`), and its success line names how many checks were skipped (#759)
+- `--doctor`'s project Node check now stops at home even when the cwd reaches it through a symlink or realpath (macOS `/var` -> `/private/var`); a `package.json` in home itself, or above it, is not used (#759)
+- Windows Bun undo removes the copy in the `--home` directory, never the real home's `~/.bun` (#759)
+- A `~` plugin entry is resolved with the engine's home, not `process.env.HOME` (#759)
+- `--doctor` no longer reports two `serena` MCP servers pinned to different commits as duplicates; only a version or dist-tag suffix is ignored, a git ref is kept (#759)
+- The `lean-team` roster (`team.json`) is written beside `state.json` under `.config/lean-agents` even when `XDG_CONFIG_HOME` points elsewhere, so `--uninstall` removes the same file the installer wrote (#759)
+- Windows: the VS Code and ponytail `%APPDATA%` logic now shares one helper that reads the real home captured at import, so `--home` never reaches the real `%APPDATA%` (#759)
+- OpenCode: `--doctor` no longer reports a path that does not exist for a stale copilot-usage meter whose target file was deleted (#759)
+- The Orca update tests no longer skip on Windows: they run the same POSIX script through `bash` (Git Bash there) (#759)
+- The OpenCode undo test stops rewriting `os.homedir()`, which the spawned undo script never saw (#759)
+- Tests read the tool Node version from `core/pins.json` instead of copying `24.22.2` into every file (#759)
+- `skills-frontmatter` accepts an `## Examples` heading in a CRLF checkout, and `outbound-off-agents` removes its temp homes (#759)
+- `real-interactive.py` reads the Context Mode Node floor from the pins instead of a hard-coded copy (#759)
+- `fsops-only` counts `openSync` calls that write, so a direct write cannot slip past the fsops rule (#760)
+- `--doctor` reports a repo MCP file (`--project`'s `.mcp.json`, VS Code's `.vscode/mcp.json`) running Context Mode on an older Node as a note, not an error: each teammate's own Node runs it. Home-level entries stay errors (#782)
+- The Antigravity RTK step is now described as a rules file, matching what `rtk init -g --agent antigravity` writes (#784)
+
 ## [2.4.0] - 2026-12-08
 
 ### Added
