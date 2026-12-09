@@ -121,34 +121,50 @@ const jsonPlan = (h, args) => {
   return JSON.parse(r.stdout);
 };
 
-// A stub `claude` answers `mcp get` with what the log says is installed, so the engine runs its steps for real (--no-exec
-// plans skip them). `failRemove` makes `mcp remove` fail the way it does on a server someone deleted by hand.
+// Nothing real runs: `claude` and `npx` are the same stub, which answers from the servers `custom.json` declares.
+// No shell: the engine hands the words to Node, so the quoting of a JSON argument cannot decide the result (cmd.exe
+// alone writes the add-json JSON differently).
+const stubBin = (h) => {
+  const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
+  fs.mkdirSync(bin, { recursive: true });
+  // The engine asks `mcp get <name>`, `mcp remove --scope user <name>` or `--version`: the mcp calls take the name as
+  // their last word.
+  fs.writeFileSync(j(bin, 'stub.mjs'), [
+    "import fs from 'node:fs';",
+    'const [log, installed, failRemove, file] = process.argv.slice(2, 6);',
+    'const call = process.argv.slice(6);',
+    'fs.appendFileSync(log, `${JSON.stringify(call)}\n`);',
+    'const declared = JSON.parse(fs.readFileSync(file, "utf8")).servers.map((s) => s.name);',
+    // Split on a newline of either kind: the stub script is written with a plain escape, so its own regex is one.
+    String.raw`const there = () => (fs.existsSync(installed) ? fs.readFileSync(installed, "utf8").split(/\r?\n/).filter((n) => declared.includes(n)) : []);`,
+    '// The declared servers answer `mcp get` from the first run on: a remove forgets the name, the add brings it back.',
+    'if (!there().length) fs.writeFileSync(installed, "");',
+    'if (call[0] === "mcp" && call[1] === "remove" && failRemove === "1") { console.error(`No MCP server found with name: ${call.at(-1)}`); process.exit(1); }',
+    'if (call[0] === "mcp" && call[1] === "add-json" && !there().includes(call.at(-2))) fs.appendFileSync(installed, call.at(-2) + "\\n");',
+    'if (call[0] === "mcp" && call[1] === "get" && !there().includes(call.at(-1))) process.exit(1);',
+    'process.exit(0);',
+    '',
+  ].join('\n'));
+  // `claude` and `npx` share one log, so the tests read both.
+  const launcher = (name, failRemove = '0') => fs.writeFileSync(j(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${j(bin, 'stub.mjs')}" ${[j(h, 'stub-calls.log'), j(h, 'stub-installed.log'), failRemove, j(h, '.config', 'lean-agents', 'custom.json')].map((a) => JSON.stringify(a)).join(' ')} "$@"\n`, { mode: 0o755 });
+  return { launcher, env: { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` } };
+};
+
+// A stub `claude` answers `mcp get` with what the stub says is installed, so the engine runs its steps for real
+// (--no-exec plans skip them). `failRemove` makes `mcp remove` fail the way it does on a server someone deleted by hand.
 const stubClaude = (h, { failRemove = false } = {}) => {
   // The engine drops GIT_EDITOR, which this shell carries, and warns once per name on stderr: not what these tests own.
   resetDropWarnings();
-  // A bin folder at the temp root: on Windows the home path holds a short user name, which some shim quotes wrongly.
-  const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
-  fs.mkdirSync(bin, { recursive: true });
-  const log = j(h, 'claude-calls.log');
-  const installed = j(h, 'claude-installed.log');
-  const remove = failRemove ? 'echo "No MCP server found with name: $5" >&2; exit 1' : 'grep -v -F -x "$5" "$installed" > "$installed.tmp" 2>/dev/null; mv "$installed.tmp" "$installed" 2>/dev/null; exit 0';
-  const script = ['#!/bin/sh', `echo "$*" >> ${JSON.stringify(log)}`,
-    `if [ "$1 $2" = "mcp get" ]; then grep -q -F -x "$3" ${JSON.stringify(installed)} 2>/dev/null && { echo '{"command":"x"}'; exit 0; }; exit 1; fi`,
-    `if [ "$1 $2" = "mcp add-json" ]; then echo "$5" >> ${JSON.stringify(installed)}; fi`,
-    `if [ "$1 $2" = "mcp remove" ]; then ${remove}; fi`, 'exit 0', ''].join('\n');
-  fs.writeFileSync(j(bin, 'claude'), script, { mode: 0o755 });
+  const { launcher, env } = stubBin(h);
+  launcher('claude', failRemove ? '1' : '0');
   // No tool step at all (--no-tools): the install runs only the server's own add-json, and nothing is installed.
-  fs.writeFileSync(j(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  // Windows resolves `claude` to claude.cmd: the same log and removes. The arg loop filters the text instead of matching
-  // it, so the quoting of the add-json argument cannot decide the exit code.
-  fs.writeFileSync(j(bin, 'claude.cmd'), ['@echo off', `echo %*>>${JSON.stringify(log).slice(1, -1)}`, '(echo %*)|findstr /c:"mcp remove" >nul && ( echo No MCP server found with name: team 1>&2 & exit /b 1 )', 'exit /b 0', ''].join('\r\n'));
-  // The steps run for real, so no tool binary is found outside the stub: only the stub's calls show in the log.
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` };
+  launcher('npx');
+  const log = j(h, 'stub-calls.log');
   return {
-    log,
-    run: (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env, windowsHide: true }),
-    // The record the engine itself saved: what the next --update matches (state.json keeps no `run`).
-    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).map((l) => l.replaceAll('"', '')) : []),
+    run: (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env, windowsHide: process.platform === 'win32' }),
+    // What the stub was asked, one word list per call.
+    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l).map(String)) : []),
+    clear: () => fs.rmSync(log, { force: true }),
   };
 };
 
@@ -158,20 +174,22 @@ const stubClaude = (h, { failRemove = false } = {}) => {
 test('#730 claude: --update replans a changed team server as a refresh (remove) step plus add-json', () => {
   const h = tmp(test);
   const stub = stubClaude(h);
+  // The install (the same declared server) must run first: the stub reads `custom.json` for what it holds.
   writeJson(defaultFile(h), TEAM(['--v1']));
   const e0 = stub.run(['--yes', '--agents', 'claude', '--no-tools']);
   assert.equal(e0.status, 0, e0.stderr);
   const state = j(h, '.config', 'lean-agents', 'state.json');
-  assert.ok(readJson(state).commands?.find((c) => c.desc === 'custom MCP team (user scope)'), 'the install recorded the team server');
-  // --no-exec ran no step, so the first add is the one this --update makes of the changed args.
+  const cmds = readJson(state).commands ?? [];
+  assert.ok(cmds.find((c) => c.desc === 'custom MCP team (user scope)'), `the install recorded the team server\n${JSON.stringify(cmds)}\n${stub.calls().map((w) => w.join(' ')).join(' | ')}`);
   writeJson(defaultFile(h), TEAM(['--v2']));
+  stub.clear();
   const out = stub.run(['--update', '--yes', '--json']);
   const cmd = JSON.parse(out.stdout).commands.find((c) => c.desc === 'custom MCP team (user scope)');
   assert.ok(cmd, `the team server is in the plan\n${out.stderr}`);
   assert.equal(cmd.ok, true, `the server is refreshed, not skipped\n${out.stdout}`);
   // The old entry is removed as its own step before the add, and the add carries the new args.
-  const calls = stub.calls().filter((l) => l.startsWith('mcp '));
-  const add = calls.findIndex((l, i) => i > 0 && l.startsWith('mcp add-json') && l.includes('--v2'));
+  const calls = stub.calls().map((w) => w.join(' '));
+  const add = calls.findIndex((l) => l.startsWith('mcp add-json') && l.includes('--v2'));
   assert.ok(add >= 0, `the new args were added\n${calls.join(' | ')}`);
   assert.ok(calls.slice(0, add).some((l) => l.startsWith('mcp remove --scope user team')), `the old entry was removed first\n${calls.join(' | ')}`);
 });
@@ -188,10 +206,9 @@ test('#730 claude: --update still adds the server when the refresh remove fails'
   // The record this install saved is what plans the refresh on the next --update.
   assert.ok(readJson(state).commands?.find((c) => c.desc === 'custom MCP team (user scope)'), 'the install recorded the team server');
   writeJson(defaultFile(h), TEAM(['--v2']));
-  fs.writeFileSync(stub.log, '');
+  stub.clear();
   const r = stub.run(['--update', '--yes', '--json']);
-  // cmd.exe writes `%*` with quotes around each argument; strip them so both shells compare the same text.
-  const calls = stub.calls();
+  const calls = stub.calls().map((w) => w.join(' '));
   assert.ok(calls.some((l) => l.startsWith('mcp remove --scope user team')), `the remove runs: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.ok(calls.some((l) => l.startsWith('mcp add-json --scope user team')), `the add still runs after the failed remove: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.match(calls.find((l) => l.startsWith('mcp add-json')), /--v2/, 'the new args are added');
