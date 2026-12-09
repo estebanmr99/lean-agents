@@ -178,7 +178,8 @@ test('#730 claude: --update still adds the server when the refresh remove fails'
   assert.equal(readJson(state).commands.find((c) => c.desc.startsWith('custom MCP'))?.ok, true, 'the refresh was recorded by this run');
   fs.rmSync(log, { force: true });
   const r = runLean(['--update', '--yes', '--json']);
-  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+  // cmd.exe writes `%*` with quotes around each argument; strip them so both shells compare the same text.
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).map((l) => l.replaceAll('"', '')) : [];
   assert.ok(calls.some((l) => l.startsWith('mcp remove --scope user team')), `the remove runs: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.ok(calls.some((l) => l.startsWith('mcp add-json --scope user team')), `the add still runs after the failed remove: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.match(calls.find((l) => l.startsWith('mcp add-json')), /--v2/, 'the new args are added');
