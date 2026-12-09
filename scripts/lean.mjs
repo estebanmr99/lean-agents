@@ -905,7 +905,9 @@ async function install(o) {
       ...(o.leanNode && { leanNode: o.leanNode }),
       ...(o.toolNode && { toolNode: { version: o.toolNode.version, installedByLean: !!o.toolNode.install || (previous?.toolNode?.version === o.toolNode.version && !!previous.toolNode.installedByLean) } }),
       // A record whose file is gone and that no current agent or tool plans is dead weight (#719: doctor called it missing).
-      files: [...(previous?.files ?? []).filter((f) => fs.existsSync(f.path) || planned.some((p) => p.path === f.path)), ...files],
+      // A server added between runs leaves settings.json unchanged, and apply() skips that entry: its record goes on the
+      // retained one, so --doctor still knows the server (#730 review).
+      files: [...(previous?.files ?? []).filter((f) => fs.existsSync(f.path) || planned.some((p) => p.path === f.path)).map((f) => { const p = planned.find((x) => x.path === f.path && x.customMcp?.length); return p && p.customMcp !== f.customMcp ? { ...f, customMcp: p.customMcp } : f; }), ...files],
       ...(pendingRec() && { pending: pendingRec() }),
       ...(previous?.opencode1 && { opencode1: previous.opencode1 }), // 1.2.x record: --uninstall still needs it (#720)
       harnesses: (() => {
@@ -980,7 +982,7 @@ async function install(o) {
         step++;
         if (ui) ui.step(i + 1, commands.length, c.desc);
         else if (!logFile) console.log(`- ${c.desc}`);
-        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
+        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
         ran.push(rec);
         save();
         const codes = [];
@@ -1186,7 +1188,7 @@ async function removeTools(o) {
   for (const t of absent) console.log(`! ${t} is not in your installed tools`);
   if (!present.length) return console.log('Nothing to remove.');
 
-  const matchCmd = (c, t) => c.tool === t || (!c.tool && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
+  const matchCmd = (c, t) => c.tool === t || (!c.tool && !c.customMcp && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
   const filesFor = (t) => (S.files ?? []).filter((f) => f.tool === t);
   const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && c.undo?.length);
   // Edits a tool made inside a JSON file it shares with others (opencode.jsonc plugins): reverted one by one.
@@ -1291,7 +1293,9 @@ async function removeTools(o) {
 
 // The plan the saved options would produce for these agents; used to tell which records an agent owns.
 function planFor(o, S, agents) {
-  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]) });
+  // The declared servers come from state.json, not from custom.json: a broken or missing file must not block a removal.
+  const customMcp = (S.files ?? []).flatMap((f) => f.customMcp ?? []);
+  return buildPlan({ ...o, ...S.options, home: o.home, json: false, agents: agents.filter((a) => ADAPTERS[a]), tools: (S.options?.tools ?? []).filter((t) => TOOL_INFO[t]), customMcp: customMcp.filter((s, i) => customMcp.findIndex((x) => x.name === s.name) === i) });
 }
 
 // --remove-agents (#719): undo the files and commands only the named agents plan; what a remaining agent also plans stays.

@@ -14,10 +14,13 @@ import { opencodeV2Adapter } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from '../scripts/lib/adapters/antigravity.mjs';
 import { vscodeCopilotAdapter, vscodeUserDir, copilotHarnessFile } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { mergeJsonActions } from '../scripts/lib/adapters/opencode-v2.mjs';
+import { resetDropWarnings } from '../scripts/lib/network.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = loadCore(ROOT);
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
+// An engine run that spends no time probing the tools already on this machine: a stub `claude` on PATH instead.
+const FAST = { PATH: '/usr/bin:/bin' };
 const j = path.join;
 const SECRET = 'team-secret-token-value-987654321';
 
@@ -112,78 +115,87 @@ test('#730 vscode-copilot: the #782 Copilot harness file keeps ${VAR} where the 
   assert.deepEqual(readJson(j(vscodeUserDir(home), 'mcp.json')).servers.team.env, { TEAM_TOKEN: '${env:TEAM_TOKEN}' });
 });
 
-// The team commands only land in state.json when commands run (--no-exec saves none), so seed the record a real run makes.
-const seedRecord = (h) => {
-  const file = j(h, '.config', 'lean-agents', 'state.json');
-  const state = fs.existsSync(file) ? readJson(file) : {};
-  state.options = state.options ?? {};
-  state.options.agents = [...new Set([...(state.options.agents ?? []), 'claude'])];
-  state.commands = [...(state.commands ?? []), { desc: 'custom MCP team (user scope)', agent: 'claude', ok: true,
-    undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'team']],
-    run: [['claude', 'mcp', 'add-json', '--scope', 'user', 'team', '{"type":"stdio","command":"team-mcp","args":["--v1"],"env":{}}']] }];
-  fs.writeFileSync(file, JSON.stringify(state, null, 2));
-};
-
 const jsonPlan = (h, args) => {
   const r = lean(h, ['--yes', '--no-exec', '--json', ...(args.includes('--update') ? [] : ['--dry-run']), ...args]);
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
 
+// A stub `claude` answers `mcp get` with what the log says is installed, so the engine runs its steps for real (--no-exec
+// plans skip them). `failRemove` makes `mcp remove` fail the way it does on a server someone deleted by hand.
+const stubClaude = (h, { failRemove = false } = {}) => {
+  // The engine drops GIT_EDITOR, which this shell carries, and warns once per name on stderr: not what these tests own.
+  resetDropWarnings();
+  // A bin folder at the temp root: on Windows the home path holds a short user name, which some shim quotes wrongly.
+  const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
+  fs.mkdirSync(bin, { recursive: true });
+  const log = j(h, 'claude-calls.log');
+  const installed = j(h, 'claude-installed.log');
+  const remove = failRemove ? 'echo "No MCP server found with name: $5" >&2; exit 1' : 'grep -v -F -x "$5" "$installed" > "$installed.tmp" 2>/dev/null; mv "$installed.tmp" "$installed" 2>/dev/null; exit 0';
+  const script = ['#!/bin/sh', `echo "$*" >> ${JSON.stringify(log)}`,
+    `if [ "$1 $2" = "mcp get" ]; then grep -q -F -x "$3" ${JSON.stringify(installed)} 2>/dev/null && { echo '{"command":"x"}'; exit 0; }; exit 1; fi`,
+    `if [ "$1 $2" = "mcp add-json" ]; then echo "$5" >> ${JSON.stringify(installed)}; fi`,
+    `if [ "$1 $2" = "mcp remove" ]; then ${remove}; fi`, 'exit 0', ''].join('\n');
+  fs.writeFileSync(j(bin, 'claude'), script, { mode: 0o755 });
+  // No tool step at all (--no-tools): the install runs only the server's own add-json, and nothing is installed.
+  fs.writeFileSync(j(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // Windows resolves `claude` to claude.cmd: the same log and removes. The arg loop filters the text instead of matching
+  // it, so the quoting of the add-json argument cannot decide the exit code.
+  fs.writeFileSync(j(bin, 'claude.cmd'), ['@echo off', `echo %*>>${JSON.stringify(log).slice(1, -1)}`, '(echo %*)|findstr /c:"mcp remove" >nul && ( echo No MCP server found with name: team 1>&2 & exit /b 1 )', 'exit /b 0', ''].join('\r\n'));
+  // The steps run for real, so no tool binary is found outside the stub: only the stub's calls show in the log.
+  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` };
+  return {
+    log,
+    run: (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env }),
+    // The record the engine itself saved: what the next --update matches (state.json keeps no `run`).
+    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).map((l) => l.replaceAll('"', '')) : []),
+  };
+};
+
 // Item 1: --update must move a lean-recorded Claude server to the new args; add-json alone is skipped once it answers.
 // MEDIUM (#804 review): the remove runs as its own refresh step, so a server removed by hand does not skip the add.
+// The install is a real engine run that saves the record itself, never a hand-seeded state.json.
 test('#730 claude: --update replans a changed team server as a refresh (remove) step plus add-json', () => {
   const h = tmp(test);
+  const stub = stubClaude(h);
   writeJson(defaultFile(h), TEAM(['--v1']));
-  seedRecord(h);
+  const e0 = stub.run(['--yes', '--agents', 'claude', '--no-tools']);
+  assert.equal(e0.status, 0, e0.stderr);
+  const state = j(h, '.config', 'lean-agents', 'state.json');
+  assert.ok(readJson(state).commands?.find((c) => c.desc === 'custom MCP team (user scope)'), 'the install recorded the team server');
+  // --no-exec ran no step, so the first add is the one this --update makes of the changed args.
   writeJson(defaultFile(h), TEAM(['--v2']));
-  // --update --json without --dry-run applies (and prints the applied report), so the plan needs --dry-run.
-  const out = jsonPlan(h, ['--update', '--dry-run']);
-  const cmd = out.commands.find((c) => c.desc === 'custom MCP team (user scope)');
-  assert.ok(cmd, 'the team server is in the plan');
-  assert.deepEqual(cmd.refresh, [['claude', 'mcp', 'remove', '--scope', 'user', 'team']], 'the old entry is removed as its own step');
-  assert.equal(cmd.run.length, 1, 'the add is not chained after the remove');
-  const added = JSON.parse(cmd.run[0].at(-1));
-  assert.deepEqual(added.args, ['--v2'], 'added with the new args');
-  assert.equal(cmd.run[0].slice(0, 5).join(' '), 'claude mcp add-json --scope user');
+  const out = stub.run(['--update', '--yes', '--json']);
+  const cmd = JSON.parse(out.stdout).commands.find((c) => c.desc === 'custom MCP team (user scope)');
+  assert.ok(cmd, `the team server is in the plan\n${out.stderr}`);
+  assert.equal(cmd.ok, true, `the server is refreshed, not skipped\n${out.stdout}`);
+  // The old entry is removed as its own step before the add, and the add carries the new args.
+  const calls = stub.calls().filter((l) => l.startsWith('mcp '));
+  const add = calls.findIndex((l, i) => i > 0 && l.startsWith('mcp add-json') && l.includes('--v2'));
+  assert.ok(add >= 0, `the new args were added\n${calls.join(' | ')}`);
+  assert.ok(calls.slice(0, add).some((l) => l.startsWith('mcp remove --scope user team')), `the old entry was removed first\n${calls.join(' | ')}`);
 });
 
 // MEDIUM (#804 review): with remove and add in one chain, `claude mcp remove` fails on a server the user deleted and the
 // add never runs. A stub `claude` on PATH fails the remove and records the add-json it is given.
 test('#730 claude: --update still adds the server when the refresh remove fails', () => {
   const h = tmp(test);
-  // A bin folder at the temp root: on Windows the home path holds a short user name, which some shim quotes wrongly.
-  const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
-  fs.mkdirSync(bin, { recursive: true });
-  const log = j(h, 'claude-calls.log');
-  const script = `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncase "$1 $2" in\n  "mcp remove") echo "No MCP server found with name: $5" >&2; exit 1 ;;\nesac\nexit 0\n`;
-  fs.writeFileSync(j(bin, 'claude'), script, { mode: 0o755 });
-  // Windows resolves `claude` to claude.cmd: the same log and failing remove. The arg loop filters the JSON instead of
-  // matching it, so the quoting of the add-json argument cannot decide the exit code.
-  fs.writeFileSync(j(bin, 'claude.cmd'), ['@echo off', `echo %*>>${JSON.stringify(log).slice(1, -1)}`, '(echo %*)|findstr /c:"mcp remove" >nul && ( echo No MCP server found with name: team 1>&2 & exit /b 1 )', 'exit /b 0', ''].join('\r\n'));
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
-  const runLean = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
-  writeJson(defaultFile(h), TEAM(['--v1']));
-  const e0 = runLean(['--yes', '--no-exec', '--agents', 'claude', '--tools', 'serena']);
-  assert.equal(e0.status, 0, e0.stderr);
-  // An earlier --update recorded the team server as a command this package ran: that record is what plans the refresh.
+  const stub = stubClaude(h, { failRemove: true });
   const state = j(h, '.config', 'lean-agents', 'state.json');
-  const seeded = readJson(state);
-  seeded.commands = [{ desc: 'custom MCP team (user scope)', agent: 'claude', ok: true, undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'team']],
-    run: [['claude', 'mcp', 'add-json', '--scope', 'user', 'team', JSON.stringify({ type: 'stdio', command: 'team-mcp', args: ['--v1'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } })]] }];
-  fs.writeFileSync(state, JSON.stringify(seeded, null, 2));
+  writeJson(defaultFile(h), TEAM(['--v1']));
+  const e0 = stub.run(['--yes', '--agents', 'claude', '--no-tools']);
+  assert.equal(e0.status, 0, e0.stderr);
+  // The record this install saved is what plans the refresh on the next --update.
+  assert.ok(readJson(state).commands?.find((c) => c.desc === 'custom MCP team (user scope)'), 'the install recorded the team server');
   writeJson(defaultFile(h), TEAM(['--v2']));
-  const e1 = runLean(['--update', '--yes', '--no-exec']);
-  assert.equal(e1.status, 0, e1.stderr);
-  assert.equal(readJson(state).commands.find((c) => c.desc.startsWith('custom MCP'))?.ok, true, 'the refresh was recorded by this run');
-  fs.rmSync(log, { force: true });
-  const r = runLean(['--update', '--yes', '--json']);
+  fs.writeFileSync(stub.log, '');
+  const r = stub.run(['--update', '--yes', '--json']);
   // cmd.exe writes `%*` with quotes around each argument; strip them so both shells compare the same text.
-  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).map((l) => l.replaceAll('"', '')) : [];
+  const calls = stub.calls();
   assert.ok(calls.some((l) => l.startsWith('mcp remove --scope user team')), `the remove runs: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.ok(calls.some((l) => l.startsWith('mcp add-json --scope user team')), `the add still runs after the failed remove: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.match(calls.find((l) => l.startsWith('mcp add-json')), /--v2/, 'the new args are added');
-  // Other steps (rtk, serena) can fail without their binaries; the team server's own step is what this test owns.
+  // Other steps (rtk, ...) can fail without their binaries; the team server's own step is what this test owns.
   const step = JSON.parse(r.stdout).commands.find((c) => c.desc === 'custom MCP team (user scope)');
   assert.equal(step?.ok, true, `a failed refresh remove is tolerated\n${r.stdout}\n${r.stderr}`);
 });
@@ -192,8 +204,10 @@ test('#730 claude: --update still adds the server when the refresh remove fails'
 // --remove-tools for a real tool must leave the server's record alone.
 test('#730 --remove-tools custom-mcp is rejected like any unknown tool', () => {
   const h = tmp(test);
+  const stub = stubClaude(h);
   writeJson(defaultFile(h), TEAM());
-  seedRecord(h);
+  const r0 = stub.run(['--yes', '--agents', 'claude', '--no-tools']);
+  assert.equal(r0.status, 0, r0.stderr);
   const state = j(h, '.config', 'lean-agents', 'state.json');
   const before = fs.readFileSync(state, 'utf8');
   const r = lean(h, ['--remove-tools', 'custom-mcp', '--yes', '--no-exec']);
@@ -271,7 +285,7 @@ test('#730 vscode-copilot: an env ref inside an argument also becomes ${env:VAR}
 // Item 10: Windows finds the VS Code user folder through %APPDATA%/%LOCALAPPDATA%, so both point into the temp home here;
 // every expected path below comes from the same helpers the engine uses (`vscodeUserDir`, `copilotHarnessFile`).
 function lean(h, args) {
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), APPDATA: j(h, 'AppData', 'Roaming'), LOCALAPPDATA: j(h, 'AppData', 'Local'), TEAM_TOKEN: SECRET };
+  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), APPDATA: j(h, 'AppData', 'Roaming'), LOCALAPPDATA: j(h, 'AppData', 'Local'), TEAM_TOKEN: SECRET, ...FAST };
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
 }
 
@@ -418,4 +432,83 @@ test('#730 opencode-v2: mergeJsonActions keeps the team record when a legacy act
     { kind: 'json', path: file, tool: 'x', edits: [{ path: ['b'], value: 2, mode: 'set' }], customMcp: record },
   ]);
   assert.deepEqual(same[0].customMcp?.map((s) => s.name), ['team']);
+});
+
+// #730 fix round 1, blocker 2: the untagged-desc fallback of --remove-tools matched "serena" inside "serena.team"
+// (the dot is a word boundary), so removing the serena tool would have deleted a team server called serena.team.
+test('#730 --remove-tools keeps a custom server whose name starts with the tool name', () => {
+  for (const [tool, server] of [['serena', 'serena.team'], ['egm', 'egm']]) {
+    const h = tmp(test);
+    const stub = stubClaude(h);
+    writeJson(defaultFile(h), { servers: [{ name: server, command: 'team-mcp', args: [], env: {} }] });
+    // `tool` is the name that must not match the server. No tool steps run (a real uv or npx would be needed), so the
+    // saved tool list names it only through this one.
+    const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude', '--no-tools']);
+    assert.equal(r0.status, 0, r0.stderr);
+    const state = j(h, '.config', 'lean-agents', 'state.json');
+    const saved = readJson(state);
+    saved.options.tools = [tool];
+    // A command record is what --remove-tools undoes and matches by desc; this one names only the server.
+    saved.commands = [{ desc: `custom MCP ${server} (user scope)`, customMcp: server, ok: true, undo: [['claude', 'mcp', 'remove', '--scope', 'user', server]] }];
+    fs.writeFileSync(state, JSON.stringify(saved, null, 2));
+    // --no-exec records the planned step on the file row, not as a command that ran.
+    const kept = saved.files.flatMap((f) => (f.customMcp ?? []).filter((s) => s.name === server));
+    assert.equal(kept.length, 1, `the install recorded ${server}`);
+    const r1 = lean(h, ['--remove-tools', tool, '--yes', '--no-exec', '--dry-run']);
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    // The server's record is the tool's only record: removing the tool must not offer to undo it.
+    assert.equal(r1.stdout.includes('custom MCP'), false, r1.stdout);
+    assert.deepEqual(readJson(state).files.flatMap((f) => (f.customMcp ?? []).filter((s) => s.name === server)), kept, 'state.json keeps the record');
+  }
+});
+
+// #730 fix round 1, blocker 3: --remove-agents planned without the declared servers, so an MCP file that only those
+// servers touched stayed on disk with its state record.
+test('#730 --remove-agents reverts an agent\'s custom-MCP file and keeps the other agents\' files', () => {
+  for (const [agent, file, key] of [
+    ['antigravity', (h) => j(h, '.gemini', 'config', 'mcp_config.json'), ['mcpServers']],
+    // The editor's mcp.json (servers), not the harness file, which also gets context-mode's server.
+    ['vscode-copilot', (h) => j(vscodeUserDir(h), 'mcp.json'), ['servers']],
+  ]) {
+    const h = tmp(test);
+    writeJson(defaultFile(h), TEAM());
+    const rest = agent === 'antigravity' ? 'opencode-v2' : 'antigravity';
+    // The agents and the answers are saved, so --remove-agents plans this agent's files from them.
+    const r0 = lean(h, ['--yes', '--no-exec', '--agents', `${agent},${rest}`, '--tools', 'caveman', '--privacy', 'standard', '--network', 'on']);
+    assert.equal(r0.status, 0, r0.stderr);
+    const gone = file(h);
+    const stays = agent === 'antigravity' ? j(h, '.config', 'opencode', 'opencode.jsonc') : j(h, '.gemini', 'config', 'mcp_config.json');
+    assert.ok(fs.existsSync(gone) && fs.existsSync(stays), `both agents wrote a file: ${r0.stdout}\n${r0.stderr}`);
+    // The file holds only the team server: without the declared servers the plan has no edit for it.
+    const team = (h) => Object.entries(at(readJson(h), key) ?? {}).filter(([, v]) => v.command === 'team-mcp' || v.command?.[0] === 'team-mcp').map(([name]) => name);
+    assert.deepEqual(team(gone), ['team'], `${agent}: the declared server is in the file`);
+    const state = j(h, '.config', 'lean-agents', 'state.json');
+    const r1 = lean(h, ['--remove-agents', agent, '--yes', '--no-exec']);
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.equal(fs.existsSync(gone), false, `${agent}: ${gone} is reverted\n${r1.stdout}`);
+    assert.equal(fs.existsSync(stays), true, `${rest}: its file stays`);
+    const after = readJson(state);
+    assert.equal(after.options.agents.includes(agent), false, `${agent} is dropped from the options`);
+    assert.equal(after.files.some((f) => f.path === gone), false, `${agent}: its file record is dropped`);
+    assert.equal(after.files.some((f) => f.path === stays), true, `${rest}: its file record stays`);
+  }
+});
+
+// #730 fix round 1, blocker 4: settings.json still holds everything the settings action writes (the install was the same
+// plan), so apply() skips that entry; the declared servers ride on it and must still be saved for --doctor.
+test('#730 claude: --update records a server added after a custom-MCP-free install, and --doctor lists it', () => {
+  const h = tmp(test);
+  const stub = stubClaude(h);
+  const r0 = stub.run(['--yes', '--agents', 'claude', '--no-tools']);
+  assert.equal(r0.status, 0, r0.stderr);
+  assert.equal(readJson(j(h, '.config', 'lean-agents', 'state.json')).files.some((f) => f.customMcp), false, 'the install knew no team server');
+  const settings = fs.readFileSync(j(h, '.claude', 'settings.json'), 'utf8');
+  // Only the team file changes: settings.json gets the same edits as the install made, so its entry is `unchanged`.
+  writeJson(defaultFile(h), TEAM());
+  const r1 = stub.run(['--update', '--yes', '--json']);
+  assert.equal(r1.status, 0, `a custom file added between runs\n${r1.stdout}${r1.stderr}`);
+  assert.deepEqual(readJson(j(h, '.config', 'lean-agents', 'state.json')).files.filter((f) => f.path === j(h, '.claude', 'settings.json')).map((f) => f.customMcp?.map((s) => s.name).join()), ['team'], 'the retained settings.json record holds the server');
+  assert.deepEqual(fs.readFileSync(j(h, '.claude', 'settings.json'), 'utf8'), settings, 'settings.json is not rewritten');
+  const doctor = lean(h, ['--doctor', '--no-mcp']);
+  assert.match(rowFor(doctor.stdout, 'claude') ?? '', /^(ok|note)\s+claude mcp team\s/, `the doctor knows the team server\n${doctor.stdout}\n${doctor.stderr}`);
 });

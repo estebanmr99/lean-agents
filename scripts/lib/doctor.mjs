@@ -444,6 +444,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         else add(rel, 'error', 'missing. Fix: run lean-agents again to restore it');
         continue;
       }
+      const st = fs.lstatSync(f.path);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        add(rel, 'note', 'a link or a folder, not a file; run lean-agents --update to drop its record');
+        continue;
+      }
       const text = fs.readFileSync(f.path, 'utf8');
       const usableIgnore = Array.isArray(f.ignore) && f.ignore.every((e) => e && Array.isArray(e.path) && e.path.length && e.path.every((k) => typeof k === 'string'));
       const same = f.userHash && usableIgnore ? userHash(text, f.ignore) === f.userHash : sha(text) === f.hash;
