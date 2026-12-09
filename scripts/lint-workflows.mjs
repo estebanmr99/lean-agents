@@ -3,7 +3,9 @@
 // Fails on ANY download to a file that the same run block then runs, however it was fetched (`-o`, `>`, `-OutFile`) or
 // run (`bash`, `.`, `./x`): the fix is always scripts/ci-download.sh with a pinned hash (#748 item 3a). Also fails on
 // actions/setup-node without `package-manager-cache: false`, which v5+ caches by default (zizmor cache-poisoning, #748 item 1).
-// Exports findPipes (line rules), findSameBlockRuns (a file downloaded and run in one step) and findMissingPackageManagerCache.
+// A matrix value in a job `name:` is unreadable on a skipped job, which GitHub never expands (#805).
+// Exports findPipes (line rules), findSameBlockRuns (a file downloaded and run in one step), findMissingPackageManagerCache
+// and findMatrixJobNames.
 //   node scripts/lint-workflows.mjs [files...]    (default: .github/workflows and .github/actions)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -141,6 +143,32 @@ export function findMissingPackageManagerCache(text) {
   return out;
 }
 
+// A job name that keeps a matrix expression reads as the raw expression when the job is skipped: GitHub does not expand a
+// matrix for a job whose `if:` is false (#805). `test (${{ matrix.os }})` is exempt: no required check may be renamed.
+// Every other job name is static and shows its group in the step logs. Step names are not check names.
+export function findMatrixJobNames(text) {
+  const out = [];
+  const lines = text.split('\n').map((l) => l.replace(/\r$/, ''));
+  const at = lines.findIndex((l) => /^jobs:\s*(#.*)?$/.test(l));
+  if (at < 0) return out;
+  // Any `matrix.` anywhere in the expression counts: `${{matrix.group}}` and `format('{0}', matrix.group)` too.
+  const MATRIX = /\$\{\{(?:(?!\}\})[\s\S])*matrix\./;
+  const JOB_KEY = /^ {2}[A-Za-z0-9_-]+:\s*(#.*)?$/;
+  // A job name is a four-space `name:`; a step name is deeper. The exemption is the exact required check `test (...)`.
+  for (let i = at + 1; i < lines.length && !/^\S/.test(lines[i]); i++) {
+    if (!JOB_KEY.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length && !JOB_KEY.test(lines[j]) && !/^\S/.test(lines[j]); j++) {
+      const named = lines[j].match(/^ {4}name:\s*(.*)$/);
+      if (!named) continue;
+      const value = named[1].trim();
+      if (!MATRIX.test(value)) continue;
+      if (/^test \(\$\{\{ ?matrix\.os ?\}\}\)$/.test(value)) continue;
+      out.push(`${j + 1}: ${lines[j].trim()}`);
+    }
+  }
+  return out;
+}
+
 function listFiles(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true, recursive: true }).filter((e) => e.isFile() && /\.ya?ml$/.test(e.name)).map((e) => path.join(e.parentPath, e.name));
@@ -151,12 +179,15 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   let pipes = 0;
   let runs = 0;
   let caches = 0;
+  let names = 0;
   for (const f of files) {
     const text = fs.readFileSync(f, 'utf8');
     for (const hit of findPipes(text)) { console.log(`::error file=${f}::download piped into a shell, line ${hit}`); pipes++; }
     for (const hit of findSameBlockRuns(text)) { console.log(`::error file=${f}::download run in the same run block, line ${hit}`); runs++; }
     for (const hit of findMissingPackageManagerCache(text)) { console.log(`::error file=${f}::setup-node without package-manager-cache: false, line ${hit}`); caches++; }
+    for (const hit of findMatrixJobNames(text)) { console.log(`::error file=${f}::job name with a matrix expression, unreadable when the job is skipped, line ${hit}`); names++; }
   }
-  console.log(pipes || runs || caches ? `${pipes} piped download(s), ${runs} download run in the same block, ${caches} setup-node without package-manager-cache: false` : 'no piped downloads');
-  process.exit(pipes || runs || caches ? 1 : 0);
+  const total = pipes + runs + caches + names;
+  console.log(total ? `${pipes} piped download(s), ${runs} download run in the same block, ${caches} setup-node without package-manager-cache: false, ${names} job name(s) with a matrix expression` : 'no piped downloads');
+  process.exit(total ? 1 : 0);
 }

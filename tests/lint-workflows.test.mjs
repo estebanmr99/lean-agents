@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findPipes, findSameBlockRuns, findMissingPackageManagerCache } from '../scripts/lint-workflows.mjs';
+import { findPipes, findSameBlockRuns, findMissingPackageManagerCache, findMatrixJobNames } from '../scripts/lint-workflows.mjs';
 import { sha256 } from '../scripts/lib/verify-sha256.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,6 +21,61 @@ test('lint-workflows: the fixture with curl | bash, curl | sh and irm | iex fail
 test('lint-workflows: the real workflows and actions pass', () => {
   const r = lint();
   assert.equal(r.status, 0, r.stdout);
+});
+
+test('lint-workflows: no check name keeps a matrix expression, so a skipped job reads well (#805)', () => {
+  // GitHub cannot expand a matrix for a job whose `if:` is false: the check name shows the expression itself.
+  // `${{` is built from char codes so the template strings below cannot nest.
+  const open = String.fromCharCode(36, 123, 123), close = String.fromCharCode(125, 125);
+  const expr = (body) => `${open} ${body} ${close}`;
+  const job = (name, cond) => `jobs:\n  part:\n    name: ${name}\n    strategy:\n      matrix:\n        group: [a, b]\n    if: ${expr(cond)}\n`;
+  // Every `if:` can be false, and a job with no `if:` can still be cancelled: a matrix name is never safe.
+  for (const cond of ['always()', "github.event_name != 'pull_request'", "always() || github.base_ref == 'main'"]) {
+    assert.equal(findMatrixJobNames(job(`part (${expr('matrix.group')})`, cond)).length, 1, cond);
+  }
+  assert.equal(findMatrixJobNames(`jobs:\n  part:\n    name: part (${expr('matrix.os')})\n`).length, 1);
+  // The exemption is the exact required check, not every name that starts with `test`: a renamed test job is caught.
+  assert.equal(findMatrixJobNames(`jobs:\n  test:\n    name: test (${expr('matrix.os')}) [x]\n`).length, 1);
+  // A step name is not a check name.
+  assert.deepEqual(findMatrixJobNames(`jobs:\n  part:\n    name: part\n    steps:\n      - name: run ${expr('matrix.group')}\n        run: echo\n`), []);
+  // The real workflows: only `test (...)` (the required check) keeps the matrix value.
+  assert.deepEqual(findMatrixJobNames(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')), []);
+  assert.deepEqual(findMatrixJobNames(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'assets.yml'), 'utf8')), []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-lint-'));
+  const file = path.join(dir, 'matrix-name.yml');
+  fs.writeFileSync(file, job(`part (${expr('matrix.group')})`, "github.event_name != 'pull_request'"));
+  try {
+    const r = lint(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /job name with a matrix expression, unreadable when the job is skipped, line 3: name: part/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lint-workflows: the line number is the file line, and every matrix form in a job name is caught (#805)', () => {
+  const open = String.fromCharCode(36, 123, 123), close = String.fromCharCode(125, 125);
+  const expr = (body) => `${open} ${body} ${close}`;
+  const name = expr('matrix.group');
+  // A line above `jobs:` moves the reported line; the fix must report the file line, not the line after `jobs:`.
+  assert.deepEqual(findMatrixJobNames(`name: CI\non: push\njobs:\n  part:\n    name: part (${name})\n`), [`5: name: part (${name})`]);
+  // `jobs:` on line 1: the name is on line 3.
+  assert.deepEqual(findMatrixJobNames(`jobs:\n  part:\n    name: part (${name})\n`), [`3: name: part (${name})`]);
+  // Any `matrix.` in the expression counts: no space, and a nested format() call.
+  for (const form of [expr('matrix.group'), `${open}matrix.group${close}`, expr("format('{0}', matrix.group)"), expr("format('{0} ({1})', 'part', matrix.group)")]) {
+    assert.equal(findMatrixJobNames(`jobs:\n  part:\n    name: part ${form}\n`).length, 1, form);
+  }
+  // A job key with trailing spaces or a comment, and a CRLF file, are all read.
+  for (const key of [String.raw`  part:` + '  ', '  part: # why']) {
+    assert.deepEqual(findMatrixJobNames(`jobs:\n${key}\n    name: part ${name}\n`), [`3: name: part ${name}`], key);
+  }
+  assert.deepEqual(findMatrixJobNames(`jobs:\r\n  part:\r\n    name: part ${name}\r\n`), [`3: name: part ${name}`]);
+});
+
+test('lint-workflows: the lint job validates changes/ fragments with changelog --check (#813)', () => {
+  const doc = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const lint = doc.match(/^ {2}lint:\n([\s\S]*?)(?=^ {2}\S)/m)?.[1] ?? '';
+  assert.match(lint, /^\s*(-\s*)?run: node scripts\/changelog\.mjs --check$/m);
 });
 
 test('lint-workflows: a setup-node step without package-manager-cache: false fails', () => {
