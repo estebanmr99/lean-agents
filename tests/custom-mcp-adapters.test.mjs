@@ -122,8 +122,8 @@ const jsonPlan = (h, args) => {
 };
 
 // Nothing real runs: `claude` and `npx` are the same stub, which answers from the servers `custom.json` declares.
-// No shell: the engine hands the words to Node, so the quoting of a JSON argument cannot decide the result (cmd.exe
-// alone writes the add-json JSON differently).
+// No shell: the engine hands the words to Node, so the quoting of a JSON argument cannot decide the result (only the
+// .cmd launcher, which Windows needs, passes them through cmd.exe).
 const stubBin = (h) => {
   const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
   fs.mkdirSync(bin, { recursive: true });
@@ -146,7 +146,19 @@ const stubBin = (h) => {
     '',
   ].join('\n'));
   // `claude` and `npx` share one log, so the tests read both.
-  const launcher = (name, failRemove = '0') => fs.writeFileSync(j(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${j(bin, 'stub.mjs')}" ${[j(h, 'stub-calls.log'), j(h, 'stub-installed.log'), failRemove, j(h, '.config', 'lean-agents', 'custom.json')].map((a) => JSON.stringify(a)).join(' ')} "$@"\n`, { mode: 0o755 });
+  // Windows has no #!/bin/sh: a .cmd launcher hands the same words to Node, and cmd.exe quoting is what the stub reads.
+  const launcher = (name, failRemove = '0') => {
+    const args = [j(h, 'stub-calls.log'), j(h, 'stub-installed.log'), failRemove, j(h, '.config', 'lean-agents', 'custom.json')].map((a) => JSON.stringify(a)).join(' ');
+    if (process.platform === 'win32') return fs.writeFileSync(j(bin, `${name}.cmd`), `@"${process.execPath}" "${j(bin, 'stub.mjs')}" ${args} %*\r\n`);
+    fs.writeFileSync(j(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${j(bin, 'stub.mjs')}" ${args} "$@"\n`, { mode: 0o755 });
+  };
+  if (process.platform === 'win32') {
+    // No inherited PATH: `where` finds the .cmd only through PATHEXT, and needs SystemRoot to start.
+    const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config') };
+    for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH') delete env[k];
+    const SystemRoot = process.env.SystemRoot || 'C:\\Windows';
+    return { launcher, env: { ...env, PATH: `${bin}${path.delimiter}${j(SystemRoot, 'System32')}`, PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', SystemRoot } };
+  }
   return { launcher, env: { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` } };
 };
 
