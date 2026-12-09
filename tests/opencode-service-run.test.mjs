@@ -27,12 +27,13 @@ echo "$*" >> "$OPENCODE_LOG"
 exit 0
 `;
 const NPX = '#!/bin/sh\nexit 0\n';
+const ORCA = '#!/bin/sh\nexit 0\n'; // #728: `orca skills install` needs no git or network
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-service-'));
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
-  for (const [name, body] of [['ps', PS], ['opencode', OPENCODE], ['npx', NPX]]) {
+  for (const [name, body] of [['ps', PS], ['opencode', OPENCODE], ['npx', NPX], ['orca', ORCA]]) {
     const file = path.join(bin, name);
     fs.writeFileSync(file, body, { mode: 0o755 });
   }

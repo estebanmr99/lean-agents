@@ -17,7 +17,7 @@ function sandbox() {
   const bin = path.join(home, 'bin');
   const log = path.join(home, 'calls.log');
   fs.mkdirSync(bin);
-  for (const name of ['claude', 'npx', 'git']) {
+  for (const name of ['claude', 'npx', 'git', 'orca']) { // orca: never this machine's real one (#728)
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\necho ${name} %*>> "${log}"\r\nexit /b 0\r\n`);
   }
@@ -136,8 +136,9 @@ test('a moved orca-cli pin runs the Orca skill step', () => {
   const s = sandbox();
   try {
     lean(s, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca']);
-    const ORCA = 'Orca skill orca-cli';
-    assert.ok(!planned(s).includes(ORCA));
+    // #728: Orca's own installer replaces the Skills CLI step; its run is `orca skills install`, so the step is never pin-skipped.
+    const ORCA = 'Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install`';
+    assert.ok(planned(s).includes(ORCA), 'planned on --update even without a moved pin');
     seed(s, (st) => { st.pins['orca-cli'] = '0.0.1'; });
     assert.ok(planned(s).includes(ORCA));
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
