@@ -182,8 +182,9 @@ test('#730 claude: --update still adds the server when the refresh remove fails'
   assert.ok(calls.some((l) => l.startsWith('mcp remove --scope user team')), `the remove runs: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.ok(calls.some((l) => l.startsWith('mcp add-json --scope user team')), `the add still runs after the failed remove: ${calls.join(' | ')}\n${r.stdout}\n${r.stderr}`);
   assert.match(calls.find((l) => l.startsWith('mcp add-json')), /--v2/, 'the new args are added');
-  assert.equal(r.status, 0, `a failed refresh remove is tolerated\n${r.stdout}\n${r.stderr}`);
-  assert.doesNotMatch(r.stdout + r.stderr, /1 step\(s\) failed/, 'the remove is not counted as a failure');
+  // Other steps (rtk, serena) can fail without their binaries; the team server's own step is what this test owns.
+  const step = JSON.parse(r.stdout).commands.find((c) => c.desc === 'custom MCP team (user scope)');
+  assert.equal(step?.ok, true, `a failed refresh remove is tolerated\n${r.stdout}\n${r.stderr}`);
 });
 
 // MEDIUM (#804 review): a declared server is not a tool. --remove-tools must reject it like any unknown name, and
