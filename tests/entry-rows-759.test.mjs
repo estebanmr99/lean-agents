@@ -298,9 +298,9 @@ test('#759: judge fails when every check is skipping', () => {
   const red = judge([{ name: 'lint-workflows', status: 'ok' }, { name: 'test', status: 'failed' }]);
   assert.equal(red.ok, false);
   assert.match(red.reason, /test/);
-  assert.deepEqual(plan(['node'], 'linux').run.map((s) => s.name), ['lint-workflows', 'test'], 'node steps must not be skipped for a missing node on PATH');
+  assert.deepEqual(plan(['node'], 'linux').run.map((s) => s.name), ['lint-workflows', 'changelog', 'test'], 'node steps must not be skipped for a missing node on PATH');
   // A machine with no bash, shellcheck or node on PATH still runs the node steps: they use process.execPath.
   assert.deepEqual(availableTools(() => false), ['node']);
   assert.deepEqual(availableTools((tool) => tool === 'bash'), ['node', 'bash']);
-  assert.deepEqual(plan(availableTools(() => false), 'linux').run.map((s) => s.name), ['lint-workflows', 'test']);
+  assert.deepEqual(plan(availableTools(() => false), 'linux').run.map((s) => s.name), ['lint-workflows', 'changelog', 'test']);
 });
