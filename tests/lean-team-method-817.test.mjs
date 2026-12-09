@@ -44,11 +44,10 @@ test('the review agent ships the method rules to all 5 adapters', () => {
   withTempHome((home) => {
     const emptyBin = path.join(home, 'empty-bin');
     fs.mkdirSync(emptyBin, { recursive: true });
+    // HOME is left alone: --home is what makes the engine isolate every home variable (system.mjs isolate()); an inherited
+    // COPILOT_HOME would be used when HOME already equals --home.
     const env = {
       ...process.env,
-      HOME: home,
-      USERPROFILE: home,
-      XDG_CONFIG_HOME: path.join(home, '.config'),
       PATH: `${emptyBin}${path.delimiter}${path.dirname(process.execPath)}`,
     };
     const res = spawnSync(
