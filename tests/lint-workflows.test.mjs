@@ -47,10 +47,29 @@ test('lint-workflows: no check name keeps a matrix expression, so a skipped job 
   try {
     const r = lint(file);
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /job name with a matrix expression, unreadable when the job is skipped, line 2: name: part/);
+    assert.match(r.stdout, /job name with a matrix expression, unreadable when the job is skipped, line 3: name: part/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('lint-workflows: the line number is the file line, and every matrix form in a job name is caught (#805)', () => {
+  const open = String.fromCharCode(36, 123, 123), close = String.fromCharCode(125, 125);
+  const expr = (body) => `${open} ${body} ${close}`;
+  const name = expr('matrix.group');
+  // A line above `jobs:` moves the reported line; the fix must report the file line, not the line after `jobs:`.
+  assert.deepEqual(findMatrixJobNames(`name: CI\non: push\njobs:\n  part:\n    name: part (${name})\n`), [`5: name: part (${name})`]);
+  // `jobs:` on line 1: the name is on line 3.
+  assert.deepEqual(findMatrixJobNames(`jobs:\n  part:\n    name: part (${name})\n`), [`3: name: part (${name})`]);
+  // Any `matrix.` in the expression counts: no space, and a nested format() call.
+  for (const form of [expr('matrix.group'), `${open}matrix.group${close}`, expr("format('{0}', matrix.group)"), expr("format('{0} ({1})', 'part', matrix.group)")]) {
+    assert.equal(findMatrixJobNames(`jobs:\n  part:\n    name: part ${form}\n`).length, 1, form);
+  }
+  // A job key with trailing spaces or a comment, and a CRLF file, are all read.
+  for (const key of [String.raw`  part:` + '  ', '  part: # why']) {
+    assert.deepEqual(findMatrixJobNames(`jobs:\n${key}\n    name: part ${name}\n`), [`3: name: part ${name}`], key);
+  }
+  assert.deepEqual(findMatrixJobNames(`jobs:\r\n  part:\r\n    name: part ${name}\r\n`), [`3: name: part ${name}`]);
 });
 
 test('lint-workflows: the lint job validates changes/ fragments with changelog --check (#813)', () => {

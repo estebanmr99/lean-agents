@@ -148,20 +148,23 @@ export function findMissingPackageManagerCache(text) {
 // Every other job name is static and shows its group in the step logs. Step names are not check names.
 export function findMatrixJobNames(text) {
   const out = [];
-  const start = text.search(/^jobs:\s*$/m);
-  if (start < 0) return out;
-  const lines = text.slice(start + 6).split('\n');
-  // A job key is a two-space key under `jobs:`; its own keys are four spaces, so a job name is a four-space `name:`.
-  for (let i = 0; i < lines.length; i++) {
-    if (/^\S/.test(lines[i])) break;
-    if (!/^ {2}[A-Za-z0-9_-]+:$/.test(lines[i])) continue;
-    const head = [];
-    for (let j = i + 1; j < lines.length && !/^ {2}[A-Za-z0-9_-]+:$/.test(lines[j]); j++) head.push(lines[j]);
-    head.forEach((l, j) => {
-      if (!/^ {4}name:/.test(l) || !l.includes('${{ matrix.')) return;
-      if (/^ {4}name: test \(\$\{\{ matrix\.os \}\}\)$/.test(l)) return;
-      out.push(`${i + j + 2}: ${l.trim()}`);
-    });
+  const lines = text.split('\n').map((l) => l.replace(/\r$/, ''));
+  const at = lines.findIndex((l) => /^jobs:\s*(#.*)?$/.test(l));
+  if (at < 0) return out;
+  // Any `matrix.` anywhere in the expression counts: `${{matrix.group}}` and `format('{0}', matrix.group)` too.
+  const MATRIX = /\$\{\{(?:(?!\}\})[\s\S])*matrix\./;
+  const JOB_KEY = /^ {2}[A-Za-z0-9_-]+:\s*(#.*)?$/;
+  // A job name is a four-space `name:`; a step name is deeper. The exemption is the exact required check `test (...)`.
+  for (let i = at + 1; i < lines.length && !/^\S/.test(lines[i]); i++) {
+    if (!JOB_KEY.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length && !JOB_KEY.test(lines[j]) && !/^\S/.test(lines[j]); j++) {
+      const named = lines[j].match(/^ {4}name:\s*(.*)$/);
+      if (!named) continue;
+      const value = named[1].trim();
+      if (!MATRIX.test(value)) continue;
+      if (/^test \(\$\{\{ ?matrix\.os ?\}\}\)$/.test(value)) continue;
+      out.push(`${j + 1}: ${lines[j].trim()}`);
+    }
   }
   return out;
 }
