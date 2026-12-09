@@ -57,6 +57,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: 22
+      - run: npm ci
       - name: Unit gate (npm test)
         run: npm test
       # #811: the Node 22 setup-node just installed, with no nvm and a throwaway HOME, so a green run cannot come from a
