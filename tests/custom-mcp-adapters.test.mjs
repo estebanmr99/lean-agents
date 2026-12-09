@@ -224,7 +224,7 @@ test('#730 --remove-tools custom-mcp is rejected like any unknown tool', () => {
   const stub = stubClaude(h);
   writeJson(defaultFile(h), TEAM());
   const r0 = stub.run(['--yes', '--agents', 'claude', '--no-tools']);
-  assert.equal(r0.status, 0, r0.stderr);
+  assert.equal(r0.status, 0, r0.stdout.slice(-1200) + r0.stderr);
   const state = j(h, '.config', 'lean-agents', 'state.json');
   const before = fs.readFileSync(state, 'utf8');
   const r = lean(h, ['--remove-tools', 'custom-mcp', '--yes', '--no-exec']);
