@@ -20,6 +20,8 @@ import { localPluginFiles, autoDiscoveredLegacyPlugins, legacyTuiShape, copilotM
 import { adhdSkillFiles } from './adhd.mjs';
 import { serviceGuard } from './opencode-service.mjs';
 import { detectHarnesses, harnessDoctorRows } from './harness.mjs';
+import { vscodeUserDirs } from './adapters/vscode-copilot.mjs';
+import { configPath } from './adapters/opencode-v2.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -153,6 +155,40 @@ function hasClaudePlugin(home, id, reader) {
     }
   } catch { /* missing or unreadable */ }
   return false;
+}
+
+// #730: the team file's servers stay in state.json's options so --doctor can tell a server the user deleted by hand.
+// Names only: a command holds only its own path and the env is never read here, so no value can reach a row.
+export function checkCustomMcp({ home, state, platform, fsx }, add) {
+  // The declared names ride on the settings action's record, options.customMcp is the fallback for an older state.json.
+  const servers = state?.files?.find((f) => f.customMcp)?.customMcp ?? state?.options?.customMcp ?? [];
+  if (!servers.length) return;
+  const reader = fsx?.readFileSync ? fsx : fs;
+  const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
+  const copilot = envDir(home, 'COPILOT_HOME', path.join(home, '.copilot'));
+  const targets = {
+    claude: [[path.join(home, '.claude', 'settings.json'), ['mcpServers']]],
+    'opencode-v2': [[configPath(path.join(configHome(home), 'opencode')), ['mcp', 'servers']]],
+    antigravity: [[path.join(home, '.gemini', 'config', 'mcp_config.json'), ['mcpServers']]],
+    'vscode-copilot': [...vscodeUserDirs(home).map((d) => [path.join(d, 'mcp.json'), ['servers']]), [path.join(copilot, 'mcp-config.json'), ['mcpServers']]],
+  };
+  const rel = (p) => homeRel(p, home, platform);
+  for (const agent of state.options.agents ?? []) {
+    const files = targets[agent];
+    if (!files) continue;
+    const label = agent === 'vscode-copilot' ? 'vscode' : agent;
+    for (const s of servers) {
+      // One row per agent: ok when every file it reads has the server, else the first file still missing it.
+      const missing = files.filter(([file, key]) => exists(file) && !mcpServers(file, key, reader).some((m) => m.name === s.name));
+      const gone = files.filter(([file]) => !exists(file));
+      const ok = missing.length === 0;
+      const where = (missing[0] ?? gone[0])?.[0];
+      add(`${label} mcp ${s.name}`, ok ? 'ok' : 'note',
+        ok ? `custom MCP server from the team file, in ${files.filter(([file]) => exists(file)).map(([file]) => rel(file)).join(', ')}`
+          : where ? `declared in the team MCP file but missing from ${rel(where)}; run lean-agents --update`
+            : `created by an earlier run, now deleted; run lean-agents --update or lean-agents --uninstall`);
+    }
+  }
 }
 
 // #731: check EGM plugin files on disk when egm is in active tools (no CLI calls).
@@ -508,6 +544,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   checkMcpPins({ home, env, platform, fsx }, add);
+  checkCustomMcp({ home, state, platform, fsx }, add);
   openCodeTuiRows({ home, state, platform, fsx }, add);
   const oc1 = opencode1Leftovers({ home, state, fsx });
   if (oc1.paths.length || oc1.pathEntry) {

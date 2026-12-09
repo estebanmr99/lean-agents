@@ -9,6 +9,7 @@ import { privacyOf, updaterMode } from '../network.mjs';
 import { marketplaceSource, skillSource, skillsCli } from '../pins.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { mcpServers } from '../inventory.mjs';
+import { keepCustomMcp, redactCustomMcp } from '../custom-mcp.mjs';
 
 // Also the key of its record in state.json: removing the entry replaces that record (empty undo), so --uninstall does not remove it twice.
 const CTX_MCP = 'Context Mode MCP server (user scope)';
@@ -81,6 +82,10 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const env = { BASH_MAX_OUTPUT_LENGTH: '15000', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '80' };
   const edits = Object.entries(env).map(([k, v]) => ({ path: ['env', k], value: v, mode: 'setIfAbsent' }));
   edits.unshift({ path: ['model'], value: profile?.main_model ?? 'sonnet', mode: 'setIfAbsent' });
+  // #730: team servers go through settings.json's own `mcpServers` (the user-scope file the `claude mcp` CLI writes),
+  // so the JSON action's backup and --uninstall cover them like every other managed key. The same action keeps the
+  // declared names in state.json for --doctor, so a check needs neither `claude mcp list` nor the team file.
+  for (const s of opts.customMcp ?? []) edits.push({ path: ['mcpServers', s.name], value: { command: s.command, args: s.args, env: s.env }, mode: 'setIfAbsent' });
   const net = opts.network;
   if (net.outbound === 'off') {
     // Documented `permissions.deny` (code.claude.com/docs/en/permissions): a bare tool name removes the tool, and the
@@ -100,7 +105,8 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   const updater = updaterMode(opts);
   if (updater && !(updater === 'setIfAbsent' && (opts.env ?? process.env).DISABLE_AUTOUPDATER !== undefined)) edits.push({ path: ['env', 'DISABLE_AUTOUPDATER'], value: '1', mode: updater });
   const pluginWrites = [];
-  const settingsAction = { kind: 'json', path: path.join(dir, 'settings.json'), edits };
+  // `customMcp`: the declared team servers, recorded in state.json for --doctor (keepCustomMcp).
+  const settingsAction = { kind: 'json', path: path.join(dir, 'settings.json'), edits, ...(keepCustomMcp(opts.customMcp) && { customMcp: redactCustomMcp(opts.customMcp) }) };
   actions.push(settingsAction);
 
   // Before `marketplace add`: move our own entry to the new pin, then refresh the marketplace and the plugin (#546).

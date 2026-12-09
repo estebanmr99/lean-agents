@@ -370,6 +370,8 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   for (const name of ['context-mode', 'serena', 'playwright', 'playwright-extension']) {
     if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
   }
+  // #730: OpenCode 2's local server shape is `command` as argv; its env key is `environment`.
+  for (const s of opts.customMcp ?? []) edits.push({ path: ['mcp', 'servers', s.name], value: { type: 'local', command: [s.command, ...s.args], environment: s.env }, mode: 'setIfAbsent' });
   if (tools.includes('ponytail')) edits.push({ path: ['plugins'], value: npmSpec('ponytail'), mode: 'arrayAdd', legacy: ['@dietrichgebert/ponytail'], tool: 'ponytail' });
   if (tools.includes('dcp')) {
     edits.push(dcpPluginEdit('plugins'));

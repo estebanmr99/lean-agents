@@ -79,3 +79,11 @@ export function loadCustomMcp({ home, file } = {}) {
 export function redactCustomMcp(servers = []) {
   return servers.map((s) => ({ name: s.name, command: s.command, args: s.args, env: Object.fromEntries(Object.keys(s.env).map((k) => [k, '<set>'])) }));
 }
+
+// #730 part 2: state.json keeps the declared entries (redacted) as its options.customMcp, so --doctor can name a server the
+// user deleted. An action that carries them becomes their record, so --update re-reads the team file and --uninstall
+// leaves no stale name behind.
+export const CUSTOM_MCP_RECORD = 'custom MCP servers';
+export function keepCustomMcp(servers = []) {
+  return servers.length ? { desc: CUSTOM_MCP_RECORD, filesOnly: true, run: [], undo: [], customMcp: redactCustomMcp(servers) } : null;
+}

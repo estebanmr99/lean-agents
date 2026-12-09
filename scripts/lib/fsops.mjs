@@ -511,7 +511,7 @@ export function apply(planned, backupDir, home, roots = [home], entries = []) {
     // A rerun that inherits (plan) keeps the earlier entry's created flag, backup and folders (#12).
     const kept = p.inherit;
     const made = kept ? { created: !!kept.created, backup: kept.backup ?? null, dirs: kept.dirs ?? dirs } : { created: p.before === null, backup, dirs };
-    entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: kept?.noRestore || p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(made.dirs.length && { dirs: made.dirs }) });
+    entries.push({ path: p.path, kind: p.kind, ...made, hash: sha(p.after), applied: p.applied, noRestore: kept?.noRestore || p.applied?.some((e) => e.upgraded), keepEmpty: p.keepEmpty, ...(p.userHash && { userHash: p.userHash, ignore: p.ignore }), ...(p.id && { id: p.id }), ...(p.tool && { tool: p.tool }), ...(p.customMcp && { customMcp: p.customMcp }), ...(made.dirs.length && { dirs: made.dirs }) });
     // applied comes from plan() before keepEmpty is known: carry it onto every edit so revertJsonEdits keeps the container.
     for (const e of entries.at(-1).applied ?? []) if (p.keepEmpty && e.keepEmpty !== p.keepEmpty) e.keepEmpty = p.keepEmpty;
     fs.writeFileSync(p.path, p.after, p.kind === 'file' ? { mode: 0o600 } : undefined);
