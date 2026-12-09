@@ -178,6 +178,21 @@ Put team servers in `~/.config/lean-agents/custom.json` (under `$XDG_CONFIG_HOME
 
 Each server reaches every selected agent in that agent's own format: `claude mcp add-json` at user scope (Claude keeps user servers in `~/.claude.json`, which lean-agents never edits), `mcp.servers` with `{env:VAR}` (OpenCode 2), `mcp_config.json` with `${VAR}` (Antigravity), and the VS Code `mcp.json` (`${env:VAR}`) plus the Copilot harness `mcp-config.json` (`${VAR}`). `--update` refreshes entries lean-agents wrote; an entry you made by hand with the same name stays. `--uninstall` removes only lean-agents' entries, and `--doctor` names each declared server per agent.
 
+The same file takes a `skills` array next to `servers` (either may be missing), for skills from a GitHub repo: `source` is `owner/repo#ref` (the ref is required: `skills add` ignores `@tag`) and `skill` is the skill's folder name. lean-agents installs each one through the same pinned Skills CLI as its own skills, once per selected agent, and `--uninstall` and `--remove-agents` undo it per agent. A name lean-agents installs itself (`lean-team`, `lean-update`, `setup-doctor`, the Caveman and i-have-adhd skills, Orca's) is rejected, and so is a name or an owner/repo/ref that is a path or a flag (`..`, `./acme`, `-a/repo`, `#../v1`); names are compared ignoring case, since the folder is.
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ],
+  "skills": [
+    { "source": "acme/agent-skills#v1.2.0", "skill": "deploy-helper" }
+  ]
+}
+```
+
+`--doctor` lists the custom skills it installed, without a network call.
+
 ## On a work PC: proxy and privacy
 
 - **Review first:** see [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) and [docs/privacy.md](docs/privacy.md).

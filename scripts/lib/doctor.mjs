@@ -204,6 +204,10 @@ export function checkCustomMcp({ home, state, platform, fsx }, add) {
             : `the config file is gone (${rel(gone[0][0])}); run lean-agents --update`);
     }
   }
+  // #816: the custom skills the install recorded, one row. The Skills CLI owns the folders and this is not a network
+  // check: the names come from the records, so the row works with custom.json gone.
+  const skills = [...new Set((state?.commands ?? []).filter((c) => c.ok && c.customSkill).map((c) => c.customSkill))];
+  if (skills.length) add('custom skills', 'ok', `${skills.join(', ')} (declared in ${rel(customMcpFile(home))}, installed through the Skills CLI)`);
 }
 
 // #731: check EGM plugin files on disk when egm is in active tools (no CLI calls).
