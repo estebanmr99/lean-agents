@@ -157,10 +157,9 @@ function hasClaudePlugin(home, id, reader) {
   return false;
 }
 
-// #730: the install records the team servers it declared on the action that wrote them (a command's `customMcp` or a JSON
-// action's), so --doctor checks every selected agent without the team file. Each agent reads one or two files; the records
-// name the file lean wrote, not necessarily the file the server lives in (Claude's record sits on settings.json, the
-// server in ~/.claude.json), so the check maps a record to the agent's own files.
+// #730: the install records the team servers it declared on the JSON action that wrote them, so --doctor checks every
+// selected agent without the team file. The record names the file lean wrote, not necessarily the file the server lives in
+// (Claude's record sits on settings.json, the server in ~/.claude.json), so the check maps a record to the agent's files.
 export function checkCustomMcp({ home, state, platform, fsx }, add) {
   const reader = fsx?.readFileSync ? fsx : fs;
   const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
@@ -186,7 +185,6 @@ export function checkCustomMcp({ home, state, platform, fsx }, add) {
     if (!names.has(agent)) names.set(agent, new Set());
     for (const s of list) names.get(agent).add(s.name);
   };
-  for (const c of state?.commands ?? []) if (c.customMcp?.length) note(c.agent, c.customMcp);
   for (const f of state?.files ?? []) {
     if (!f.customMcp?.length) continue;
     const agent = Object.keys(targets).find((a) => targets[a].record(f.path));
@@ -202,7 +200,7 @@ export function checkCustomMcp({ home, state, platform, fsx }, add) {
       add(`${label} mcp ${name}`, ok ? 'ok' : 'note',
         ok ? `team server, in ${files.map(([file]) => rel(file)).join(', ')}`
           : missing.length ? `declared in the team MCP file but missing from ${rel(missing[0][0])}; run lean-agents --update`
-            : `the file lean-agents wrote it to is gone (${rel(gone[0][0])}); run lean-agents --update`);
+            : `the config file is gone (${rel(gone[0][0])}); run lean-agents --update`);
     }
   }
 }

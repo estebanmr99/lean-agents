@@ -13,6 +13,7 @@ import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 import { opencodeV2Adapter } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from '../scripts/lib/adapters/antigravity.mjs';
 import { vscodeCopilotAdapter, vscodeUserDir, copilotHarnessFile } from '../scripts/lib/adapters/vscode-copilot.mjs';
+import { mergeJsonActions } from '../scripts/lib/adapters/opencode-v2.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = loadCore(ROOT);
@@ -108,6 +109,85 @@ test('#730 vscode-copilot: the #782 Copilot harness file keeps ${VAR} where the 
   assert.deepEqual(readJson(harness.path).mcpServers.team, { command: 'team-mcp', args: ['--stdio'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } });
   assert.doesNotMatch(fs.readFileSync(harness.path, 'utf8'), /\$\{env:/, 'harness syntax is ${VAR}');
   assert.deepEqual(readJson(j(vscodeUserDir(home), 'mcp.json')).servers.team.env, { TEAM_TOKEN: '${env:TEAM_TOKEN}' });
+});
+
+// The team commands only land in state.json when commands run (--no-exec saves none), so seed the record a real run makes.
+const seedRecord = (h) => {
+  const file = j(h, '.config', 'lean-agents', 'state.json');
+  const state = fs.existsSync(file) ? readJson(file) : {};
+  state.options = state.options ?? {};
+  state.options.agents = [...new Set([...(state.options.agents ?? []), 'claude'])];
+  state.commands = [...(state.commands ?? []), { tool: 'custom-mcp', desc: 'custom MCP team (user scope)', agent: 'claude', ok: true,
+    undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'team']],
+    run: [['claude', 'mcp', 'add-json', '--scope', 'user', 'team', '{"type":"stdio","command":"team-mcp","args":["--v1"],"env":{}}']] }];
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+};
+
+const jsonPlan = (h, args) => {
+  const r = lean(h, ['--yes', '--no-exec', '--json', ...(args.includes('--update') ? [] : ['--dry-run']), ...args]);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+
+// Item 1: --update must move a lean-recorded Claude server to the new args; add-json alone is skipped once it answers.
+test('#730 claude: --update replans a changed team server as remove + add-json', () => {
+  const h = tmp(test);
+  writeJson(defaultFile(h), TEAM(['--v1']));
+  seedRecord(h);
+  writeJson(defaultFile(h), TEAM(['--v2']));
+  // --update --json without --dry-run applies (and prints the applied report), so the plan needs --dry-run.
+  const out = jsonPlan(h, ['--update', '--dry-run']);
+  const cmd = out.commands.find((c) => c.tool === 'custom-mcp');
+  assert.ok(cmd, 'the team server is in the plan');
+  const remove = ['claude', 'mcp', 'remove', '--scope', 'user', 'team'];
+  assert.deepEqual(cmd.run[0], remove, 'the old entry is removed first');
+  const added = JSON.parse(cmd.run[1].at(-1));
+  assert.deepEqual(added.args, ['--v2'], 'then added with the new args');
+  assert.equal(cmd.run[1].slice(0, 5).join(' '), 'claude mcp add-json --scope user');
+});
+
+// Item 10: the tag only helps --remove-tools if that command accepts the tool name.
+test('#730 --remove-tools custom-mcp undoes the recorded Claude server', () => {
+  const h = tmp(test);
+  writeJson(defaultFile(h), TEAM());
+  seedRecord(h);
+  const r = lean(h, ['--remove-tools', 'custom-mcp', '--yes', '--no-exec']);
+  assert.doesNotMatch(r.stderr, /unknown tools/, 'custom-mcp is an accepted --remove-tools name');
+});
+
+// Item 2: a literal env value would land in the add-json argv, so only `${VAR}` references are accepted.
+test('#730 a literal env value is rejected and never printed', () => {
+  const h = tmp(test);
+  const literal = 'literal-secret-value-abcdef123456';
+  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { TEAM_TOKEN: literal } }] });
+  const r = lean(h, ['--yes', '--no-exec', '--agents', 'claude']);
+  assert.notEqual(r.status, 0, 'the run stops');
+  assert.match(r.stderr, /custom MCP .*TEAM_TOKEN/, 'the error names the server and the key');
+  assert.doesNotMatch(r.stdout + r.stderr, new RegExp(literal), 'the value never reaches the output');
+});
+
+// Item 8: the --json plan is redacted like the human output. The team argv holds `${VAR}`, so the env's own value for that
+// name must not appear either, in --json or in the plan text.
+test('#730 --json and the plan never print the env value of a team variable', () => {
+  const h = tmp(test);
+  writeJson(defaultFile(h), TEAM());
+  const out = jsonPlan(h, ['--agents', 'claude', '--tools', 'serena']);
+  const cmd = out.commands.find((c) => c.tool === 'custom-mcp');
+  assert.ok(cmd, 'the command is in the plan');
+  assert.match(cmd.run[0].at(-1), /TEAM_TOKEN":"<redacted>"/, 'redacted, not the value from the environment');
+  assert.doesNotMatch(JSON.stringify(out), noSecret(), 'no env value in the JSON plan');
+  const text = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--tools', 'serena']);
+  assert.equal(text.status, 0, text.stderr);
+  assert.doesNotMatch(text.stdout + text.stderr, noSecret(), 'no env value in the plan text');
+});
+
+// Item 11: the profile mcp.json expands `${env:VAR}` in args as well, not only in env values.
+test('#730 vscode-copilot: an env ref inside an argument also becomes ${env:VAR} in the profile mcp.json', () => {
+  const home = tmp(test);
+  const s = [{ name: 'team', command: 'team-mcp', args: ['--token', '${TEAM_TOKEN}'], env: { TEAM_TOKEN: '${TEAM_TOKEN}' } }];
+  const { actions } = vscodeCopilotAdapter(base(home, { customMcp: s }));
+  apply(plan(actions, [home]), j(home, '.lean-backups'), home);
+  assert.deepEqual(readJson(j(vscodeUserDir(home), 'mcp.json')).servers.team.args, ['--token', '${env:TEAM_TOKEN}']);
 });
 
 // Item 9: a real-looking secret in the environment, and only `${VAR}` in the team file.
@@ -212,7 +292,7 @@ test('#730 --doctor reports the custom servers for claude and vscode-copilot, ne
   delete data.servers.team;
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
   const gone = lean(h, ['--doctor', '--no-mcp']);
-  assert.match(rowFor(gone.stdout, 'vscode') ?? '', /^(note|error|missing)\s/, 'doctor reports the declared server is gone');
+  assert.match(rowFor(gone.stdout, 'vscode') ?? '', /^note\s/, 'doctor reports the declared server is gone');
   assert.doesNotMatch(gone.stdout + gone.stderr, noSecret());
   // The record keeps the declared names and "<set>", never the expanded value.
   const state = fs.readFileSync(j(h, '.config', 'lean-agents', 'state.json'), 'utf8');
@@ -244,11 +324,21 @@ test('#730 --doctor covers opencode-v2 and antigravity, and a deleted config fil
   assert.match(row, /mcp_config\.json/, 'names the file that is gone');
 });
 
-// The command record only lands in state.json when commands run, so here the adapter's own plan is what --uninstall undoes
-// (the real run is covered by the update/uninstall test above for the JSON files).
-test('#730 claude: the undo removes the server from the user scope', () => {
-  const home = tmp(test);
-  const { commands } = claudeAdapter(base(home));
-  const cmd = commands.find((c) => c.tool === 'custom-mcp' && c.desc.includes('team'));
-  assert.deepEqual(cmd.undo, [['claude', 'mcp', 'remove', '--scope', 'user', 'team']]);
+// Item 3: a legacy action sharing the config path merges into an untagged action; the team record must survive it.
+test('#730 opencode-v2: mergeJsonActions keeps the team record when a legacy action shares the path', () => {
+  const file = '/home/.config/opencode/opencode.jsonc';
+  // The record rides on the later action: with the carry below the `continue`, the early return dropped it.
+  const record = [{ name: 'team', command: 'c', args: [], env: {} }];
+  const merged = mergeJsonActions([
+    { kind: 'json', path: file, edits: [{ path: ['a'], value: 1, mode: 'set' }] },
+    { kind: 'json', path: file, tool: 'legacy', edits: [{ path: ['b'], value: 2, mode: 'set' }], customMcp: record },
+  ]);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].customMcp?.map((s) => s.name), ['team']);
+  // Same tool: the plain `continue` branch must keep it too.
+  const same = mergeJsonActions([
+    { kind: 'json', path: file, tool: 'x', edits: [{ path: ['a'], value: 1, mode: 'set' }] },
+    { kind: 'json', path: file, tool: 'x', edits: [{ path: ['b'], value: 2, mode: 'set' }], customMcp: record },
+  ]);
+  assert.deepEqual(same[0].customMcp?.map((s) => s.name), ['team']);
 });

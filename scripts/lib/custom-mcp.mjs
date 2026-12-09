@@ -44,7 +44,11 @@ function server(entry, where, seen) {
   if (!vars || typeof vars !== 'object' || Array.isArray(vars)) fail(where, 'env must be an object of string values');
   for (const [k, v] of Object.entries(vars)) {
     if (!ENV_KEY.test(k)) fail(where, `env key "${k}" must match [A-Za-z_][A-Za-z0-9_]*`);
-    if (typeof v !== 'string') fail(where, `env.${k} must be a string (use "\${VAR}" for a secret)`);
+    // A literal would land in a client's config and in `claude mcp add-json` argv, where it is printed and stored in clear.
+    // `*=NAME` is Claude's client-side reference; it is still a name, never a value.
+    const ref = new RegExp(`^((?:\\*=|\\$\\{)?${k}\\}?)$`);
+    if (typeof v !== 'string') fail(where, `env.${k} must be a reference to an environment variable (use "\${${k}}" or "*=${k}")`);
+    if (!ref.test(v)) fail(where, `env.${k} must be "\${${k}}", "*=${k}" or "${k}": a literal value would be written in clear (lean-agents passes the name, the client reads the value)`);
   }
   return { name, command, args: list, env: vars };
 }
@@ -78,13 +82,6 @@ export function loadCustomMcp({ home, file } = {}) {
 // For plans and JSON output: env values become "<set>" so a secret never reaches a log.
 export function redactCustomMcp(servers = []) {
   return servers.map((s) => ({ name: s.name, command: s.command, args: s.args, env: Object.fromEntries(Object.keys(s.env).map((k) => [k, '<set>'])) }));
-}
-
-// #730: state.json keeps the declared entries (redacted) on the action that wrote them, so --doctor can name a server the
-// user deleted without reading the team file. The record never holds a value: env values become "<set>".
-export const CUSTOM_MCP_RECORD = 'custom MCP servers';
-export function keepCustomMcp(servers = []) {
-  return servers.length ? { desc: CUSTOM_MCP_RECORD, filesOnly: true, run: [], undo: [], customMcp: redactCustomMcp(servers) } : null;
 }
 
 // A server whose args, command or env names carry the same references, with `${VAR}` rewritten by `ref` (the client's own

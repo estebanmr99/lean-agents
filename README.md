@@ -174,7 +174,7 @@ Put team servers in `~/.config/lean-agents/custom-mcp.json` (or pass `--mcp-file
 }
 ```
 
-`name` and `command` are required; `args` (strings) and `env` (object) are optional. Names start with a letter or digit, env keys are shell-style (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` and `context-mode` are reserved. A missing default file is fine; a bad one stops the run before anything is written.
+`name` and `command` are required; `args` (strings) and `env` (object) are optional. Every `env` value must be exactly `${KEY}` for its own key (`"TEAM_TOKEN": "${TEAM_TOKEN}"`); a literal value is rejected, so the secret stays in your environment and is never written to a client config or printed. Names start with a letter or digit, env keys are shell-style (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` and `context-mode` are reserved. A missing default file is fine; a bad one stops the run before anything is written.
 
 Each server reaches every selected agent in that agent's own format: `claude mcp add-json` at user scope (Claude keeps user servers in `~/.claude.json`, which lean-agents never edits), `mcp.servers` with `{env:VAR}` (OpenCode 2), `mcp_config.json` with `${VAR}` (Antigravity), and the VS Code `mcp.json` (`${env:VAR}`) plus the Copilot harness `mcp-config.json` (`${VAR}`). `--update` refreshes entries lean-agents wrote; an entry you made by hand with the same name stays. `--uninstall` removes only lean-agents' entries, and `--doctor` names each declared server per agent.
 

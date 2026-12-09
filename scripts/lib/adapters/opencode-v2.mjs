@@ -418,12 +418,12 @@ export function mergeJsonActions(actions) {
   const tagged = (a) => a.edits.map((e) => (a.tool && !e.tool ? { ...e, tool: a.tool } : e));
   for (const a of actions) {
     const first = a.kind === 'json' ? byPath.get(a.path) : null;
+    // The team record (the names --doctor reads) rides on the merged action, whichever branch below runs.
+    if (first && a.customMcp && !first.customMcp) first.customMcp = a.customMcp;
     if (!first) { const c = a.kind === 'json' ? { ...a } : a; out.push(c); if (c.kind === 'json') byPath.set(c.path, c); continue; }
     if (first.tool === a.tool) { first.edits = [...first.edits, ...a.edits]; continue; }
     first.edits = [...tagged(first), ...tagged(a)];
     delete first.tool;
-    // A record the merge keeps (the team MCP names for --doctor) must survive the new untagged action.
-    if (a.customMcp && !first.customMcp) first.customMcp = a.customMcp;
   }
   return out;
 }

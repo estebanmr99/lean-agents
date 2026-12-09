@@ -1163,8 +1163,10 @@ async function removeTools(o) {
     return;
   }
   // A tool retired in 2.0 can still be removed while its records remain (#719).
+  // The team MCP commands record themselves under `custom-mcp`, so it is removable by name even though no install offers it.
+  const ACCEPTED = ['custom-mcp'];
   const retired = (t) => !known.includes(t) && ((S.files ?? []).some((f) => f.tool === t) || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length));
-  const unknown = req.filter((t) => !known.includes(t) && !retired(t));
+  const unknown = req.filter((t) => !known.includes(t) && !ACCEPTED.includes(t) && !retired(t));
   if (unknown.length) {
     console.error(`lean-agents: unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);
     process.exitCode = 2;
@@ -1173,7 +1175,7 @@ async function removeTools(o) {
   const profile = S.options?.profile;
   if (profile && S.options.agents?.includes('opencode-v2') && !OPENCODE_PROFILES.includes(profile)) console.log(`! your saved OpenCode profile "${profile}" is no longer offered: next time run --update --profile github-copilot or --update --profile none`);
   const saved = S.options?.tools ?? [];
-  const present = req.filter((t) => saved.includes(t) || retired(t));
+  const present = req.filter((t) => saved.includes(t) || ACCEPTED.includes(t) || retired(t));
   const absent = req.filter((t) => !present.includes(t));
   for (const t of absent) console.log(`! ${t} is not in your installed tools`);
   if (!present.length) return console.log('Nothing to remove.');
