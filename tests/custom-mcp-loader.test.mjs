@@ -37,11 +37,11 @@ test('normalizes { name, command, args, env } and fills defaults', async () => {
   const h = home();
   writeJson(defaultFile(h), { servers: [
     { name: 'm365', command: 'm365', args: ['mcp'] },
-    { name: 'confluence', command: 'relay', env: { CONFLUENCE_TOKEN: '${CONFLUENCE_TOKEN}' } },
+    { name: 'confluence', command: 'relay', env: { TOKEN: '${CONFLUENCE_TOKEN}' } },
   ] });
   assert.deepEqual(loadCustomMcp({ home: h }), [
     { name: 'm365', command: 'm365', args: ['mcp'], env: {} },
-    { name: 'confluence', command: 'relay', args: [], env: { CONFLUENCE_TOKEN: '${CONFLUENCE_TOKEN}' } },
+    { name: 'confluence', command: 'relay', args: [], env: { TOKEN: '${CONFLUENCE_TOKEN}' } },
   ]);
 });
 
@@ -98,8 +98,8 @@ test('rejects names the built-in MCP servers already use', async () => {
 
 test('never prints env values from the CLI path', async () => {
   const h = home();
-  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { API_TOKEN: '${API_TOKEN}' } }] });
-  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude'], { API_TOKEN: SECRET });
+  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { TOKEN: '${TEAM_API_TOKEN}' } }] });
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude'], { TEAM_API_TOKEN: SECRET });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, new RegExp(SECRET));
   assert.match(r.stdout + r.stderr, /team/);
@@ -107,8 +107,8 @@ test('never prints env values from the CLI path', async () => {
 
 test('--dry-run --json reports the loaded custom servers with env values redacted', async () => {
   const h = home();
-  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { API_TOKEN: '${API_TOKEN}' } }] });
-  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude'], { API_TOKEN: SECRET });
+  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { TOKEN: '${TEAM_API_TOKEN}' } }] });
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude'], { TEAM_API_TOKEN: SECRET });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, new RegExp(SECRET));
   assert.match(r.stdout, /"customMcp"/);
@@ -155,11 +155,11 @@ test('rejects env keys that are not shell-style identifiers', async () => {
   const badKeys = ['', 'A B', 'A=B', '1TOKEN', 'TOKEN-1', 'TOKEN.NAME', 'TOKEN NAME', '$TOKEN'];
   for (const key of badKeys) {
     const h = home();
-    writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { [key]: '${x}' } }] });
+    writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { [key]: '${X}' } }] });
     assert.throws(() => loadCustomMcp({ home: h }), /env key/, JSON.stringify(key));
   }
   const h = home();
-  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { _A1: '${_A1}', TOKEN_2: '*=TOKEN_2' } }] });
+  writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { _A1: '${_A1}', TOKEN_2: '${OTHER_2}' } }] });
   assert.deepEqual(Object.keys(loadCustomMcp({ home: h })[0].env), ['_A1', 'TOKEN_2']);
 });
 
@@ -167,12 +167,12 @@ test('rejects env keys that are not shell-style identifiers', async () => {
 test('--mcp-file --dry-run --json loads that file and redacts env values to "<set>"', async () => {
   const h = home();
   const file = path.join(h, 'team', 'mcp.json');
-  writeJson(file, { servers: [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { ZEPHYR_TOKEN: '${ZEPHYR_TOKEN}' } }] });
+  writeJson(file, { servers: [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { TOKEN: '${ZEPHYR_TOKEN}' } }] });
   const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--mcp-file', file], { ZEPHYR_TOKEN: SECRET });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, new RegExp(SECRET));
   const out = JSON.parse(r.stdout);
-  assert.deepEqual(out.customMcp, [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { ZEPHYR_TOKEN: '<set>' } }]);
+  assert.deepEqual(out.customMcp, [{ name: 'zephyr', command: 'zephyr-mcp', args: ['--stdio'], env: { TOKEN: '<set>' } }]);
 });
 
 // LOW: unknown server keys are already rejected; unknown top-level keys must be too.

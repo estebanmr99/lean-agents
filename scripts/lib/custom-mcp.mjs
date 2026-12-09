@@ -45,10 +45,10 @@ function server(entry, where, seen) {
   for (const [k, v] of Object.entries(vars)) {
     if (!ENV_KEY.test(k)) fail(where, `env key "${k}" must match [A-Za-z_][A-Za-z0-9_]*`);
     // A literal would land in a client's config and in `claude mcp add-json` argv, where it is printed and stored in clear.
-    // `*=NAME` is Claude's client-side reference; it is still a name, never a value.
-    const ref = new RegExp(`^((?:\\*=|\\$\\{)?${k}\\}?)$`);
-    if (typeof v !== 'string') fail(where, `env.${k} must be a reference to an environment variable (use "\${${k}}" or "*=${k}")`);
-    if (!ref.test(v)) fail(where, `env.${k} must be "\${${k}}", "*=${k}" or "${k}": a literal value would be written in clear (lean-agents passes the name, the client reads the value)`);
+    // NAME is the variable in the user's environment and may differ from the key (`TOKEN: "${CONFLUENCE_TOKEN}"`).
+    if (typeof v !== 'string' || !/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(v)) {
+      fail(where, `env.${k} must be an environment variable reference like "\${${k}}": a literal value would be written in clear (lean-agents passes the name, the client reads the value)`);
+    }
   }
   return { name, command, args: list, env: vars };
 }

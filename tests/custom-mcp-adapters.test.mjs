@@ -181,6 +181,29 @@ test('#730 --json and the plan never print the env value of a team variable', ()
   assert.doesNotMatch(text.stdout + text.stderr, noSecret(), 'no env value in the plan text');
 });
 
+// Item 3: the key is the name the server reads, `${NAME}` is the variable in the user's shell; the two may differ.
+test('#730 an env key may point at a differently named variable: ${env:NAME} in VS Code, {env:NAME} in OpenCode 2', () => {
+  const s = [{ name: 'team', command: 'team-mcp', args: [], env: { TOKEN: '${CONFLUENCE_TOKEN}' } }];
+  const vh = tmp(test);
+  apply(plan(vscodeCopilotAdapter(base(vh, { customMcp: s })).actions, [vh]), j(vh, '.lean-backups'), vh);
+  assert.deepEqual(readJson(j(vscodeUserDir(vh), 'mcp.json')).servers.team.env, { TOKEN: '${env:CONFLUENCE_TOKEN}' });
+  const oh = tmp(test);
+  apply(plan(opencodeV2Adapter(base(oh, { customMcp: s })).actions, [oh]), j(oh, '.lean-backups'), oh);
+  assert.deepEqual(readJson(j(oh, '.config', 'opencode', 'opencode.jsonc')).mcp.servers.team.environment, { TOKEN: '{env:CONFLUENCE_TOKEN}' });
+});
+
+// Item 3: only `${NAME}` is a reference; Claude's `*=NAME` and a bare NAME are rejected (neither is in the spec).
+test('#730 an env value that is not exactly ${NAME} is rejected', () => {
+  for (const value of ['*=TOKEN', 'TOKEN', 'literal-secret-xyz']) {
+    const h = tmp(test);
+    writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp', env: { TOKEN: value } }] });
+    const r = lean(h, ['--yes', '--no-exec', '--agents', 'claude']);
+    assert.notEqual(r.status, 0, JSON.stringify(value));
+    assert.match(r.stderr, /custom MCP .*env\.TOKEN/, `the error names the server and the key: ${value}`);
+    assert.doesNotMatch(r.stdout + r.stderr, /\*=\$?\{|\*=/);
+  }
+});
+
 // Item 11: the profile mcp.json expands `${env:VAR}` in args as well, not only in env values.
 test('#730 vscode-copilot: an env ref inside an argument also becomes ${env:VAR} in the profile mcp.json', () => {
   const home = tmp(test);
