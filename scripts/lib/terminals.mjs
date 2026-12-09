@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { which, whereFirst, quiet, isTest } from './system.mjs';
+import { which, whereFirst, quiet } from './system.mjs';
 import { hasProxy } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
 import { skillSource, skillsCli, PINS } from './pins.mjs';
@@ -115,7 +115,7 @@ export function parseTerminal(v) {
 // Commands only: OpenCode plugin entries go into the OpenCode adapter's own json edit, because two
 // json actions on one file would each start from the unedited text.
 // `system` is false for --home runs: Windows user env changes are real-machine only.
-export function terminalCommands({ home, terminals = [], installTerminals = [], updateApps = [], adoptedTerminals = [], appPaths = {}, agents = [], network = {}, platform = process.platform, env = process.env, system = true, readEnv = readWindowsEnv, find = orcaFind, run }) {
+export function terminalCommands({ home, terminals = [], installTerminals = [], updateApps = [], adoptedTerminals = [], appPaths = {}, agents = [], network = {}, platform = process.platform, env = process.env, system = true, readEnv = readWindowsEnv, find = orcaFind, exists, run }) {
   const commands = [];
 
   const arch = platform === 'darwin' ? process.arch : 'x64';
@@ -253,13 +253,13 @@ mv "$TARGET.new" "$TARGET"
     if (as.length) {
       // #728: no `orca` on the PATH the step would run with means every Orca step is skipped, with one row saying so: a bare
       // `orca` is never spawned (there is nothing to run, and the tips say where the binary lives).
-      const bin = orcaCliPath({ platform, env, find });
+      const bin = orcaCliPath({ platform, env, find, exists });
       if (!bin) { commands.push({ tool: 'orca', desc: ORCA_MISSING_DESC, run: [], undo: [], manual: true }); }
       else {
         // A failed dry run says nothing about a foreign copy, so the plain step stays: no --force on a guess.
         // `find` is handed on: the probe must look where the step will run, or a test's PATH decides nothing.
         // `run` (when a caller injects one) reaches the dry-run probe too: the probe must ask the same Orca the step will run.
-        const foreign = orcaSkillsToReplace({ home, agents: as, platform, env, find, ...(run !== undefined && { run }) });
+        const foreign = orcaSkillsToReplace({ home, agents: as, platform, env, find, exists, ...(run !== undefined && { run }) });
         // One install command, never two: with a foreign copy the same `orca skills install` runs with --force, which moves
         // the other tool's copy to ~/.agents/.orca-skill-backups and then installs. Without one, the plain step (a dry run that
         // failed says nothing about a foreign copy, so it never forces on a guess).
@@ -295,9 +295,10 @@ export const ORCA_MIGRATION_DESC = 'Replace the copies in ~/.agents/skills anoth
 
 // The ~/.agents/skills copies Orca's dry run reported as `leave`: another writer's copy, which --force replaces after moving it
 // to ~/.agents/.orca-skill-backups. Read-only at plan time; empty when Orca is missing or its dry run fails (no force on a guess).
-export function orcaSkillsToReplace({ home, agents = [], platform = process.platform, env = process.env, find = orcaFind, run = quiet } = {}) {
+export function orcaSkillsToReplace({ home, agents = [], platform = process.platform, env = process.env, find = orcaFind, exists, run = quiet } = {}) {
   if (!agents.length || !home) return [];
-  const bin = orcaCliPath({ platform, env, find }) ?? 'orca';
+  const bin = orcaCliPath({ platform, env, find, exists });
+  if (!bin) return [];
   const r = run(orcaSkillArgv(bin, agents).toSpliced(-1, 0, '--dry-run'), 30000, env);
   const plan = r.ok ? parseOrcaPlan(r.out) : null;
   const shared = orcaSkillsAt(home).map((d) => (platform === 'win32' ? d.replace(/[\\/]/g, '\\') : d));
@@ -305,15 +306,14 @@ export function orcaSkillsToReplace({ home, agents = [], platform = process.plat
 }
 
 // The path Orca's own CLI ships with: on PATH, or the installer's folder. Null when Orca was not found.
-// The app folder is never a test's answer: a test's PATH is the whole world it was given (#728).
 export function orcaCliPath({ platform = process.platform, env = process.env, find = orcaFind, exists = fs.existsSync } = {}) {
   // `find` looks in `env`'s PATH (#728: it used to read the real one, so a test PATH or a no-Orca machine found the app copy).
   const onPath = find('orca', env);
   if (onPath) return onPath;
   const pathMod = platform === 'win32' ? path.win32 : path.posix;
   const fixed = [
-    !isTest && platform === 'darwin' && '/Applications/Orca.app/Contents/Resources/bin/orca',
-    !isTest && platform === 'win32' && env.LOCALAPPDATA && pathMod.join(env.LOCALAPPDATA, 'Programs', 'orca', 'resources', 'bin', 'orca.exe'),
+    platform === 'darwin' && '/Applications/Orca.app/Contents/Resources/bin/orca',
+    platform === 'win32' && env.LOCALAPPDATA && pathMod.join(env.LOCALAPPDATA, 'Programs', 'orca', 'resources', 'bin', 'orca.exe'),
   ].filter(Boolean);
   return fixed.find(exists) ?? null;
 }
@@ -323,12 +323,24 @@ export const orcaSkillsAt = (home) => ORCA_SKILLS.map((s) => path.join(home, '.a
 
 // `orca skills install --json` (verified on macOS, Orca CLI 1.4.280, 2026-12-08): one pretty-printed object on stdout whose
 // `plan.skills[].ops[]` are `{ path, kind, observed }`, with `kind` one of write, link, replace, keep, leave. Progress lines may
-// come first (and the step log keeps the `$ argv` header), so the LAST complete JSON value in the text is the one to read.
+// come first (and the step log keeps the `$ argv` header) and warnings may follow, so the LAST complete plan object wins.
+// The index just past the `}` closing the object that opens at `start`, or -1.
+const objectEnd = (text, start) => {
+  for (let i = start, depth = 0, quoted = false; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return i + 1;
+  }
+  return -1;
+};
+
 export function parseOrcaPlan(out) {
   const text = String(out ?? '');
-  for (let start = text.lastIndexOf('{'); start >= 0; start = text.lastIndexOf('{', start - 1)) {
+  for (let start = text.lastIndexOf('{'); start >= 0; start = start ? text.lastIndexOf('{', start - 1) : -1) {
     let v;
-    try { v = JSON.parse(text.slice(start)); } catch { continue; }
+    try { v = JSON.parse(text.slice(start, objectEnd(text, start))); } catch { continue; }
     if (v && typeof v === 'object' && v.plan && Array.isArray(v.plan.skills)) return v.plan;
   }
   return null;
@@ -436,7 +448,7 @@ export function gitBashActions({ home, terminals, agents, platform = process.pla
 
 // Manual steps lean-agents cannot script: printed after install and by --doctor.
 // `check` (when present) says whether a step is already done.
-export function stillNeeded({ home, terminals, agents, platform = process.platform, env = process.env, exec = false, readEnv = readWindowsEnv, find = orcaFind }) {
+export function stillNeeded({ home, terminals, agents, platform = process.platform, env = process.env, exec = false, readEnv = readWindowsEnv, find = orcaFind, exists }) {
   const out = [];
   if (agents.includes('cursor')) {
     out.push({ text: 'Cursor: run `agent login` once (CLI) and sign in to the Cursor app; `agent mcp login <server>` for any MCP server that needs OAuth.' });
@@ -444,14 +456,13 @@ export function stillNeeded({ home, terminals, agents, platform = process.platfo
     if (hasProxy(env)) out.push({ text: 'Cursor behind a proxy: export HTTP_PROXY, HTTPS_PROXY and NODE_USE_ENV_PROXY=1 in your shell profile (lean-agents never writes proxy values).' });
   }
   if (terminals.includes('orca')) {
-    if (platform === 'win32') {
-      out.push({ text: 'Orca: click "Install CLI & Skills" in Orca to put `orca` on PATH (%LOCALAPPDATA%\\Programs\\Orca\\resources\\bin).', check: exec ? () => Boolean(which('orca')) : undefined });
-    }
-    // The skills come from Orca's own installer, which needs its CLI (#728).
-    const bin = orcaCliPath({ platform, env, find });
+    // The skills come from Orca's own installer, which needs its CLI (#728). One "Install CLI & Skills" tip either way.
+    const bin = orcaCliPath({ platform, env, find, exists });
     if (!bin) {
       const where = platform === 'win32' ? ' Settings > General > "Install CLI & Skills" adds %LOCALAPPDATA%\\Programs\\Orca\\resources\\bin to PATH.' : '';
       out.push({ text: `Orca skills: the \`orca\` CLI was not found, so \`orca skills install\` cannot run.${where} Then run --update.` });
+    } else if (platform === 'win32') {
+      out.push({ text: 'Orca: click "Install CLI & Skills" in Orca to put `orca` on PATH (%LOCALAPPDATA%\\Programs\\Orca\\resources\\bin).', check: exec ? () => Boolean(find('orca', env)) : undefined });
     }
     if (platform === 'win32' && hasProxy(env)) {
       // Orca hands its own env to every terminal and Bun (OpenCode) reads proxy vars once, so a NO_PROXY added later needs an Orca restart.

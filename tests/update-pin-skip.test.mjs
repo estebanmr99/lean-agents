@@ -17,7 +17,7 @@ function sandbox() {
   const bin = path.join(home, 'bin');
   const log = path.join(home, 'calls.log');
   fs.mkdirSync(bin);
-  for (const name of ['claude', 'npx', 'git']) {
+  for (const name of ['claude', 'npx', 'git', 'orca']) { // orca: never this machine's real one (#728)
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\necho ${name} %*>> "${log}"\r\nexit /b 0\r\n`);
   }

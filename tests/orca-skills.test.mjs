@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { terminalCommands, orcaCliPath, parseOrcaPlan, orcaPlannedChanges, stillNeeded } from '../scripts/lib/terminals.mjs';
+import { terminalCommands, orcaCliPath, orcaSkillsToReplace, parseOrcaPlan, orcaPlannedChanges, stillNeeded } from '../scripts/lib/terminals.mjs';
 import * as system from '../scripts/lib/system.mjs';
 const { whereFirst } = system;
 // Absent on 773baf9, where the test must fail rather than crash the file: calling it throws, the assertion then fails.
@@ -21,21 +21,22 @@ const ORCA_AGENTS = ['claude', 'opencode-v2', 'vscode-copilot'];
 const SKILLS = ['orca-cli', 'orchestration', 'orca-computer-use'];
 
 // A stand-in `orca` (a Node script, so its JSON is valid on every platform). It prints `plan`; with `dryRun` it answers the
-// --dry-run probe with that plan instead. Each run appends its argv to `FIXTURE_LOG` (a name the child env allowlist passes on),
+// --dry-run probe with that plan instead. Each run appends its argv to `argvFile`,
 // which is why the test writes its fixture shared copy BEFORE the fake exists: the probe must see it.
-function fakeOrca(home, { plan = planFor(home), dryRun, argvFile } = {}) {
+function fakeOrca(home, { plan = planFor(home), dryRun, argvFile, onWin = win } = {}) {
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   // The Skills CLI step (`npx … skills add`) needs `git` and `npx` beside `orca`; every step but Orca is a stub here.
   for (const name of ['git', 'npx']) {
-    const f = path.join(bin, name);
-    if (!fs.existsSync(f)) fs.writeFileSync(f, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    // Windows runs `npx.cmd`: an extensionless stub there loses to the real one on PATH.
+    const f = path.join(bin, onWin ? `${name}.cmd` : name);
+    if (!fs.existsSync(f)) fs.writeFileSync(f, onWin ? '@echo off\r\nexit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   }
   const js = path.join(bin, 'orca.js');
-  // A child gets only the allowed env (#728): the log path travels in FIXTURE_LOG, a name the allowlist passes on.
-  const log = argvFile ? `\n  try { (process.env[${JSON.stringify(argvFile)}] && require('node:fs').appendFileSync(process.env[${JSON.stringify(argvFile)}], JSON.stringify(process.argv.slice(2)) + '\\n')); } catch { /* no log */ }` : '';
+  // The path is written into the fake itself: a step's child gets only the allowed env, so no variable would reach it (#728).
+  const log = argvFile ? `\nrequire('node:fs').appendFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)) + '\\n');` : '';
   fs.writeFileSync(js, `const dry = process.argv.includes('--dry-run'); const answer = ${JSON.stringify(dryRun ? { ok: dryRun, rest: plan } : { ok: plan, rest: plan })};${log}\nconsole.log(JSON.stringify(dry ? answer.ok : answer.rest, null, 2));\n`);
-  if (win) fs.writeFileSync(path.join(bin, 'orca.cmd'), `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`, { mode: 0o755 });
+  if (onWin) fs.writeFileSync(path.join(bin, 'orca.cmd'), `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`, { mode: 0o755 });
   else fs.writeFileSync(path.join(bin, 'orca'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
   return bin;
 }
@@ -54,22 +55,26 @@ function installed(home, skills = SKILLS) {
     files: skills.map((n) => [path.join(home, '.agents', 'skills', n, 'SKILL.md'), `${n} v1`]),
   };
 }
-function lay(home, x) {
+// A junction needs no privilege on Windows (a 'dir' symlink throws EPERM there); POSIX ignores the type.
+function lay(home, x, onWin = win) {
   for (const d of x.dirs) fs.mkdirSync(d, { recursive: true });
-  for (const [l, t] of x.links) { fs.rmSync(l, { recursive: true, force: true }); fs.symlinkSync(t, l, 'dir'); }
+  for (const [l, t] of x.links) { fs.rmSync(l, { recursive: true, force: true }); fs.symlinkSync(t, l, onWin ? 'junction' : 'dir'); }
   for (const [f, c] of x.files) fs.writeFileSync(f, c);
 }
 
 // The engine with a throwaway HOME; PATH holds the fake `orca` first (and the real node), unless `path` says otherwise.
-const lean = (home, args, { bin, path: pathVar = `${bin}${path.delimiter}${path.dirname(process.execPath)}`, env = {} } = {}) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], {
-  encoding: 'utf8', timeout: 240000, env: { ...process.env, HOME: home, USERPROFILE: home, NVM_DIR: path.join(home, '.nvm'), PATH: pathVar, ...env },
+const HIDE_APP = `data:text/javascript,${encodeURIComponent("import fs from 'node:fs'; const real = fs.existsSync; fs.existsSync = (p) => !/Orca\\.app|Programs.orca.resources/.test(String(p)) && real(p);")}`;
+const lean = (home, args, { bin, path: pathVar = `${bin}${path.delimiter}${path.dirname(process.execPath)}`, env = {} } = {}) => spawnSync(process.execPath, ['--import', HIDE_APP, LEAN, '--home', home, '--yes', ...args], {
+  encoding: 'utf8', timeout: 60000, env: { ...process.env, HOME: home, USERPROFILE: home, NVM_DIR: path.join(home, '.nvm'), PATH: pathVar, ...env },
 });
 const state = (home) => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
 
-// Under `node --test` the app folder is not an answer (#728): these runs are the real lookup on a PATH they control.
-test('orcaCliPath: PATH first; the installer folder only on a real run, never in a test', () => {
+test('orcaCliPath: PATH first, else the folder Orca\'s installer ships', () => {
   assert.equal(orcaCliPath({ platform: 'darwin', env: {}, find: (b) => (b === 'orca' ? '/usr/local/bin/orca' : null) }), '/usr/local/bin/orca');
+  const macPath = '/Applications/Orca.app/Contents/Resources/bin/orca';
+  assert.equal(orcaCliPath({ platform: 'darwin', env: {}, find: () => null, exists: (p) => p === macPath }), macPath);
   const winPath = path.win32.join('C:\\Local', 'Programs', 'orca', 'resources', 'bin', 'orca.exe');
+  assert.equal(orcaCliPath({ platform: 'win32', env: { LOCALAPPDATA: 'C:\\Local' }, find: () => null, exists: (p) => p === winPath }), winPath);
   assert.equal(orcaCliPath({ platform: 'win32', env: { PATH: '' }, find: () => null, exists: () => false }), null, 'no LOCALAPPDATA, no guess');
   assert.equal(orcaCliPath({ platform: 'darwin', env: { PATH: '' }, find: () => null, exists: () => false }), null);
   // `where.exe` prints `C:\...\orca.exe`: a POSIX dirname would answer `.` for it and lose Orca on every Windows PATH (#728).
@@ -107,17 +112,17 @@ test('orca missing: every Orca step is skipped with one clear row, and a bare `o
   // A PATH with node and nothing else: the real lookup must not fall back to this machine's Orca.app (#728).
   const env = { PATH: path.dirname(process.execPath) };
   try {
-    const rows = terminalCommands({ home, terminals: ['orca'], agents: ['claude'], network: {}, env, find: (b, e) => whereFirst(b, e) })
+    const rows = terminalCommands({ home, terminals: ['orca'], agents: ['claude'], network: {}, env, find: (b, e) => whereFirst(b, e), exists: () => false })
       .filter((x) => x.tool === 'orca');
     assert.equal(rows.length, 1, 'one Orca row even when the lookup fails');
     assert.equal(rows[0].manual, true, 'a skip row: nothing to run');
     assert.deepEqual(rows[0].run, [], 'no bare `orca` reaches the shell');
     assert.match(rows[0].desc, /orca.*not found/i, 'the row says the binary was not found');
     // The real install too: the plan says so and no `orca skills` call is made (the fake, were it reached, would log one).
-    const bin = fakeOrca(home, { argvFile: 'FIXTURE_LOG' });
     const log = path.join(home, 'argv.log');
+    const bin = fakeOrca(home, { argvFile: log });
     fs.rmSync(path.join(bin, win ? 'orca.cmd' : 'orca'));
-    const r = lean(home, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca', '--no-core'], { bin, env: { FIXTURE_LOG: log } });
+    const r = lean(home, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca', '--no-core'], { bin });
     const argvRuns = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
     assert.ok(!argvRuns.includes('skills'), 'no `orca skills` call without a binary');
     assert.match(r.stdout, /Orca skills skipped/, 'the install says it skipped the Orca skills');
@@ -130,7 +135,7 @@ test('orca skills install: --force only when the dry run says the shared copy is
   // `find: whereFirst` asks the PATH given (a bare `sh` lets libuv's own search win, #728).
   // Every planned row that runs `orca skills install`; the forced migration is the one whose argv carries --force.
   // Only the steps that run `orca` itself (the plan's first word); the Skills CLI rows (`npx … skills`) are not Orca's.
-  const argv = (e, { find } = {}) => terminalCommands({ ...base, env: e, ...(find && { find }) }).filter((c) => /[\\/]orca(\.exe|\\.cmd)?$/.test(c.run.flat()[0] ?? '') || c.run.flat()[0] === 'orca').map((c) => c.run.flat().filter((a) => a === '--force'));
+  const argv = (e, { find } = {}) => terminalCommands({ ...base, env: e, ...(find && { find, exists: () => false }) }).filter((c) => /[\\/]orca(\.exe|\\.cmd)?$/.test(c.run.flat()[0] ?? '') || c.run.flat()[0] === 'orca').map((c) => c.run.flat().filter((a) => a === '--force'));
   const leave = (h) => ({ plan: { scope: 'global', skills: [{ name: 'orca-cli', ops: [{ path: path.join(h, '.agents', 'skills', 'orca-cli'), kind: 'leave' }] }] } });
   try {
     fs.mkdirSync(path.join(home, '.agents', 'skills', 'orca-cli'), { recursive: true });
@@ -152,13 +157,19 @@ test('orca skills install: --force only when the dry run says the shared copy is
 
     // The forced run recorded its rows through lean.mjs; then Orca's own next install moved one away (e.g. a --force
     // migration). That missing row must not stop --uninstall, and no row may be dropped from state.json (#728).
-    const forcedRows = fakeOrca(home, { plan: planFor(home), dryRun: planFor(home, { dryRun: true }) });
+    const log = path.join(home, 'argv.log');
+    const forcedRows = fakeOrca(home, { plan: planFor(home), dryRun: leave(home), argvFile: log });
     lay(home, installed(home));
     assert.equal(lean(home, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca', '--no-core'], { bin: forcedRows }).status, 0);
+    const installs = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.includes('install') && !a.includes('--dry-run'));
+    assert.equal(installs.length, 1, 'lean.mjs runs the install once');
+    assert.ok(installs[0].includes('--force'), 'the `leave` dry run makes it the forced one');
+    assert.equal(state(home).files.filter((f) => f.tool === 'orca').length, SKILLS.length * 2, 'the forced run records its rows');
     fs.rmSync(path.join(home, '.agents', 'skills', 'orca-cli'), { recursive: true, force: true });
     const u = lean(home, ['--uninstall'], { bin: forcedRows });
     assert.equal(u.status, 0, `${u.stdout}\n${u.stderr}`);
     assert.match(u.stdout, /Uninstalled\./, 'a row whose path is gone does not stop --uninstall');
+    for (const s of ['orchestration', 'orca-computer-use']) assert.ok(!fs.existsSync(path.join(home, '.agents', 'skills', s)), `${s}: the unchanged copy goes`);
     // No Orca: run with the real `find` on a PATH that cannot hold it (a bare `sh` swallows a minimal env, #728).
     const saved = process.env;
     process.env = { ...saved, PATH: path.dirname(process.execPath) };
@@ -235,3 +246,64 @@ test('install records what Orca wrote; --uninstall takes back only the copies no
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+
+test('orcaSkillsToReplace: no orca means no probe, never a bare `orca`', () => {
+  const calls = [];
+  const found = orcaSkillsToReplace({ home: tmp(), agents: ['claude'], platform: 'darwin', env: {}, find: () => null, exists: () => false, run: (argv) => { calls.push(argv); return { ok: false, out: '' }; } });
+  assert.deepEqual(found, []);
+  assert.deepEqual(calls, [], 'nothing is spawned');
+});
+
+test('parseOrcaPlan: text printed after the object is ignored', () => {
+  const out = JSON.stringify({ plan: { skills: [{ name: 'orca-cli', ops: [{ path: '/s/a "}" {', kind: 'write' }] }] } }, null, 2);
+  for (const after of ['(node:1) Warning: something {odd}', 'done', '}']) assert.equal(parseOrcaPlan(`${out}\n${after}\n`)?.skills[0].name, 'orca-cli', after);
+});
+
+test('run keep without a step log: tail holds stdout only, so a stderr line cannot break the plan', () => {
+  const tail = [];
+  const script = "console.log(JSON.stringify({ plan: { skills: [] } }, null, 2)); console.error('warning: {noise')";
+  assert.equal(system.run([process.execPath, '-e', script], { log: () => {}, tail, keep: true, json: true }), true);
+  assert.deepEqual(JSON.parse(tail.join('\n')), { plan: { skills: [] } });
+});
+
+test('install records only a skill\'s own folder: a plan naming any other path never becomes deletable', () => {
+  const home = tmp();
+  const other = path.join(home, '.agents');
+  const plan = planFor(home);
+  plan.plan.skills[0].ops.push({ path: other, kind: 'write' });
+  const bin = fakeOrca(home, { plan, dryRun: planFor(home) });
+  try {
+    lay(home, installed(home));
+    const r = lean(home, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca', '--no-core'], { bin });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.deepEqual(state(home).files.filter((f) => f.path === other), []);
+    assert.match(r.stdout, /not recorded/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('Windows fixtures: .cmd stubs for git and npx, junctions instead of dir symlinks', (t) => {
+  const home = tmp();
+  try {
+    const bin = fakeOrca(home, { onWin: true });
+    for (const name of ['git', 'npx', 'orca']) assert.ok(fs.existsSync(path.join(bin, `${name}.cmd`)), `${name}.cmd`);
+    const link = t.mock.method(fs, 'symlinkSync', () => {});
+    lay(home, installed(home, ['orca-cli']), true);
+    assert.deepEqual(link.mock.calls.map((c) => c.arguments[2]), ['junction']);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('summary tips: a missing orca on Windows is one "Install CLI & Skills" tip, looked up on the given PATH', () => {
+  const tips = (find) => stillNeeded({ home: tmp(), terminals: ['orca'], agents: ['claude'], platform: 'win32', env: {}, exec: true, find, exists: () => false })
+    .filter((t) => t.text.includes('Install CLI & Skills'));
+  assert.equal(tips(() => null).length, 1);
+  const onPath = tips(() => 'C:\\Orca\\orca.exe');
+  assert.equal(onPath.length, 1);
+  assert.equal(onPath[0].check(), true, 'the check asks the same lookup, not this process\'s PATH');
+});
+
+// In a child with a timeout: a synchronous endless loop cannot be stopped by --test-timeout.
+test('parseOrcaPlan: output that starts with a non-plan object returns null instead of looping forever', () => {
+  const src = `import { parseOrcaPlan } from ${JSON.stringify(new URL('../scripts/lib/terminals.mjs', import.meta.url).href)}; console.log(parseOrcaPlan('{"ok":false}'), parseOrcaPlan('{ broken'));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', src], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.stdout.trim(), 'null null');
+});

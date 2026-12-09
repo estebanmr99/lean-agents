@@ -53,8 +53,6 @@ const whereAll = (bin, env) => {
   return dropCwd(all, process.cwd(), key ? e[key] : '');
 };
 export const which = (bin, env = process.env) => whereAll(bin, env)[0] ?? null;
-// Under `node --test` a test's PATH is the only world it has: an app folder that happens to exist on this machine is not an answer.
-export const isTest = Boolean(process.env.NODE_TEST_CONTEXT);
 
 // For callers that must probe a PATH they were handed (#728). This Node's `/bin/sh` answers `command -v` from its own search rather
 // than `env`'s PATH, and env-less it falls back to its executable's folder, so the answer is kept only when `env`'s PATH holds it.
@@ -406,8 +404,8 @@ export function run(argv, { dryRun, log, env, json, codes, logFile, tail, captur
     // Piped to keep stdout clean in --json mode, so the child's own output has to be replayed (stdout to stderr there).
     (json ? process.stderr : process.stdout).write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
-    // `keep`: the whole output for `tail`, its last lines otherwise; both streams are replayed the way they were piped.
-    const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split(/\r?\n/).filter(Boolean);
+    // `keep`: the whole stdout for `tail` (a stderr line inside it would break the object); otherwise both streams' last lines.
+    const out = (keep ? r.stdout ?? '' : `${r.stdout ?? ''}\n${r.stderr ?? ''}`).split(/\r?\n/).filter(Boolean);
     tail?.push(...(keep ? out : out.slice(-20)));
   }
   codes?.push(r.status ?? -1);

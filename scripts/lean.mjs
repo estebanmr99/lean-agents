@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -27,7 +27,7 @@ import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtk
 import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
-import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, orcaPlannedChanges, parseOrcaPlan, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
+import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, orcaPlannedChanges, ORCA_SKILLS, parseOrcaPlan, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
 import { leanUpdateCommands, setupDoctorCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
@@ -515,7 +515,7 @@ function buildPlan(o) {
     commands.push(...leanTeamCommands(o.agents));
   }
   if (o.tools.includes('egm')) commands.push(...egmCommands(o.agents));
-  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform, ...(o.path && { env: { ...process.env, PATH: o.path } }) }));
+  commands.push(...terminalCommands({ home: o.home, terminals: o.terminals, installTerminals: o.installTerminals, updateApps: o.appUpdates, adoptedTerminals: o.adoptedTerminals, appPaths: o.appPaths, agents: o.agents, network: o.network, system: o.home === REAL_HOME, platform: process.platform, ...(o.path && { env: { ...process.env, PATH: o.path } }), ...(!o.exec && { run: () => ({ ok: false, out: '' }) }) }));
   actions.push(...gitBashActions({ home: o.home, terminals: o.terminals, agents: o.agents }));
   if (o.bun && o.network.telemetry === 'off') {
     actions.push({ kind: 'block', toml: true, path: path.join(o.home, '.bunfig.toml'), body: 'telemetry = false' });
@@ -993,15 +993,14 @@ async function install(o) {
             const hash = digestPath(ch.path);
             // A recorded row, not a pending one: the copy is already on disk, so the plan carries an empty action that applies nothing.
             // `orca-skill`, not `file`: a folder copy is removed whole only while its digest matches (undo's own branch).
-            const row = { kind: 'orca-skill', path: ch.path, content: ch.action === 'link' && ch.linkTarget ? ch.linkTarget : '', home: o.home, tool: 'orca', skill: ch.skill, action: ch.action, hash, noBackup: true, silent: true };
-            // The same root guard every other kind gets: an Orca that reports a path outside HOME never becomes a deletable row.
-            // Orca's link into an agent folder is a symlink to a folder, which is exactly what it writes.
-            const blocked = unsafe(ch.path, writeRoots(o), { exact: true, link: false, linkAsDir: true });
+            const row = { kind: 'orca-skill', path: ch.path, content: '', home: o.home, tool: 'orca', skill: ch.skill, action: ch.action, hash, noBackup: true, silent: true };
+            // Only a skill's own folder, inside the roots, becomes a deletable row: any other path Orca reports stays on disk.
+            const blocked = ORCA_SKILLS.includes(ch.skill) && path.basename(ch.path) === ch.skill ? unsafeSkill(ch.path, writeRoots(o)) : 'not a skill folder';
             if (hash !== null && !blocked) {
               planned.push({ ...row, before: null, after: null, status: 'unchanged' });
               files.push(row);
             } else if (hash !== null) {
-              console.log(`  ! Orca wrote ${ch.path} outside your home (${blocked}): not recorded, so --uninstall leaves it.`);
+              console.log(`  ! Orca wrote ${ch.path} (${blocked}): not recorded, so --uninstall leaves it.`);
             }
           }
         }

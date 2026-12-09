@@ -120,7 +120,7 @@ test('#546: only Skills CLI add/remove or the RTK OpenCode plugin refresh carry 
     ...cursorAdapter({ home, core, opts }).commands,
     ...antigravityAdapter({ home, core, profile: null, opts, rules: '' }).commands,
     ...opencodeV2Adapter({ home, core, profile: null, opts, rulesPath: path.join(home, 'rules.md') }).commands,
-    ...terminalCommands({ terminals: ['orca'], agents: ['claude'], network: {}, system: false, platform: 'darwin' }),
+    ...terminalCommands({ terminals: ['orca'], agents: ['claude'], network: {}, system: false, platform: 'darwin', find: () => 'orca', run: () => ({ ok: false, out: '' }) }),
   ];
   const skills = commands.filter((c) => (c.run ?? []).some((a) => skillRun(a) || orcaSkillsRun(a)));
   assert.ok(skills.length >= 5, `every skill refresh was checked (${skills.length})`);

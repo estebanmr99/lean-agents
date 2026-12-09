@@ -202,3 +202,25 @@ test('undo: an Orca skill row whose path is already gone is not reported as edit
   const root = tmp(t);
   assert.deepEqual(undo([{ kind: 'orca-skill', path: path.join(root, '.agents', 'skills', 'gone'), hash: 'sha256:x', home: root }], [root]), []);
 });
+
+test('undo: an Orca skill row naming a root itself, or a folder holding one, is refused', (t) => {
+  const home = tmp(t);
+  const project = path.join(home, 'work', 'project');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'mine.txt'), 'keep');
+  for (const target of [home, project, path.join(home, 'work')]) {
+    const report = undo([{ kind: 'orca-skill', path: target, hash: digestPath(target), home }], [home, project]);
+    assert.ok(report[0][0].startsWith('left'), `${target}: ${report[0][0]}`);
+    assert.ok(fs.existsSync(path.join(project, 'mine.txt')), 'nothing was removed');
+  }
+});
+
+test('undo: a recorded Orca skill link that now dangles is removed', (t) => {
+  const root = tmp(t);
+  if (!canSymlink(t, root)) return t.skip('symlink creation needs developer mode on Windows');
+  const link = path.join(root, '.claude', 'skills', 'orca-cli');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(path.join(root, '.agents', 'skills', 'orca-cli'), link);
+  assert.deepEqual(undo([{ kind: 'orca-skill', path: link, hash: digestPath(link), home: root }], [root]), [['removed', link]]);
+  assert.equal(digestPath(link), null);
+});

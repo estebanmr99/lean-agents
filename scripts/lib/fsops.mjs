@@ -100,20 +100,26 @@ export function isInside(child, root, { platform = process.platform, realpath = 
 }
 
 const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
-const pathIsDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 // Why a target must not be written, or null. A symlinked target or a real parent outside the roots is never touched (edit by hand).
-// `link`: a symlink is refused (a marker file an older release left). `linkAsDir`: a symlink to a folder is allowed when the link's
-// own path is inside a root (#728: Orca links a skill into an agent folder); anything else that is a link is still refused.
-export function unsafe(target, roots, { exact = false, link = true, linkAsDir = false } = {}) {
-  if (isLink(target) && (link || !pathIsDir(target))) {
+export function unsafe(target, roots) {
+  if (isLink(target)) {
     let real = '?';
     try { real = fs.realpathSync(target); } catch { /* dangling link */ }
     return `symlink to ${real}; edit by hand`;
   }
   if (!roots?.length) return null;
   const dir = path.dirname(path.resolve(target));
-  return roots.filter(Boolean).some((r) => exact ? isInside(path.resolve(target), r) : isInside(dir, r)) ? null : 'outside home and project';
+  return roots.filter(Boolean).some((r) => isInside(dir, r)) ? null : 'outside home and project';
+}
+
+// The same question for a copy or link Orca wrote (#728), which --uninstall removes whole. A link is judged by where it sits,
+// never by its target (it may dangle; removing it does not follow it). A root, or a folder holding one, is never removed.
+export function unsafeSkill(target, roots) {
+  const abs = path.resolve(target);
+  const all = (roots ?? []).filter(Boolean).map((r) => path.resolve(r));
+  if (all.some((r) => r === abs || (!isLink(abs) && isInside(r, abs)))) return 'a root folder';
+  return all.some((r) => isInside(path.dirname(abs), r)) ? null : 'outside home and project';
 }
 
 // Backups can hold secrets from the user's config: owner-only files in owner-only dirs.
@@ -649,11 +655,9 @@ export function undo(entries, roots = []) {
     let e = entries[i];
     // #728: an Orca skill row is a folder or a link Orca wrote, kept only while its digest matches (lean.mjs drops the others).
     if (e.kind === 'orca-skill') {
-      // The same root guard as every other kind, aimed at the skill folder itself (keeping it needs no parent inside HOME).
-      // A link is Orca's own agent-folder entry, so a link to a folder is fine here; a file link still stays.
-      const blocked = unsafe(e.path, roots, { exact: true, link: false, linkAsDir: true });
+      const blocked = unsafeSkill(e.path, roots);
       const now = digestPath(e.path);
-      if (blocked) report.push([blocked.startsWith('symlink') ? 'left (symlink)' : 'left (outside home)', e.path]);
+      if (blocked) report.push([blocked === 'a root folder' ? 'left (root folder)' : 'left (outside home)', e.path]);
       else if (now === null) { removeEmptyDirs(e.dirs); continue; } // gone already: nothing to take back, nothing to report
       else if (now !== e.hash) report.push(['left (you edited it)', e.path]);
       else { fs.rmSync(e.path, { recursive: true, force: true }); report.push(['removed', e.path]); removeEmptyDirs(e.dirs); }
