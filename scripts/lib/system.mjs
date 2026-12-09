@@ -73,10 +73,13 @@ export const whereFirstIn = (found, env, win = isWin, realpath = fs.realpathSync
   const dir = dirs.find((d) => norm(d) === want);
   return dir ? P.join(dir, P.basename(found)) : null;
 };
+// On Windows only what can be spawned counts, as in spawnArgs: `where.exe` also lists `orca` (a shell script) and `orca.js`.
+const RUNNABLE = /\.(exe|cmd|bat)$/i;
 // A handed-in env without PATHEXT would give `where.exe` no extensions to try for `orca` -> `orca.cmd`.
-export const whereFirst = (bin, env) => {
-  const full = isWin && env && envValue(env, 'PATHEXT') === undefined ? { ...env, PATHEXT: '.COM;.EXE;.BAT;.CMD' } : env;
-  return whereFirstIn(whereAll(bin, full)[0] ?? null, full);
+export const whereFirst = (bin, env, { win = isWin, all = whereAll, realpath } = {}) => {
+  const full = win && env && envValue(env, 'PATHEXT') === undefined ? { ...env, PATHEXT: '.COM;.EXE;.BAT;.CMD' } : env;
+  const found = all(bin, full).filter((f) => !win || RUNNABLE.test(f));
+  return whereFirstIn(found[0] ?? null, full, win, realpath);
 };
 
 // Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,

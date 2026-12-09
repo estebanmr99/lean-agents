@@ -373,3 +373,15 @@ test('whereFirstIn win32: a PATH entry in 8.3 short form holds the long path `wh
   assert.equal(whereFirstIn('D:\\tmp\\runneradmin\\bin\\orca.cmd', env, true, realpath), 'D:\\tmp\\RUNNER~1\\bin\\orca.cmd', 'found, in the PATH\'s own spelling');
   assert.equal(whereFirstIn('D:\\tmp\\someone\\bin\\orca.cmd', env, true, realpath), null, 'another folder is still not an answer');
 });
+
+// Windows CI: `where.exe orca` also lists files nothing can spawn: an extensionless script, or `orca.js` (.JS is in PATHEXT).
+const winWhere = (...names) => (b, e) => whereFirst(b, e, { win: true, all: () => names.map((n) => `D:\\tmp\\bin\\${n}`), realpath: (p) => p });
+const winOrca = (...names) => orcaCliPath({ platform: 'win32', env: { PATH: 'D:\\tmp\\bin' }, find: winWhere(...names), exists: () => false });
+
+test('whereFirst win32: only `orca.js` on the PATH means orca is missing', () => {
+  assert.equal(winOrca('orca.js'), null);
+});
+
+test('whereFirst win32: an extensionless `orca` listed first does not hide `orca.cmd`', () => {
+  assert.equal(winOrca('orca', 'orca.cmd'), 'D:\\tmp\\bin\\orca.cmd');
+});
