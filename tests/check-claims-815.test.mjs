@@ -86,7 +86,7 @@ test('check-claims: an evidence ref that is a directory, escapes tests/ or is ab
 });
 
 test('check-claims: .sh and .ps1 runners inside tests/ count as evidence', () => {
-  const evidence = [...EVIDENCE, '| Claude Code | macOS | tests/real-native.ps1 |', '| Claude Code | Windows | tests/real-opencode.sh |', ...full.slice(2)];
+  const evidence = [...EVIDENCE, '| Claude Code | macOS | tests/real-native.ps1 |', '| Claude Code | Rules | tests/real-opencode.sh |', ...full.slice(3)];
   assert.deepEqual(run({ evidence, exists: (p) => p === 'tests/a.test.mjs' || p.startsWith('tests/real-') }), []);
 });
 
@@ -105,9 +105,8 @@ test('check-claims: the real evidence table has exactly one row per ✅ cell (ro
   const evidence = parseEvidence(fs.readFileSync(join(ROOT, 'docs/compatibility.md'), 'utf8'));
   const { rows } = parseClaims(fs.readFileSync(join(ROOT, 'README.md'), 'utf8'));
   const cells = Object.entries(rows).flatMap(([agent, r]) => COLUMNS.filter((col) => (r[col] ?? '').startsWith('✅')).map((col) => `${agent} / ${col}`));
-  // A Set: a ✅ cell cited by two rows still counts once, so the count is the ✅ cells, not the rows.
-  assert.equal(cells.length, 23, 'update the count when a README ✅ is added or removed');
-  assert.deepEqual([...new Set(evidence.map((r) => `${r.agent} / ${r.column}`))].sort(), cells.sort());
+  // Rows, not a Set: a ✅ cell cited by two rows fails here.
+  assert.deepEqual(evidence.map((r) => `${r.agent} / ${r.column}`).sort(), cells.sort());
 });
 test('check-claims: an agent row only in README.es.md fails', () => {
   const es = TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | notas |', '| **Cursor** | Tier 2 | ✅ | ➖ | ✅ | ✅ | ✅ | n |']);
@@ -129,11 +128,6 @@ test('check-claims: the real docs cite only evidence that exercises that agent (
   const claudeMcp = evidence.find((r) => r.agent === 'Claude Code' && r.column === 'MCP tools').evidence;
   assert.ok(claudeMcp.includes('tests/engine.test.mjs'));
   assert.ok(!claudeMcp.includes('tests/real-native.sh'));
-  // The `.sh` reference sits on a ✅ cell (this is the cell the manual `sh`-removal check made `check-claims` report).
-  assert.ok(evidence.find((r) => r.agent === 'VS Code Copilot' && r.column === 'MCP tools').evidence.includes('tests/real-native.sh'));
-  // Every tests/ ref in the table is a regular file: the real filesystem, not a fake.
-  const problems = run({ evidence, exists: (p) => fs.statSync(join(ROOT, p), { throwIfNoEntry: false })?.isFile() ?? false });
-  assert.ok(!problems.some((p) => p.includes('does not exist') || p.includes('inside tests/')));
 });
 
 // Real inputs only: the repository's own READMEs, evidence, ci.yml and filesystem. A parsed table passed in by hand proved

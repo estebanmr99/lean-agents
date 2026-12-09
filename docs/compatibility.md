@@ -51,7 +51,7 @@ Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has 
 | VS Code Copilot | Windows | tests/vscode-copilot-mcp.test.mjs, tests/engine.test.mjs |
 | VS Code Copilot | Rules | tests/engine.test.mjs |
 | VS Code Copilot | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
-| VS Code Copilot | MCP tools | tests/vscode-copilot-mcp.test.mjs, tests/real-native.sh |
+| VS Code Copilot | MCP tools | tests/vscode-copilot-mcp.test.mjs |
 | Cursor | macOS | tests/engine.test.mjs |
 | Cursor | Windows | tests/engine.test.mjs, tests/roundtrip.test.mjs |
 | Cursor | Subagents | tests/engine.test.mjs, tests/roundtrip.test.mjs |
