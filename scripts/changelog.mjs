@@ -11,6 +11,11 @@ export const SECTIONS = ['Added', 'Changed', 'Docs', 'Fixed', 'Security'];
 
 const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
+// The fragments a release folds: every .md in changes/, README.md is the format doc rather than a fragment.
+export function fragmentNames(changesDir) {
+  return fs.readdirSync(changesDir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort();
+}
+
 function parseFragment(file) {
   if (fs.lstatSync(file).isSymbolicLink()) throw new Error(`${file}: fragment is a symlink; write a real file in changes/`);
   const groups = new Map();
@@ -41,8 +46,7 @@ export function foldFragments({ version, changelogPath, changesDir, date = new D
   if (!VERSION_RE.test(version)) throw new Error(`invalid version "${version}" (expected x.y.z or x.y.z-suffix)`);
   const changelog = fs.readFileSync(changelogPath, 'utf8');
   const hasVersion = changelog.split('\n').some((l) => l.startsWith(`## [${version}]`));
-  const fragments = fs.readdirSync(changesDir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort();
-
+  const fragments = fragmentNames(changesDir);
   if (!fragments.length) {
     if (hasVersion) return { changed: false };
     throw new Error(`no fragments in ${changesDir} (add changes/<issue>.md first)`);
@@ -79,14 +83,27 @@ export function foldFragments({ version, changelogPath, changesDir, date = new D
 }
 
 function main(argv) {
-  const [version, ...rest] = argv;
-  if (!version) throw new Error('usage: node scripts/changelog.mjs <version>');
+  const check = argv.includes('--check');
+  const [version, ...rest] = check ? [] : argv;
+  if (check) rest.push(...argv.filter((a) => a !== '--check'));
+  if (!version && !check) throw new Error('usage: node scripts/changelog.mjs <version> | --check');
   let changelogPath = path.join(ROOT, 'CHANGELOG.md');
   let changesDir = path.join(ROOT, 'changes');
   for (let i = 0; i < rest.length; i += 2) {
     if (rest[i] === '--changelog') changelogPath = rest[i + 1];
     else if (rest[i] === '--changes') changesDir = rest[i + 1];
     else throw new Error(`unknown argument ${rest[i]}`);
+  }
+  if (check) {
+    // Runs the fold's own parser on every fragment and writes nothing: one line per bad file and reason.
+    const bad = fragmentNames(changesDir).map((name) => {
+      try { parseFragment(path.join(changesDir, name)); return null; } catch (error) { return error.message; }
+    });
+    const named = bad.filter(Boolean);
+    if (named.length) throw new Error(named.join('\n'));
+    const checked = bad.length;
+    console.log(`${checked} fragment(s) ok`);
+    return;
   }
   const { changed } = foldFragments({ version, changelogPath, changesDir });
   console.log(changed ? `changelog: folded fragments into ## [${version}]` : `changelog: ## [${version}] already present, nothing to do`);
