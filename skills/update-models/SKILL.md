@@ -9,7 +9,7 @@ description: Compare the tier-to-model mapping with the models the account can u
 2. List what this account can use:
    - OpenCode: `opencode models` lists every model as `<provider>/<model>`; there is no provider argument.
    - Claude Code: the `/model` command. The tiers use the aliases `haiku`, `sonnet`, `opus`.
-   - Copilot CLI: the `/model` command in a session. Your plan or organization may hide some models.
+   - VS Code Copilot: the `/model` command in a session. Your plan or organization may hide some models.
    - Antigravity: `agy models` after signing in. Subagents take only `flash`, `pro` or `inherit`.
 3. Read the provider's release notes for each candidate. Check price and whether prompts may be used for training. On OpenCode Go, avoid models named Contributor or Free.
 4. Show the proposal as a table: tier, current model, proposed model, one-line reason. Keep the fast tier cheap. Use the provider prefix as it appears in `profiles/<name>.json` (`github-copilot/...`, `openrouter/...`); if none of the candidates has the same prefix, say so instead of writing a bare model name.

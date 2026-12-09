@@ -2,7 +2,7 @@
 
 Everything the installer does, by hand. Use this if you only want one piece, or to review what the installer will do. Paths use `~` (Windows: `%USERPROFILE%`).
 
-Current support is macOS and Windows with OpenCode 2.x. OpenCode 1.x, Linux, and Copilot CLI instructions retained below are historical and are not supported by lean-agents 2.x.
+Current support is macOS and Windows with OpenCode 2.x. Linux instructions retained below are historical and are not supported by lean-agents 2.x.
 
 ## 1. Rules
 
@@ -61,17 +61,6 @@ Windows without winget: download `rtk-x86_64-pc-windows-msvc.zip` from the [RTK 
 
 Linux without Homebrew: download `rtk-<arch>-unknown-linux-musl.tar.gz` from the [RTK releases](https://github.com/rtk-ai/rtk/releases) and extract `rtk` into `~/.local/bin`.
 
-Copilot CLI and Antigravity CLI:
-
-| Tool | Copilot CLI | Antigravity CLI |
-| --- | --- | --- |
-| Rules | Paste `core/AGENTS.md` into `~/.copilot/copilot-instructions.md` | Copy to `~/.gemini/config/rules/` |
-| Subagents | `~/.copilot/agents/<name>.agent.md` | `~/.gemini/config/agents/<name>.md` with `subagent: true` |
-| RTK | `rtk init -g --copilot` | `rtk init -g --agent antigravity` |
-| Context Mode | `npm install -g context-mode@2.1.4`, then the `copilot mcp add` step from `context-mode setup --print copilot-cli` | not supported by Context Mode 2 |
-| Serena, Playwright | `mcpServers` in `~/.copilot/mcp-config.json`, with `"type": "local"` and `"tools": ["*"]` | `mcpServers` in `~/.gemini/config/mcp_config.json` |
-| Caveman | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a github-copilot -g -y` | Same with `-a antigravity-cli` |
-
 Add `.serena/` to your global git ignore (`~/.config/git/ignore`).
 
 ## 5. Strict privacy
@@ -98,7 +87,7 @@ Works with or without `state.json`; the `lean-update` skill runs exactly these c
 
 ### One Node per tool, one folder per skill
 
-- **Tool Node policy (with nvm).** Run every tool whose pin needs a newer Node than the one on your PATH (`engines.node` in `core/pins.json`: Context Mode and GSD need 24) on one Node that meets it, and register it by absolute path: `<nvm dir>/versions/node/v24.x.y/bin/node <that Node's lib/node_modules>/context-mode/cli.mjs server` (Windows: `%NVM_HOME%\v24.x.y\node.exe`). Install the package into that Node (`npm i -g --prefix <that Node's folder> context-mode@<pin>`). Do not register a link that follows `nvm use` (`$NVM_DIR/current`, `C:\nodejs`), a bare `node` or `npx` (first `node` on PATH; npm starts package bins with it), or an absolute `npx` (its script also runs the first `node` on PATH): any of them quietly runs the wrong Node after the next `nvm use`.
+- **Tool Node policy (with nvm).** Run every tool whose pin needs a newer Node than the one on your PATH (`engines.node` in `core/pins.json`: Context Mode needs 24) on one Node that meets it, and register it by absolute path: `<nvm dir>/versions/node/v24.x.y/bin/node <that Node's lib/node_modules>/context-mode/cli.mjs server` (Windows: `%NVM_HOME%\v24.x.y\node.exe`). Install the package into that Node (`npm i -g --prefix <that Node's folder> context-mode@<pin>`). Do not register a link that follows `nvm use` (`$NVM_DIR/current`, `C:\nodejs`), a bare `node` or `npx` (first `node` on PATH; npm starts package bins with it), or an absolute `npx` (its script also runs the first `node` on PATH): any of them quietly runs the wrong Node after the next `nvm use`.
 - **Check it.** `lean-agents --doctor` lists `node for <client> mcp <name>` per entry and marks `error` when the Node is below the tool's range; `--doctor --json` adds `nodes`.
 - **A skill lives in one folder.** Keep each skill in one of the folders an agent reads (`~/.agents/skills` for OpenCode, Cursor and Copilot; `~/.claude/skills` for Claude Code), not in two: OpenCode reads both and its load order is not documented. `--doctor` lists a skill found in two folders of one agent as `duplicate skill <name>` (`--json`: `skills`), says whether the copies differ, and names no winner. It deletes nothing. Orca installs its own skills in both folders on purpose.
 

@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ALLOW, check, judge, MARKERS } from '../scripts/check-stale.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-stale-796-'));
+
+// Same pure check main() runs, with the file read and git both faked: no subprocess, no shared cwd.
+const scanLines = (file, lines) => check('/fake', process.cwd(), () => lines.join('\n'), () => [file]).map((h) => `${h.file}:${h.line}: ${h.marker}`);
+
+test('check-stale: a marker on a plain docs line fails with file:line, no git repo involved', () => {
+  assert.deepEqual(scanLines('docs/intro.md', ['# Intro', 'Install it into Copilot CLI today.']), ['docs/intro.md:2: Copilot CLI']);
+});
+
+test('check-stale: the same marker with "removed in 2.0.0" passes', () => {
+  assert.deepEqual(judge('docs/intro.md', ['Install it into Copilot CLI today.', 'Copilot CLI was removed in 2.0.0.']),
+    [{ file: 'docs/intro.md', line: 1, marker: 'Copilot CLI' }]);
+  for (const word of ['legacy', 'not supported', 'unsupported', 'out of scope', 'cleanup', 'migrated']) {
+    assert.deepEqual(judge('docs/intro.md', [`Copilot CLI: ${word}.`]), [], word);
+  }
+});
+
+test('check-stale: the allow words are words, not prefixes', () => {
+  assert.equal(judge('docs/intro.md', ['Copilot CLI ships every migrator tool.']).length, 1, 'migrat must match migrate, not any author name');
+});
+
+test('check-stale: a CHANGELOG.md or tests/ hit passes, and a path join is not GSD', () => {
+  assert.deepEqual(judge('CHANGELOG.md', ['- OpenCode 1.x support', '- Copilot CLI adapter']), []);
+  assert.deepEqual(judge('tests/fixture.md', ['OpenCode 1.x']), []);
+  assert.deepEqual(judge('scripts/lib/x.mjs', ['const p = path.join(a, b);']), []);
+});
+
+test('check-stale: every marker is found and each ALLOW entry names a file with a reason', () => {
+  for (const marker of MARKERS) assert.equal(judge('docs/x.md', [`text ${marker} text`])[0]?.marker, marker, marker);
+  for (const [file, reason] of Object.entries(ALLOW)) {
+    assert.ok(fs.existsSync(file), `${file} exists`);
+    assert.deepEqual(judge(file, ['Copilot CLI']), [], file);
+    assert.ok(reason.length > 10, `${file} has a reason`);
+  }
+});
+
+test('check-stale: the real repo passes', () => {
+  assert.deepEqual(check(process.cwd()), []);
+});
+
+test('check-stale: the script exits 0 on this repo and names file:line of a new hit (restored after)', () => {
+  const script = path.join(process.cwd(), 'scripts', 'check-stale.mjs');
+  assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0);
+  // A new marker in an untracked docs file is not indexed, so the hit goes to a tracked one and is undone at once.
+  const file = path.join(process.cwd(), 'docs', 'SPEC.md');
+  const before = fs.readFileSync(file, 'utf8');
+  const tail = before.endsWith('\n') ? before : `${before}\n`;
+  const line = tail.split('\n').length;
+  try {
+    fs.writeFileSync(file, `${tail}Install it into Copilot CLI today.\n`);
+    const r = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.ok(r.stdout.split('\n').includes(`docs/SPEC.md:${line}: Copilot CLI`), r.stdout);
+  } finally {
+    fs.writeFileSync(file, before);
+  }
+  assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'restored');
+});
+
+test('check-stale: no git repository is an error, not a pass', () => {
+  const dir = tmp();
+  try {
+    fs.mkdirSync(path.join(dir, 'scripts'));
+    fs.copyFileSync(new URL('../scripts/check-stale.mjs', import.meta.url), path.join(dir, 'scripts', 'check-stale.mjs'));
+    fs.writeFileSync(path.join(dir, '.git'), 'gitdir: elsewhere\n');
+    const r = spawnSync(process.execPath, ['scripts/check-stale.mjs'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /git ls-files failed/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

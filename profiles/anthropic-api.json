@@ -2,7 +2,7 @@
   "name": "anthropic-api",
   "description": "OpenCode with an Anthropic API key or Claude login.",
   "verified_on": "2026-10-31",
-  "agents": ["opencode-v2", "opencode-v1"],
+  "agents": ["opencode-v2"],
   "provider": "anthropic",
   "tiers": {
     "fast": { "model": "anthropic/claude-haiku-5-5" },

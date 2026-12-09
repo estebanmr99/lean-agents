@@ -58,7 +58,7 @@ export function vscodeServers(core, tools) {
   });
 }
 
-// #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
+// #782: the VS Code Copilot agent harness (its agent-session runtime) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
 // `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
 // (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would

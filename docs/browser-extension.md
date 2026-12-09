@@ -2,7 +2,7 @@
 
 Many pages sit behind single sign-on. The default `playwright` MCP server starts a fresh browser with no cookies, so it lands on a login page. Extension mode attaches to the Chrome or Edge you already use, with your sessions.
 
-Use it with OpenCode, Copilot CLI, VS Code Copilot and Cursor. Claude Code and Claude Desktop have their own route, Claude in Chrome, so lean-agents does not add this server for Claude Code.
+Use it with OpenCode 2, VS Code Copilot and Cursor. Claude Code and Claude Desktop have their own route, Claude in Chrome, so lean-agents does not add this server for Claude Code.
 
 | | `playwright` (default) | `playwright-extension` (opt-in) |
 | --- | --- | --- |

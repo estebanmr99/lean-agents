@@ -142,8 +142,8 @@ function Write-UserPathWithout($Dir) {
 }
 
 # Node.js zip from nodejs.org: no admin, no winget. SHASUMS256.txt in the same folder names the newest 24.x and the
-# zip's SHA-256 (a corruption check from the same origin as the zip, not authenticity). 24 is what Context Mode and
-# GSD need; the engine itself runs on 22.20+. VERIFY on a machine with neither winget nor Node.
+# zip's SHA-256 (a corruption check from the same origin as the zip, not authenticity). 24 is what Context Mode
+# needs; the engine itself runs on 22.20+. VERIFY on a machine with neither winget nor Node.
 $NodeMajor = 24
 $nodeHome = Join-Path $env:USERPROFILE 'tools\node'
 $nodeStamp = Join-Path $nodeHome '.lean-agents-node'

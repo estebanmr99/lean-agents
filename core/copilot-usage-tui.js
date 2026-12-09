@@ -170,7 +170,7 @@ const solidModule = () => import("@opentui/solid").catch(() => null);
 
 const plugin = {
   id: "lean-copilot-usage",
-  // OpenCode 1.x TUI plugin (verified on 1.19.0).
+  // Plugin API: verified on 1.19.0. OpenCode 2.1 changed it, so this file is a leftover there and not loaded.
   tui: async (api) => {
     const offs = [];
     await start({
