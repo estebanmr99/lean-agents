@@ -58,13 +58,13 @@ Only after you approve the plan, and never with admin rights. `--dry-run` prints
 | Command | Why |
 | --- | --- |
 | `brew install jq`, `rtk`, `uv`, `git`, `gh` or `winget install --id jqlang.jq`, `rtk-ai.rtk`, `astral-sh.uv`, `Git.Git`, `GitHub.cli` (`--scope user`) | missing prerequisites; `gh` and `jq` only when asked |
-| `npm install -g context-mode@2.1.7` | Context Mode |
-| `npm i -g @anthropic-ai/claude-code@2.1.322`, `npm i -g @opencode/cli@2.2.7` | missing harnesses only with experimental `--install-harness` in the real home; `npm rm -g` undo commands are **VERIFY** |
+| `npm install -g context-mode@2.2.11` | Context Mode |
+| `npm i -g @anthropic-ai/claude-code@2.1.332`, `npm i -g @opencode/cli@2.4.6` | missing harnesses only with experimental `--install-harness` in the real home; `npm rm -g` undo commands are **VERIFY** |
 | `brew install --cask antigravity-cli` / `brew upgrade --cask antigravity-cli` | macOS Antigravity harness with experimental `--install-harness`; cask update/uninstall behavior **VERIFY** |
 | `curl.exe` retry download, SHA-256 verification, PowerShell ZIP extraction | Windows Antigravity harness with experimental `--install-harness`; writes `%LOCALAPPDATA%\agy\bin\agy.exe` and the User `Path` registry value; uninstall preserves modified binaries |
 | `rtk init -g …` (per agent) | RTK hook or plugin |
 | `claude plugin marketplace add …`, `claude plugin install …`, `claude mcp add --scope user …` | Claude Code plugins and MCP servers |
-| `claude plugin marketplace add google/elephant-goldfish-model#v0.1.1`, `claude plugin install egm@egm` | EGM is experimental and opt-in; Antigravity shows a manual note because its source cannot be pinned. Claude plugin uninstall and marketplace removal are **VERIFY**. |
+| `claude plugin marketplace add google/elephant-goldfish-model#v0.2.0`, `claude plugin install egm@egm` | EGM is experimental and opt-in; Antigravity shows a manual note because its source cannot be pinned. Claude plugin uninstall and marketplace removal are **VERIFY**. |
 | `npx -y skills@<pin> add owner/repo#<tag> …` / `skills@<pin> remove …` | Caveman, i-have-adhd, orca-cli, lean-update, setup-doctor and lean-team skills |
 | `git clone --depth 1 --branch <tag> https://github.com/ayghri/i-have-adhd …` | i-have-adhd for OpenCode |
 | `node scripts/adhd-skill.mjs …` | local edit of the installed i-have-adhd skill |
@@ -84,7 +84,7 @@ Separate from the install-time commands above: code the agents download every ti
 | `curl` for the terminal app installers | `orca-app`, `warp-app` | |
 | `@dietrichgebert/ponytail@<pin>` (npm) and the Ponytail plugin (tag), `warp-opencode` | `ponytail`, `ponytail-plugin`, `warp-opencode` | |
 | Warp Claude Code plugin marketplace (`warpdotdev/claude-code-warp#<commit>`) | `warp-claude-plugin` | |
-| Google EGM plugin marketplace | `egm` (`v0.1.1`, pinned source commit) | prompt-only skills; manifests show no hooks or MCP servers. Network behavior and Claude uninstall/marketplace removal are **VERIFY**. Antigravity is manual-only because lean-agents cannot pin it. |
+| Google EGM plugin marketplace | `egm` (`v0.2.0`, pinned source commit) | prompt-only skills; manifests show no hooks or MCP servers. Network behavior and Claude uninstall/marketplace removal are **VERIFY**. Antigravity is manual-only because lean-agents cannot pin it. |
 | Serena (`uvx --from git+https://github.com/oraios/serena@<commit>`) | `serena` | |
 | Bun zip, the Antigravity CLI Windows zip and the agent installers (claude.ai, opencode.ai, antigravity.google, cursor.com, also its Windows script), the Homebrew installer (pinned by commit, run only on a Mac without Homebrew), checked by SHA256. Cursor's installer downloads a tarball that is not checked (#206) | `bun`, `antigravity-cli-win`, `claude-installer`, `claude-installer-win`, `opencode-installer`, `antigravity-installer`, `cursor-installer`, `cursor-installer-win`, `homebrew-installer` | |
 | Agent CLIs from experimental `--install-harness`; CI-only harness CLIs | `claude-code`, `opencode-v2`, `antigravity-cli-win` | npm undo commands and Homebrew cask management are **VERIFY** |
