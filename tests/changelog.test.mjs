@@ -186,3 +186,47 @@ test('rejects a symlinked fragment', (t) => {
   assert.equal(fs.readFileSync(f.changelog, 'utf8'), BASE);
   assert.equal(fs.readFileSync(target, 'utf8'), '### Fixed\n- fixed one (#501)\n');
 });
+
+test('--check accepts valid fragments, writes nothing and never touches CHANGELOG.md', (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(f.changes, '501.md'), '### Fixed\n- fixed one (#501)\n');
+  fs.writeFileSync(path.join(f.changes, '502.md'), '### Added\n- added one (#502)\n');
+
+  const cli = spawnSync(process.execPath, [SCRIPT, '--check', '--changes', f.changes, '--changelog', f.changelog], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /2 fragment\(s\) ok/);
+  assert.equal(fs.readFileSync(f.changelog, 'utf8'), BASE);
+  assert.deepEqual(fs.readdirSync(f.changes).sort(), ['501.md', '502.md', 'README.md']);
+});
+
+test('--check rejects a table fragment, names the file and writes nothing', (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(f.changes, '501.md'), '### Fixed\n- fixed one (#501)\n');
+  fs.writeFileSync(path.join(f.changes, '502.md'), '### Added\n| col | col |\n| --- | --- |\n');
+
+  const cli = spawnSync(process.execPath, [SCRIPT, '--check', '--changes', f.changes, '--changelog', f.changelog], { encoding: 'utf8' });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /502\.md:\d+: expected a bullet/);
+  assert.doesNotMatch(cli.stderr, /501\.md/);
+  assert.equal(fs.readFileSync(f.changelog, 'utf8'), BASE);
+  assert.deepEqual(fs.readdirSync(f.changes).sort(), ['501.md', '502.md', 'README.md']);
+});
+
+test('--check reports every bad fragment, not only the first', (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(f.changes, '501.md'), '### Nonsense\n- nope (#501)\n');
+  fs.writeFileSync(path.join(f.changes, '502.md'), '- no heading (#502)\n');
+
+  const cli = spawnSync(process.execPath, [SCRIPT, '--check', '--changes', f.changes], { encoding: 'utf8' });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /501\.md:\d+: unknown section "Nonsense"/);
+  assert.match(cli.stderr, /502\.md:\d+: bullet before any section heading/);
+});
+
+test('--check on this repo passes', () => {
+  const cli = spawnSync(process.execPath, [SCRIPT, '--check'], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+});

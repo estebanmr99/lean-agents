@@ -4,13 +4,13 @@ import { isAvailable, plan, skipNote, STEPS, stepArgs } from '../scripts/check.m
 
 test('check-script: every tool present runs every step in order', () => {
   const { run, skipped } = plan(['node', 'bash', 'shellcheck'], 'linux');
-  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'check-private', 'shellcheck', 'test']);
+  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'check-private', 'shellcheck', 'changelog', 'test']);
   assert.equal(skipped.length, 0);
 });
 
 test('check-script: without shellcheck the step is skipped with a note', () => {
   const { run, skipped } = plan(['node', 'bash'], 'linux');
-  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'check-private', 'test']);
+  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'check-private', 'changelog', 'test']);
   assert.deepEqual(skipped.map((s) => s.name), ['shellcheck']);
   assert.equal(skipNote(skipped[0], 'shellcheck'), 'skip shellcheck: shellcheck not installed');
 });
@@ -23,14 +23,14 @@ test('check-script: without bash check-private is skipped with a note', () => {
 
 test('check-script: on win32 check-private is skipped with a note even when bash exists (WSL)', () => {
   const { run, skipped } = plan(['node', 'bash', 'shellcheck'], 'win32');
-  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'shellcheck', 'test']);
+  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'shellcheck', 'changelog', 'test']);
   assert.match(skipNote(skipped.find((s) => s.name === 'check-private'), ''), /^skip check-private: Windows is not supported/);
 });
 
 test('check-script: with neither bash nor shellcheck the node steps still run', () => {
   const { run } = plan(['node'], 'linux');
-  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'test']);
-  assert.equal(STEPS.length, 4);
+  assert.deepEqual(run.map((s) => s.name), ['lint-workflows', 'changelog', 'test']);
+  assert.equal(STEPS.length, 5);
 });
 
 test('check-script: a tool whose probe exits non-zero is not available', () => {
