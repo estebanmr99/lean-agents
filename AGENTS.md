@@ -1,6 +1,6 @@
 # Working on lean-agents
 
-Instructions for coding agents (Claude Code, OpenCode, Copilot CLI) that work **on this repository**. Not to be confused with `core/AGENTS.md`, which is the rule set lean-agents installs on users' machines.
+Instructions for coding agents (Claude Code, OpenCode 2) that work **on this repository**. Not to be confused with `core/AGENTS.md`, which is the rule set lean-agents installs on users' machines.
 
 ## Read first
 
