@@ -1,0 +1,82 @@
+// #815: the "Supported agents" table claims in README.md and README.es.md are backed by evidence in
+// docs/compatibility.md, and scripts/check-claims.mjs fails when one is not.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { judge, parseClaims, parseEvidence, parseJobIds } from '../scripts/check-claims.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const TABLE = (rows) => [
+  '## Supported agents (macOS and Windows)',
+  '',
+  '| Agent | Tier | macOS | Windows | Rules | Subagents | MCP tools | Notes |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- |',
+  ...rows,
+].join('\n');
+
+const EN = TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | notes |']);
+const ES = TABLE(['| **Claude Code** | Tier 1 | ✅ | ⚠️ | ✅ | ✅ | ✅ | notas |']);
+const EVIDENCE = ['## README claim evidence', '', '| Agent | Column | Evidence |', '| --- | --- | --- |'];
+const CI = 'jobs:\n  lint:\n    runs-on: ubuntu-latest\n  test:\n    runs-on: windows-latest\n';
+const NO_FILES = () => false;
+
+function run({ en = EN, es = ES, evidence = EVIDENCE, ci = CI, exists = NO_FILES } = {}) {
+  return judge({ en, es, evidence: parseEvidence(evidence.join('\n')), jobIds: parseJobIds(ci), root: '/', exists });
+}
+
+const full = [
+  '| Claude Code | macOS | ci:test |',
+  '| Claude Code | Windows | tests/a.test.mjs |',
+  '| Claude Code | Rules | tests/a.test.mjs |',
+  '| Claude Code | Subagents | tests/a.test.mjs |',
+  '| Claude Code | MCP tools | tests/a.test.mjs |',
+];
+
+test('check-claims: every ✅ with evidence passes', () => {
+  assert.deepEqual(run({ evidence: [...EVIDENCE, ...full], exists: (p) => p === 'tests/a.test.mjs' }), []);
+});
+
+test('check-claims: a ✅ without an evidence row fails and names the cell', () => {
+  const problems = run({ evidence: [...EVIDENCE, ...full.filter((r) => !r.startsWith('| Claude Code | Subagents |'))], exists: (p) => p === 'tests/a.test.mjs' });
+  assert.deepEqual(problems, ['Claude Code / Subagents: ✅ has no evidence row in docs/compatibility.md']);
+});
+
+test('check-claims: an evidence test file that does not exist fails', () => {
+  const problems = run({ evidence: [...EVIDENCE, ...full], exists: () => false });
+  assert.deepEqual(problems, [
+    'Claude Code / Rules: evidence tests/a.test.mjs does not exist',
+    'Claude Code / Subagents: evidence tests/a.test.mjs does not exist',
+    'Claude Code / MCP tools: evidence tests/a.test.mjs does not exist',
+  ]);
+});
+
+test('check-claims: an unknown ci job id fails', () => {
+  const evidence = [...EVIDENCE, '| Claude Code | macOS | ci:real-macos-part |', ...full.slice(1)];
+  assert.deepEqual(run({ evidence, exists: (p) => p === 'tests/a.test.mjs' }), ['Claude Code / macOS: ci:real-macos-part is not a job in .github/workflows/ci.yml']);
+});
+
+test('check-claims: README and README.es.md disagreeing on a cell fails', () => {
+  const es = ES.replace('| ✅ | ⚠️ | ✅ |', '| ✅ | ✅ | ✅ |');
+  assert.deepEqual(run({ es, evidence: [...EVIDENCE, ...full], exists: (p) => p === 'tests/a.test.mjs' }), ['Claude Code / Windows: README says "⚠️", README.es.md says "✅"']);
+});
+
+test('check-claims: the localised ES headers map to the same columns', () => {
+  const es = parseClaims([
+    '| Agente | Nivel | macOS | Windows | Reglas | Subagentes | Herramientas MCP | Notas |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| **Cursor** | Tier 2 | ✅ | ➖ | ✅ | ➖ | ➖ | n |',
+  ].join('\n'));
+  assert.deepEqual(es.rows.Cursor, { macOS: '✅', Windows: '➖', Rules: '✅', Subagents: '➖', 'MCP tools': '➖' });
+});
+
+test('check-claims: parseJobIds reads top-level job keys only', () => {
+  assert.deepEqual(parseJobIds('on:\n  push:\njobs:\n  lint:\n    steps:\n      - name: x\n  real-macos-part:\n    needs: [platform]\n'), ['lint', 'real-macos-part']);
+});
+
+test('check-claims: the real repository passes', () => {
+  const out = execFileSync(process.execPath, [join(ROOT, 'scripts', 'check-claims.mjs')], { encoding: 'utf8' });
+  assert.equal(out.trim(), 'README claims: every ✅ has evidence, and EN and ES agree');
+});
