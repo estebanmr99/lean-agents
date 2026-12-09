@@ -34,6 +34,7 @@ import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/har
 import { leanTeamCommands, leanTeamRosterAction } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
+import { loadCustomMcp, redactCustomMcp } from './lib/custom-mcp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
@@ -126,6 +127,7 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
+      case '--mcp-file': o.mcpFile = next() ?? ''; if (!o.mcpFile.trim()) throw new Error('--mcp-file needs a path: the value is empty'); o.mcpFile = path.resolve(o.mcpFile); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -178,6 +180,7 @@ const HELP = `Usage: lean-agents [options]
   --uninstall            Undo everything lean-agents changed
   --doctor               Check the install
   --no-mcp               With --doctor: start no MCP server (no mcp list, opencode debug config or npx codeburn)
+  --mcp-file <path>      Custom MCP servers for every agent (default: ~/.config/lean-agents/custom-mcp.json, optional)
   --usage                Print GitHub Copilot credits left (one gh call, no model request)
   --version              Print the lean-agents version
 `;
@@ -637,6 +640,7 @@ function printJson(o, planned, commands, behind, retiring = []) {
     ...(retiring.length && { retiring: retiring.map((f) => ({ path: rel(f), note: 'removed only if still marked as managed' })) }),
     commands: commands.map((c) => ({ tool: c.tool ?? null, desc: inText(c.desc), agent: c.agent ?? null, ...(c.opencode && { opencode: true }), ...(c.filesOnly && { filesOnly: true }), run: [...c.run, ...(c.always ?? [])].map((a) => a.map(inText)) })),
     ...(behind && { behind }),
+    ...(o.customMcp?.length && { customMcp: redactCustomMcp(o.customMcp) }),
     ...(o.appRows?.length && { apps: o.appRows }),
   };
   process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
@@ -663,6 +667,8 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
   if (o.network.telemetry === 'off') for (const n of terminalPrivacyNotes(o.terminals, { orcaEnvSet: orcaEnvSet({ system: o.home === REAL_HOME }) })) console.log(`  ${n}`);
   if (o.tools.includes('context-mode')) console.log(`  bun: ${o.bun ? `on${bunPresent(o.home) ? ' (already installed)' : ''}` : 'off'}`);
   console.log(`  network: ${CATEGORIES.map((c) => `${c} ${o.network[c]}`).join(', ')}`);
+  // Built-in adapters add these to each client in 730b; here the plan only lists names and env key names, never values.
+  if (o.customMcp?.length) console.log(`  custom MCP: ${o.customMcp.map((s) => `${s.name} (${s.command}${Object.keys(s.env).length ? `, env: ${Object.keys(s.env).join(',')}` : ''})`).join(', ')}`);
   const net = proxyReport();
   if (net.length) console.log(`  proxy and CA (passed to every command): ${net.join(' ')}`);
   if (o.tools.includes('playwright-extension')) console.log(`  signed-in browser: ${EXTENSION_NOTE}`);
@@ -726,6 +732,9 @@ async function install(o) {
     console.log(`Note: your saved setup is ${prior.agents.join(', ')} with profile ${prior.profile ?? 'none'}; this run changes it. To keep it, use --update, or --add-tools a,b to add tools.`);
   }
 
+  // #730: only install and update read the team file, so a bad one stops the run before anything is written while
+  // --doctor, --remove-tools and --remove-agents (planFor) keep working. Values stay as "${VAR}".
+  o.customMcp = loadCustomMcp({ home: o.home, file: o.mcpFile });
   const { planned, commands: agentCommands, warnings = [] } = buildPlan(o);
   for (const w of warnings) (o.json ? console.error : console.log)(tilde(w, o.home));
   const harnesses = o.exec ? detectHarnesses({ home: o.home, state: saved?.harnesses, system: o.home === REAL_HOME }) : (saved?.harnesses ?? {});

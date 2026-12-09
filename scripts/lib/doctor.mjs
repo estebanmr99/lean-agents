@@ -173,18 +173,23 @@ function checkEgm({ home, o, platform, fsx }, add) {
   }
 }
 
-function checkInventory({ home, exec, run, env, platform, fsx, state }, add) {
+function checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add) {
   const rel = (p) => homeRel(p, home, platform);
-  const nodes = mcpLaunches(home, { env, platform, fsx }).map((m) => {
+  const nodes = mcpLaunches(home, { env, platform, fsx, launch }).map((m) => {
     let nodeVersion = m.launch.nodeVersion;
     if (!nodeVersion && exec && m.launch.node) nodeVersion = /\d+\.\d+\.\d+/.exec(run([m.launch.node, '--version'], 20000).out ?? '')?.[0] ?? null;
     const launch = { ...m.launch, nodeVersion };
     const v = classify(launch, m.pin);
-    const status = v.status === 'wrong-node' ? 'error' : v.status === 'unknown' ? 'note' : 'ok';
+    // #782: a repo file the team shares runs on each teammate's own Node, so this machine's Node is a note; home-level
+    // files stay strict. VS Code writes the project one to <repo>/.vscode/mcp.json, Copilot CLI reads <repo>/.mcp.json.
+    const anyNode = /(^|[\\/])\.vscode[\\/]mcp\.json$|(^|[\\/])\.mcp\.json$/.test(m.file);
+    const status = v.status === 'wrong-node' ? (anyNode ? 'note' : 'error') : v.status === 'unknown' ? 'note' : 'ok';
     const where = `${m.client} mcp ${m.name}`;
     const major = minVersion(v.range)[0];
     const detail = v.status === 'wrong-node'
-      ? `${m.pin} needs Node ${v.range} but this entry runs Node ${nodeVersion} (${launch.style}); run --update to register an absolute Node ${major}+ command (docs/manual-install.md)`
+      ? anyNode
+        ? `${m.pin} needs Node ${v.range}; this repo file runs on each teammate's Node, so this one (${nodeVersion}) can differ`
+        : `${m.pin} needs Node ${v.range} but this entry runs Node ${nodeVersion} (${launch.style}); run --update to register an absolute Node ${major}+ command (docs/manual-install.md)`
       : v.status === 'unknown' ? `${m.pin} needs Node ${v.range}; the Node behind this ${launch.style} entry could not be read`
         : `Node ${nodeVersion} (${launch.style})${v.fragile ? '; follows nvm use or PATH, so it can change, and VS Code or Cursor started outside this shell can resolve another Node' : ''}`;
     add(`node for ${where}`, status, detail);
@@ -282,7 +287,7 @@ export function doctor(opts) {
   try { return doctorChecks(opts); } finally { guard.stop(opts.run ?? quiet, opts.json ? console.error : console.log); }
 }
 
-function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null, noMcp = false }) {
+function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null, noMcp = false, launch }) {
   const rows = [];
   const probes = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
@@ -500,7 +505,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   }
   for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform, home)) add(row.item, row.status, row.detail);
   checkAntigravityIde({ home, exec, run, platform, fsx }, add);
-  const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
+  const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   checkMcpPins({ home, env, platform, fsx }, add);
   openCodeTuiRows({ home, state, platform, fsx }, add);

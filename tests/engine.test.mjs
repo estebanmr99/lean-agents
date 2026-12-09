@@ -1529,7 +1529,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     assert.equal(egm.length, 2);
     const claude = egm.find((c) => c.agent === 'claude');
     assert.deepEqual(claude.run, [
-      ['claude', 'plugin', 'marketplace', 'add', 'google/elephant-goldfish-model#v0.1.1'],
+      ['claude', 'plugin', 'marketplace', 'add', 'google/elephant-goldfish-model#v0.2.0'],
       ['claude', 'plugin', 'install', 'egm@egm'],
     ]);
     const claudePlan = claudeAdapter({

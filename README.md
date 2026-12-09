@@ -157,9 +157,24 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
 | `--no-mcp` | With `--doctor`: run no `mcp list` or `opencode debug config` (both start your MCP servers) and no `npx codeburn`; those rows say skipped |
+| `--mcp-file <path>` | Team or custom MCP servers to add for every agent, from a JSON file (default: `~/.config/lean-agents/custom-mcp.json`, optional). Each entry is `name`, `command`, `args`, `env`; write secrets as `${VAR}`, lean-agents passes the name through and never reads the value |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
+
+## Custom MCP servers
+
+Put team servers in `~/.config/lean-agents/custom-mcp.json` (or pass `--mcp-file <path>`). The file is one object with a `servers` array, not a bare array or an `mcpServers` map:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+`name` and `command` are required; `args` (strings) and `env` (object) are optional. Names start with a letter or digit, env keys are shell-style (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` and `context-mode` are reserved. A missing default file is fine; a bad one stops the run before anything is written.
 
 ## On a work PC: proxy and privacy
 
