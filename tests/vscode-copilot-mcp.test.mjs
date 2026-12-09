@@ -111,7 +111,7 @@ test('#782: a path under the real home becomes ${HOME} in mcp-config.json', { sk
   const edit = actions.find((a) => a.kind === 'json' && a.path.endsWith('mcp-config.json')).edits[0];
   assert.equal(edit.value.command, '${HOME}/.local/node24/node');
   assert.equal(edit.value.args[0], '${HOME}/.local/node24/lib/node_modules/context-mode/cli.mjs');
-  assert.deepEqual(edit.value.args.slice(1), ['server', '--agent', 'copilot-cli']);
+  assert.deepEqual(edit.value.args.slice(1), ['server', '--agent', 'vscode']);
 });
 test('#782: COPILOT_HOME moves both the agents and mcp-config.json', (t) => {
   const home = pinned(t);
@@ -205,7 +205,7 @@ test('#782: --project writes .mcp.json (mcpServers, ${VAR}) and keeps .vscode/mc
   const dir = j(home, 'repo');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(j(dir, '.mcp.json'), JSON.stringify({ mcpServers: { mine: { command: 'my-server' } } }, null, 2));
-  const { actions } = projectPlan(ROOT, dir, { tools: ['serena'], network: { outbound: 'on' }, privacy: 'standard', home });
+  const { actions } = projectPlan(ROOT, dir, { tools: ['serena'], network: { outbound: 'on' }, privacy: 'standard' });
   const project = actions.filter((a) => a.kind === 'json' && a.path === j(dir, '.mcp.json'));
   assert.equal(project.length, 1, 'one json action for .mcp.json');
   assert.ok(actions.some((a) => a.kind === 'json' && a.path === j(dir, '.vscode', 'mcp.json')));

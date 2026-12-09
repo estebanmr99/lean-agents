@@ -173,9 +173,9 @@ function checkEgm({ home, o, platform, fsx }, add) {
   }
 }
 
-function checkInventory({ home, exec, run, env, platform, fsx, state }, add) {
+function checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add) {
   const rel = (p) => homeRel(p, home, platform);
-  const nodes = mcpLaunches(home, { env, platform, fsx }).map((m) => {
+  const nodes = mcpLaunches(home, { env, platform, fsx, launch }).map((m) => {
     let nodeVersion = m.launch.nodeVersion;
     if (!nodeVersion && exec && m.launch.node) nodeVersion = /\d+\.\d+\.\d+/.exec(run([m.launch.node, '--version'], 20000).out ?? '')?.[0] ?? null;
     const launch = { ...m.launch, nodeVersion };
@@ -287,7 +287,7 @@ export function doctor(opts) {
   try { return doctorChecks(opts); } finally { guard.stop(opts.run ?? quiet, opts.json ? console.error : console.log); }
 }
 
-function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null, noMcp = false }) {
+function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, json = false, run = quiet, env = process.env, platform = process.platform, fsx = fs, cwd = process.cwd(), collect = null, planned = null, noMcp = false, launch }) {
   const rows = [];
   const probes = [];
   const add = (item, status, detail = '') => rows.push({ item, status, detail });
@@ -505,7 +505,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   }
   for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform, home)) add(row.item, row.status, row.detail);
   checkAntigravityIde({ home, exec, run, platform, fsx }, add);
-  const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state }, add);
+  const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   checkMcpPins({ home, env, platform, fsx }, add);
   openCodeTuiRows({ home, state, platform, fsx }, add);

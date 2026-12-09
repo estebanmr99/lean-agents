@@ -144,7 +144,7 @@ export function classify(launch, pinKey) {
   return { status, range, fragile: FRAGILE.has(launch.style) };
 }
 
-export function mcpLaunches(home, opts = {}) {
+export function mcpLaunches(home, { launch = launchOf, ...opts } = {}) {
   const seen = new Set();
   const out = [];
   for (const { client, file, keyPath } of clients(home)) {
@@ -153,10 +153,10 @@ export function mcpLaunches(home, opts = {}) {
       const id = `${file}\0${s.name}`;
       if (!pin || seen.has(id)) continue;
       seen.add(id);
-      const launch = launchOf(s.command, opts);
+      const found = launch(s.command, opts);
       const ai = s.command.indexOf('--agent');
       const hasAgent = ai >= 0 && CTX_AGENT_IDS.includes(s.command[ai + 1]);
-      out.push({ client, name: s.name, file, pin, launch, hasAgent, ...classify(launch, pin) });
+      out.push({ client, name: s.name, file, pin, launch: found, hasAgent, ...classify(found, pin) });
     }
   }
   return out;

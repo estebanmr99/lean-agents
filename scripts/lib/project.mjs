@@ -32,9 +32,8 @@ export function projectPlan(root, dir, o) {
   const vscode = vscodeServers(core, o.tools);
   if (vscode.length) actions.push({ kind: 'json', path: path.join(dir, '.vscode', 'mcp.json'), edits: vscode });
   // The Copilot harness in a repository reads .mcp.json, not .vscode/mcp.json (#782). No home inside a repo: no ${HOME}.
-  // The agent id is the one --doctor expects behind `copilot-harness-project`, so a correct entry is never flagged (#782).
-  const harness = copilotHarnessServers(core, [...new Set([...o.tools, ...Object.keys(core.mcp ?? {})])], null, 'copilot-harness-project');
-  actions.push({ kind: 'json', path: path.join(dir, '.mcp.json'), edits: harness, keepEmpty: [['mcpServers']] });
+  const harness = copilotHarnessServers(core, o.tools, null);
+  if (harness.length) actions.push({ kind: 'json', path: path.join(dir, '.mcp.json'), edits: harness, keepEmpty: [['mcpServers']] });
   const cursor = cursorServers(core, o.tools);
   if (cursor.length) actions.push({ kind: 'json', path: path.join(dir, '.cursor', 'mcp.json'), edits: cursor });
   return { actions, commands: [] };
