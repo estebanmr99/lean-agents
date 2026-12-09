@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
-import { localServer } from './opencode-v2.mjs';
+import { localServer, customMcpEdits } from './opencode-v2.mjs';
+import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 
 const TOOLS = {
@@ -74,7 +75,13 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
     const [command, ...args] = localServer(core, name).command;
     edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });
   }
-  if (edits.length) actions.push({ kind: 'json', path: path.join(dir, 'mcp_config.json'), edits });
+  // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
+  edits.push(...customMcpEdits(['mcpServers'], opts.customMcp, (s) => {
+    const r = envRefs(s, (name) => `\${${name}}`);
+    return { command: r.command, args: r.args, env: r.env };
+  }));
+  // `customMcp`: the team servers this install declared, recorded in state.json for --doctor.
+  if (edits.length) actions.push({ kind: 'json', path: path.join(dir, 'mcp_config.json'), edits, ...(opts.customMcp?.length && { customMcp: redactCustomMcp(opts.customMcp) }) });
   actions.push(...perms);
 
   if (tools.includes('rtk')) {

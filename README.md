@@ -157,9 +157,26 @@ Every flag from `--help` (in PowerShell, common flags also work in PascalCase li
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
 | `--no-mcp` | With `--doctor`: run no `mcp list` or `opencode debug config` (both start your MCP servers) and no `npx codeburn`; those rows say skipped |
+| `--custom-file <path>` | Team or custom MCP servers to add for every agent, from a JSON file (default: `~/.config/lean-agents/custom.json`, optional). Each entry is `name`, `command`, `args`, `env`; write secrets as `${VAR}`, lean-agents passes the name through and never reads the value |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
+
+## Custom MCP servers
+
+Put team servers in `~/.config/lean-agents/custom.json` (under `$XDG_CONFIG_HOME/lean-agents/` when that variable is set), or pass `--custom-file <path>`. The file is one object with a `servers` array, not a bare array or an `mcpServers` map:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+`name` and `command` are required; `args` (strings) and `env` (object) are optional. Every `env` value must be a `${VAR}` reference (`"TOKEN": "${CONFLUENCE_TOKEN}"`: the server reads `TOKEN`, your shell holds `CONFLUENCE_TOKEN`); a literal value is rejected, so the secret stays in your environment and is never written to a client config or printed. Names start with a letter or digit, env keys are shell-style (`TOKEN_2`, `_TOKEN`). `serena`, `playwright`, `playwright-extension` and `context-mode` are reserved. A missing default file is fine; a bad one stops the run before anything is written.
+
+Each server reaches every selected agent in that agent's own format: `claude mcp add-json` at user scope (Claude keeps user servers in `~/.claude.json`, which lean-agents never edits), `mcp.servers` with `{env:VAR}` (OpenCode 2), `mcp_config.json` with `${VAR}` (Antigravity), and the VS Code `mcp.json` (`${env:VAR}`) plus the Copilot harness `mcp-config.json` (`${VAR}`). `--update` refreshes entries lean-agents wrote; an entry you made by hand with the same name stays. `--uninstall` removes only lean-agents' entries, and `--doctor` names each declared server per agent.
 
 ## On a work PC: proxy and privacy
 
