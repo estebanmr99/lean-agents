@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { which, whereFirst, quiet } from './system.mjs';
-import { hasProxy } from './network.mjs';
+import { hasProxy, allowedEnv } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
 import { skillSource, skillsCli, PINS } from './pins.mjs';
 import { fileURLToPath } from 'node:url';
@@ -254,7 +254,7 @@ mv "$TARGET.new" "$TARGET"
       // #728: no `orca` on the PATH the step would run with means every Orca step is skipped, with one row saying so: a bare
       // `orca` is never spawned (there is nothing to run, and the tips say where the binary lives).
       const bin = orcaCliPath({ platform, env, find, exists });
-      if (!bin) { commands.push({ tool: 'orca', desc: ORCA_MISSING_DESC, run: [], undo: [], manual: true }); }
+      if (!bin) { commands.push({ tool: 'orca', desc: ORCA_MISSING_DESC, run: [], undo: [], manual: true, optional: true }); }
       else {
         // A failed dry run says nothing about a foreign copy, so the plain step stays: no --force on a guess.
         // `find` is handed on: the probe must look where the step will run, or a test's PATH decides nothing.
@@ -264,7 +264,7 @@ mv "$TARGET.new" "$TARGET"
         // the other tool's copy to ~/.agents/.orca-skill-backups and then installs. Without one, the plain step (a dry run that
         // failed says nothing about a foreign copy, so it never forces on a guess).
         const force = foreign.length > 0;
-        commands.push({ ...orcaSkillCommands({ bin, agents: as, force })[0], ...(force && { desc: ORCA_MIGRATION_DESC }) });
+        commands.push({ ...orcaSkillCommands({ bin, agents: as, force })[0], ...(force && { desc: ORCA_MIGRATION_DESC }), ...(home && { env: orcaHome(home) }) });
       }
     }
     if (platform === 'win32' && system) commands.push(...orcaWindowsCommands({ network, env, readEnv }));
@@ -274,6 +274,8 @@ mv "$TARGET.new" "$TARGET"
 
 // #728: Orca's own installer writes its bundled copy into ~/.agents/skills and links it into each selected agent folder
 // (Antigravity included), and Orca's "Update skills" only refreshes copies Orca wrote.
+// Orca has no home flag: it takes the folder from the environment, so --home must set it for every Orca child.
+const orcaHome = (home) => ({ HOME: home, USERPROFILE: home });
 const orcaSkillArgv = (bin, agents, { force = false } = {}) => [bin, 'skills', 'install',
   ...ORCA_SKILLS.flatMap((s) => ['--skill', s]), '--agent', agents.join(','), ...(force ? ['--force'] : []), '--json'];
 
@@ -299,7 +301,7 @@ export function orcaSkillsToReplace({ home, agents = [], platform = process.plat
   if (!agents.length || !home) return [];
   const bin = orcaCliPath({ platform, env, find, exists });
   if (!bin) return [];
-  const r = run(orcaSkillArgv(bin, agents).toSpliced(-1, 0, '--dry-run'), 30000, env);
+  const r = run(orcaSkillArgv(bin, agents).toSpliced(-1, 0, '--dry-run'), 30000, { ...allowedEnv(env), ...orcaHome(home) });
   const plan = r.ok ? parseOrcaPlan(r.out) : null;
   const shared = orcaSkillsAt(home).map((d) => (platform === 'win32' ? d.replace(/[\\/]/g, '\\') : d));
   return orcaPlannedChanges(plan).filter((c) => c.action === 'leave' && shared.some((d) => d.toLowerCase() === c.path.toLowerCase()));

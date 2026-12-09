@@ -659,12 +659,16 @@ export function undo(entries, roots = []) {
     let e = entries[i];
     // #728: an Orca skill row is a folder or a link Orca wrote, kept only while its digest matches (lean.mjs drops the others).
     if (e.kind === 'orca-skill') {
+      // --force moved the copy that was there before into Orca's backup folder: say where, once.
+      const backups = e.action === 'replace' && e.home ? path.join(e.home, '.agents', '.orca-skill-backups') : null;
+      const original = () => { if (backups && fs.existsSync(backups) && !report.some(([, p]) => p === backups)) report.push(['your original is in', backups]); };
       const blocked = unsafeSkill(e.path, roots);
       const now = digestPath(e.path);
       if (blocked) report.push([blocked === 'a root folder' ? 'left (root folder)' : 'left (outside home)', e.path]);
-      else if (now === null) { removeEmptyDirs(e.dirs); continue; } // gone already: nothing to take back, nothing to report
+      else if (now === null) { removeEmptyDirs(e.dirs); original(); continue; } // gone already: nothing to take back
       else if (now !== e.hash) report.push(['left (you edited it)', e.path]);
       else { fs.rmSync(e.path, { recursive: true, force: true }); report.push(['removed', e.path]); removeEmptyDirs(e.dirs); }
+      original();
       continue;
     }
     const blocked = unsafe(e.path, roots);

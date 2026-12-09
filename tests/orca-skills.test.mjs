@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { terminalCommands, orcaCliPath, orcaSkillsToReplace, parseOrcaPlan, orcaPlannedChanges, stillNeeded } from '../scripts/lib/terminals.mjs';
 import * as system from '../scripts/lib/system.mjs';
+import { undo, digestPath } from '../scripts/lib/fsops.mjs';
 const { whereFirst } = system;
 // Absent on 773baf9, where the test must fail rather than crash the file: calling it throws, the assertion then fails.
 const whereFirstIn = system.whereFirstIn ?? (() => { throw new Error('whereFirstIn: no Windows-aware dirname yet'); });
@@ -306,4 +307,61 @@ test('parseOrcaPlan: output that starts with a non-plan object returns null inst
   const src = `import { parseOrcaPlan } from ${JSON.stringify(new URL('../scripts/lib/terminals.mjs', import.meta.url).href)}; console.log(parseOrcaPlan('{"ok":false}'), parseOrcaPlan('{ broken'));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', src], { encoding: 'utf8', timeout: 10000 });
   assert.equal(r.stdout.trim(), 'null null');
+});
+
+// Orca takes its home from the environment, not from a flag: without this, `--home X` would write into the real HOME.
+test('--home: the probe and the install both give Orca that folder as HOME and USERPROFILE', () => {
+  const home = tmp();
+  const other = tmp();
+  const seen = [];
+  try {
+    const run = (argv, timeout, env) => { seen.push(env); return { ok: false, out: '' }; };
+    const [cmd] = terminalCommands({ home, terminals: ['orca'], agents: ['claude'], network: {}, env: { PATH: '/p', HOME: other, GITHUB_TOKEN: 'x' }, find: () => '/p/orca', run });
+    assert.deepEqual(cmd.env, { HOME: home, USERPROFILE: home });
+    assert.deepEqual([seen[0].HOME, seen[0].USERPROFILE, seen[0].PATH, seen[0].GITHUB_TOKEN], [home, home, '/p', undefined], 'the probe: same home, no secrets');
+    // Through the engine, with the process HOME somewhere else: every Orca child sees --home.
+    const bin = fakeOrca(home);
+    const log = path.join(home, 'home.log');
+    fs.appendFileSync(path.join(bin, 'orca.js'), `require('node:fs').appendFileSync(${JSON.stringify(log)}, process.env.HOME + '|' + process.env.USERPROFILE + '\\n');\n`);
+    lay(home, installed(home));
+    const r = lean(home, ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca', '--no-core'], { bin, env: { HOME: other, USERPROFILE: other } });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+    assert.equal(lines.length, 2, 'probe and install');
+    assert.deepEqual([...new Set(lines)], [`${home}|${home}`]);
+  } finally { for (const d of [home, other]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('--uninstall of a `replace` row says where Orca put the original copy, once', () => {
+  const home = tmp();
+  try {
+    const rows = ['orca-cli', 'orchestration'].map((name) => {
+      const p = path.join(home, '.agents', 'skills', name);
+      fs.mkdirSync(p, { recursive: true });
+      return { kind: 'orca-skill', path: p, home, skill: name, action: 'replace', hash: digestPath(p) };
+    });
+    const backups = path.join(home, '.agents', '.orca-skill-backups');
+    fs.mkdirSync(backups);
+    const report = undo(rows, [home]);
+    assert.deepEqual(report.filter(([, p]) => p === backups), [['your original is in', backups]]);
+    assert.equal(report.filter(([what]) => what === 'removed').length, 2);
+    assert.ok(fs.existsSync(backups), 'the backup is never touched');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('orca missing: the skip row is not a failure, and no empty command is printed by the plan, the install or --doctor', () => {
+  const home = tmp();
+  try {
+    const bin = fakeOrca(home);
+    fs.rmSync(path.join(bin, win ? 'orca.cmd' : 'orca'));
+    const args = ['--agents', 'claude', '--tools', 'caveman', '--terminal', 'orca', '--no-core'];
+    for (const [name, extra] of [['plan', ['--dry-run']], ['install', []], ['verbose', ['--verbose']], ['doctor', ['--doctor']]]) {
+      const r = lean(home, name === 'doctor' ? extra : [...args, ...extra], { bin });
+      assert.doesNotMatch(r.stdout, /^\s*\$\s*$/m, `${name}: no blank command`);
+      if (name !== 'doctor') {
+        assert.match(r.stdout, /Orca skills skipped/, name);
+        assert.equal(r.status, 0, `${name}: ${r.stdout}\n${r.stderr}`);
+      }
+    }
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
