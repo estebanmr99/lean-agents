@@ -1,6 +1,6 @@
 # Security review before you install
 
-Paste the prompt below into the agent you already use (VS Code Copilot, Cursor, Claude Code, OpenCode, Copilot CLI) with this repository open. The agent checks lean-agents against your company's rules **before** anything is installed. The lists after the prompt are the reference it compares against.
+Paste the prompt below into the agent you already use (VS Code Copilot, Cursor, Claude Code, OpenCode, Antigravity) with this repository open. The agent checks lean-agents against your company's rules **before** anything is installed. The lists after the prompt are the reference it compares against.
 
 ## The prompt
 
