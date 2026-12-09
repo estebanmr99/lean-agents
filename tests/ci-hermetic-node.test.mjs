@@ -75,10 +75,12 @@ test('#811: the Windows step passes only the system variables a Windows Node nee
   assert.match(win, /# .*(SYSTEMROOT|Windows Node)/, 'a comment says why the variables are passed');
   // The machine's Node dirs and nvm are never on the list.
   assert.doesNotMatch(win, /NVM_HOME|NVM_SYMLINK|nodejs\\\\|Program Files\\\\nodejs/i);
-  // Git for Windows keeps git.exe in cmd and where.exe cannot read an MSYS path, so the Windows step keeps the job's
-  // own Windows PATH after its own, read from the environment by name (never echoed: the job holds secrets in env).
-  assert.match(win, /MSYS_ENV="\$MSYS_ENV\$\{MSYS_ENV:\+\$'\\n'\}PATH=\$\{PATH:-\}"/, 'the Windows PATH travels too');
-  assert.doesNotMatch(win, /echo .*\$(\{)?(PATH|MSYS_ENV)/, 'PATH is never echoed');
+  // Git for Windows keeps git.exe in cmd and where.exe cannot read an MSYS path, so the Windows step hands over the
+  // job's own PATH from `env`, in its Windows form. Nothing else from the job is passed, so no secret is logged.
+  assert.match(win, /grep -E '\^\([^']*\|PATH\|/, 'the Windows PATH travels too');
+  const allowed = ['SYSTEMROOT', 'windir', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'PATH', 'MSYS2_[A-Z_]+', 'MSYSTEM', 'MSYS'];
+  const names = /grep -E '\^\(([^)]*)\)/.exec(win)[1].replace(/\|=|=$/g, '').split('|');
+  assert.deepEqual(names, allowed, 'only the system variables and PATH');
   // Without node_modules the unit gate measured nothing, so the job installs them first.
   assert.ok(ci.indexOf('- run: npm ci') > 0 && ci.indexOf('- run: npm ci') < ci.indexOf('Unit gate (npm test)'), 'npm ci runs before the unit gate');
   assert.match(step(ci, 'Unit gate (npm test)').run, /^npm test$/m);
