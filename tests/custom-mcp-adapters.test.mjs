@@ -152,13 +152,15 @@ test('#730 claude: --update replans a changed team server as a refresh (remove) 
 // add never runs. A stub `claude` on PATH fails the remove and records the add-json it is given.
 test('#730 claude: --update still adds the server when the refresh remove fails', () => {
   const h = tmp(test);
-  const bin = j(h, 'bin');
+  // A bin folder at the temp root: on Windows the home path holds a short user name, which some shim quotes wrongly.
+  const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
   fs.mkdirSync(bin, { recursive: true });
   const log = j(h, 'claude-calls.log');
-  const script = `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncase "$1 $2" in\n  "mcp get") exit 0 ;;\n  "mcp remove") echo "No MCP server found with name: $5" >&2; exit 1 ;;\n  "mcp add-json") exit 0 ;;\nesac\nexit 0\n`;
+  const script = `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncase "$1 $2" in\n  "mcp remove") echo "No MCP server found with name: $5" >&2; exit 1 ;;\nesac\nexit 0\n`;
   fs.writeFileSync(j(bin, 'claude'), script, { mode: 0o755 });
-  // Windows resolves `claude` to claude.cmd: the same log and failing remove.
-  fs.writeFileSync(j(bin, 'claude.cmd'), ['@echo off', `echo %*>>${JSON.stringify(log).slice(1, -1)}`, 'if "%1 %2"=="mcp remove" ( echo No MCP server found with name: %5 1>&2 & exit /b 1 )', 'exit /b 0', ''].join('\r\n'));
+  // Windows resolves `claude` to claude.cmd: the same log and failing remove. The arg loop filters the JSON instead of
+  // matching it, so the quoting of the add-json argument cannot decide the exit code.
+  fs.writeFileSync(j(bin, 'claude.cmd'), ['@echo off', `echo %*>>${JSON.stringify(log).slice(1, -1)}`, '(echo %*)|findstr /c:"mcp remove" >nul && ( echo No MCP server found with name: team 1>&2 & exit /b 1 )', 'exit /b 0', ''].join('\r\n'));
   const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   const runLean = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
   writeJson(defaultFile(h), TEAM(['--v1']));
