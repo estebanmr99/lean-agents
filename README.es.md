@@ -57,6 +57,20 @@ npx lean-agents@latest --remove-tools caveman
 npx lean-agents@latest --project . --tools serena
 ```
 
+### Servidores MCP propios
+
+Pon los servidores del equipo en `~/.config/lean-agents/custom.json` (`$XDG_CONFIG_HOME/lean-agents/` si defines esa variable), o pasa `--custom-file <ruta>`. El archivo es un objeto con un array `servers`; `name` y `command` son obligatorios, `args` y `env` opcionales:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+Cada valor de `env` debe ser una referencia `${VAR}`: el secreto se queda en tu shell y nunca se escribe en la configuración de un cliente ni se imprime. `serena`, `playwright`, `playwright-extension` y `context-mode` son nombres reservados. Cada servidor llega a cada agente en su formato; `--update` actualiza las entradas que escribió lean-agents, `--uninstall` borra solo esas, y `--doctor` nombra cada una por agente. Si falta el archivo por defecto no pasa nada; uno inválido detiene la ejecución antes de escribir nada.
+
 ## Qué obtienes
 
 ```mermaid
@@ -162,6 +176,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--uninstall` | Deshace cada edición de archivo y comando que aplicó lean-agents |
 | `--doctor` | Revisa la instalación, informa los harnesses, shims rotos en Windows, plugins 1.x sobrantes y drift de pins |
 | `--no-mcp` | Con `--doctor`: no ejecuta `mcp list` ni `opencode debug config` (ambos arrancan tus servidores MCP) ni `npx codeburn`; esas filas dicen skipped |
+| `--custom-file <ruta>` | Servidores MCP de equipo o propios para todos los agentes, desde un archivo JSON (por defecto: `~/.config/lean-agents/custom.json`, opcional). Cada entrada es `name`, `command`, `args`, `env`; escribe los secretos como `${VAR}`: lean-agents pasa el nombre y nunca lee el valor |
 | `--usage` | Imprime los créditos restantes de GitHub Copilot (una llamada `gh`, sin usar el modelo) |
 | `--version` | Imprime la versión de lean-agents |
 | `--home <dir>` | Usa otra carpeta como home (útil para probar sin riesgo) |

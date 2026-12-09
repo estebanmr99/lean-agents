@@ -57,6 +57,20 @@ npx lean-agents@latest --remove-tools caveman
 npx lean-agents@latest --project . --tools serena
 ```
 
+### Custom MCP servers
+
+Put team MCP servers in `~/.config/lean-agents/custom.json` (`$XDG_CONFIG_HOME/lean-agents/` when set), or pass `--custom-file <path>`. The file is one object with a `servers` array; `name` and `command` are required, `args` and `env` optional:
+
+```json
+{
+  "servers": [
+    { "name": "zephyr", "command": "zephyr-mcp", "args": ["--stdio"], "env": { "ZEPHYR_TOKEN": "${ZEPHYR_TOKEN}" } }
+  ]
+}
+```
+
+Every `env` value must be a `${VAR}` reference: the secret stays in your shell and is never written to a client config or printed. `serena`, `playwright`, `playwright-extension` and `context-mode` are reserved names. Each server reaches every selected agent in that agent's format; `--update` refreshes entries lean-agents wrote, `--uninstall` removes only those, and `--doctor` names each one per agent. A missing default file is fine; a bad one stops the run before anything is written.
+
 ## What you get
 
 ```mermaid
@@ -162,6 +176,7 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
 | `--no-mcp` | With `--doctor`: run no `mcp list` or `opencode debug config` (both start your MCP servers) and no `npx codeburn`; those rows say skipped |
+| `--custom-file <path>` | Team or custom MCP servers to add for every agent, from a JSON file (default: `~/.config/lean-agents/custom.json`, optional). Each entry is `name`, `command`, `args`, `env`; write secrets as `${VAR}`, lean-agents passes the name through and never reads the value |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
