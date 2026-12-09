@@ -57,15 +57,27 @@ export const which = (bin, env = process.env) => whereAll(bin, env)[0] ?? null;
 // For callers that must probe a PATH they were handed (#728). This Node's `/bin/sh` answers `command -v` from its own search rather
 // than `env`'s PATH, and env-less it falls back to its executable's folder, so the answer is kept only when `env`'s PATH holds it.
 // `where.exe` prints Windows paths whatever host this runs on, so both sides use the same path grammar as the output (#728).
-export const whereFirstIn = (found, env, win = isWin) => {
+// A match comes back in the PATH entry's own spelling: it may be 8.3 short (`RUNNER~1`) where `where.exe` prints long (#630).
+export const whereFirstIn = (found, env, win = isWin, realpath = fs.realpathSync.native) => {
   const given = Object.keys(env ?? {}).find((k) => k.toLowerCase() === 'path');
   if (!found || !given) return found;
   const P = win ? path.win32 : path;
-  const norm = (d) => { const s = d.replace(/[\\/]+$/, ''); return win ? s.toLowerCase() : s; };
-  const dirs = String(env[given]).split(win ? ';' : path.delimiter).filter(Boolean);
-  return dirs.some((d) => norm(P.dirname(found)) === norm(d)) ? found : null;
+  const norm = (d) => {
+    let s = d;
+    if (win) try { s = realpath(d); } catch { /* no such folder: compare it as written */ }
+    s = s.replace(/[\\/]+$/, '');
+    return win ? s.toLowerCase() : s;
+  };
+  const dirs = String(env[given]).split(win ? ';' : path.delimiter).filter(Boolean).map((d) => d.replace(/^"|"$/g, ''));
+  const want = norm(P.dirname(found));
+  const dir = dirs.find((d) => norm(d) === want);
+  return dir ? P.join(dir, P.basename(found)) : null;
 };
-export const whereFirst = (bin, env) => whereFirstIn(whereAll(bin, env)[0] ?? null, env);
+// A handed-in env without PATHEXT would give `where.exe` no extensions to try for `orca` -> `orca.cmd`.
+export const whereFirst = (bin, env) => {
+  const full = isWin && env && envValue(env, 'PATHEXT') === undefined ? { ...env, PATHEXT: '.COM;.EXE;.BAT;.CMD' } : env;
+  return whereFirstIn(whereAll(bin, full)[0] ?? null, full);
+};
 
 // Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
 // the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates

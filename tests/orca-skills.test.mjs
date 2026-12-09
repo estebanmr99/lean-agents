@@ -136,7 +136,7 @@ test('orca skills install: --force only when the dry run says the shared copy is
   // `find: whereFirst` asks the PATH given (a bare `sh` lets libuv's own search win, #728).
   // Every planned row that runs `orca skills install`; the forced migration is the one whose argv carries --force.
   // Only the steps that run `orca` itself (the plan's first word); the Skills CLI rows (`npx … skills`) are not Orca's.
-  const argv = (e, { find } = {}) => terminalCommands({ ...base, env: e, ...(find && { find, exists: () => false }) }).filter((c) => /[\\/]orca(\.exe|\\.cmd)?$/.test(c.run.flat()[0] ?? '') || c.run.flat()[0] === 'orca').map((c) => c.run.flat().filter((a) => a === '--force'));
+  const argv = (e, { find } = {}) => terminalCommands({ ...base, env: e, ...(find && { find, exists: () => false }) }).filter((c) => /[\\/]orca(\.exe|\.cmd)?$/.test(c.run.flat()[0] ?? '') || c.run.flat()[0] === 'orca').map((c) => c.run.flat().filter((a) => a === '--force'));
   const leave = (h) => ({ plan: { scope: 'global', skills: [{ name: 'orca-cli', ops: [{ path: path.join(h, '.agents', 'skills', 'orca-cli'), kind: 'leave' }] }] } });
   try {
     fs.mkdirSync(path.join(home, '.agents', 'skills', 'orca-cli'), { recursive: true });
@@ -217,7 +217,7 @@ test('install records what Orca wrote; --uninstall takes back only the copies no
     ]).sort(), 'every write and link the install printed is recorded under HOME');
     for (const f of files) assert.ok(f.hash, `${f.path} has a digest`);
     const link = files.find((f) => f.path.endsWith(path.join('.claude', 'skills', 'orca-cli')));
-    assert.equal(link.hash, `link:${path.join(home, '.agents', 'skills', 'orca-cli')}`, 'a link is recorded by its target, never followed');
+    assert.equal(link.hash.replace(/[\\/]$/, ''), `link:${path.join(home, '.agents', 'skills', 'orca-cli')}`, 'a link is recorded by its target, never followed');
     assert.deepEqual(state(home).commands.filter((c) => c.tool === 'orca').flatMap((c) => c.undo), [], 'no undo command: the file rows do it');
     assert.ok(!fs.existsSync(path.join(home, '.agents', '.orca-skill-backups')), 'nothing was forced, nothing was backed up');
 
@@ -364,4 +364,12 @@ test('orca missing: the skip row is not a failure, and no empty command is print
       }
     }
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// Windows CI: PATH spells the temp folder in 8.3 short form, `where.exe` prints the long one. Simulated on any host.
+test('whereFirstIn win32: a PATH entry in 8.3 short form holds the long path `where.exe` prints', () => {
+  const env = { Path: 'D:\\tmp\\RUNNER~1\\bin;C:\\Windows', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  const realpath = (p) => p.replace('RUNNER~1', 'runneradmin');
+  assert.equal(whereFirstIn('D:\\tmp\\runneradmin\\bin\\orca.cmd', env, true, realpath), 'D:\\tmp\\RUNNER~1\\bin\\orca.cmd', 'found, in the PATH\'s own spelling');
+  assert.equal(whereFirstIn('D:\\tmp\\someone\\bin\\orca.cmd', env, true, realpath), null, 'another folder is still not an answer');
 });
