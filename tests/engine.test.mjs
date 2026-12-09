@@ -1561,7 +1561,9 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
     ]);
     for (const c of skills) {
       assert.equal(c.filesOnly, true);
-      assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v2\.5\.0$/);
+      // The release tag follows package.json, so bumping the version never leaves this test stale.
+      const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+      assert.equal(c.run[0][4], `estebanmr99/lean-agents#v${version}`);
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);
