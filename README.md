@@ -176,7 +176,6 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | `--uninstall` | Undo every file edit and command lean-agents applied |
 | `--doctor` | Check config health, report harnesses, broken Windows MCP shims, leftover 1.x plugins, and pin drift |
 | `--no-mcp` | With `--doctor`: run no `mcp list` or `opencode debug config` (both start your MCP servers) and no `npx codeburn`; those rows say skipped |
-| `--custom-file <path>` | Team or custom MCP servers to add for every agent, from a JSON file (default: `~/.config/lean-agents/custom.json`, optional). Each entry is `name`, `command`, `args`, `env`; write secrets as `${VAR}`, lean-agents passes the name through and never reads the value |
 | `--usage` | Print GitHub Copilot credits left (one `gh` call, no model request) |
 | `--version` | Print the lean-agents version |
 | `--home <dir>` | Target an alternate home directory (great for testing safely) |
