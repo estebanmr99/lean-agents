@@ -12,6 +12,7 @@ export const STEPS = [
   { name: 'check-private', cmd: 'bash', args: ['scripts/check-private.sh'], needs: 'bash', posixOnly: true },
   { name: 'shellcheck', cmd: 'shellcheck', args: ['install.sh', 'scripts/*.sh', 'tests/*.sh'], needs: 'shellcheck' },
   { name: 'changelog', cmd: null, args: ['scripts/changelog.mjs', '--check'], needs: 'node' },
+  { name: 'check-claims', cmd: null, args: ['scripts/check-claims.mjs'], needs: 'node' },
   { name: 'check-stale', cmd: null, args: ['scripts/check-stale.mjs'], needs: 'node' },
   { name: 'test', cmd: null, args: ['scripts/run-tests.mjs'], needs: 'node' },
 ];
