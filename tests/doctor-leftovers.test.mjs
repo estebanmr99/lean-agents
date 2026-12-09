@@ -75,7 +75,7 @@ test('plugins/gsd-core.js is an error: it stops OpenCode from starting', () => {
   assert.equal(rows[0].status, 'error');
   assert.match(rows[0].detail, /stops OpenCode from starting/);
   assert.ok(fs.existsSync(plugin));
-  assert.deepEqual(staleLeftovers({ home }), [{ tool: 'legacy GSD Core', path: plugin, breaks: true }]);
+  assert.deepEqual(staleLeftovers({ home }), [{ tool: 'GSD', path: plugin, breaks: true }]);
   fs.rmSync(home, { recursive: true, force: true });
 });
 

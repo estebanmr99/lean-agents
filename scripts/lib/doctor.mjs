@@ -181,7 +181,7 @@ function checkInventory({ home, exec, run, env, platform, fsx, state, launch }, 
     const launch = { ...m.launch, nodeVersion };
     const v = classify(launch, m.pin);
     // #782: a repo file the team shares runs on each teammate's own Node, so this machine's Node is a note; home-level
-    // files stay strict. VS Code writes the project one to <repo>/.vscode/mcp.json; the Copilot harness reads <repo>/.mcp.json.
+    // files stay strict. VS Code writes the project one to <repo>/.vscode/mcp.json, Copilot CLI reads <repo>/.mcp.json.
     const anyNode = /(^|[\\/])\.vscode[\\/]mcp\.json$|(^|[\\/])\.mcp\.json$/.test(m.file);
     const status = v.status === 'wrong-node' ? (anyNode ? 'note' : 'error') : v.status === 'unknown' ? 'note' : 'ok';
     const where = `${m.client} mcp ${m.name}`;
@@ -728,7 +728,7 @@ function staleLeftoverRows({ home, platform, fsx, rows }, add) {
     const list = [...groups].map(([key, ps]) => (ps.length > 1 ? `${homeRel(key, home, platform)} (${ps.length})` : homeRel(ps[0], home, platform))).join(', ');
     const broken = mine.find((x) => x.breaks);
     const detail = `${broken ? `${homeRel(broken.path, home, platform)} stops OpenCode from starting. ` : ''}left on disk: ${list}. Fix: check they are not your own, then delete by hand; lean-agents never deletes them`;
-    const item = tool === 'oh-my-openagent' ? tool : tool === 'legacy GSD Core' ? 'leftover GSD' : `leftover ${tool}`;
+    const item = tool === 'oh-my-openagent' ? tool : `leftover ${tool}`;
     const row = rows.find((r) => r.item === item);
     if (row) row.detail += `; ${detail}`;
     else add(item, broken ? 'error' : 'note', detail);

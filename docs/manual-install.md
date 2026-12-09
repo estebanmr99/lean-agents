@@ -61,6 +61,17 @@ Windows without winget: download `rtk-x86_64-pc-windows-msvc.zip` from the [RTK 
 
 Linux without Homebrew: download `rtk-<arch>-unknown-linux-musl.tar.gz` from the [RTK releases](https://github.com/rtk-ai/rtk/releases) and extract `rtk` into `~/.local/bin`.
 
+Antigravity CLI:
+
+| Tool | Antigravity CLI |
+| --- | --- |
+| Rules | Copy to `~/.gemini/config/rules/` |
+| Subagents | `~/.gemini/config/agents/<name>.md` with `subagent: true` |
+| RTK | `rtk init -g --agent antigravity` |
+| Context Mode | not supported by Context Mode 2 |
+| Serena, Playwright | `mcpServers` in `~/.gemini/config/mcp_config.json` |
+| Caveman | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a antigravity-cli -g -y` |
+
 Add `.serena/` to your global git ignore (`~/.config/git/ignore`).
 
 ## 5. Strict privacy

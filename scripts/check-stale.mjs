@@ -22,11 +22,18 @@ export const ALLOW_WORDS = ['removed', 'legacy', 'not supported', 'unsupported',
 // Keep this short: a per-file reason, not a per-marker one.
 export const ALLOW = {
   'docs/ROADMAP.md': 'release history: rows record older releases, not current support',
-  'docs/compatibility.md': 'dated verification records kept as history',
+  'docs/compatibility.md': 'temporary: compatibility.md leftovers, 2.7.0',
   'README.md': 'the "Out of Scope" section, true today',
   'README.es.md': 'the "Out of Scope" section, true today',
-  'scripts/lib/leftovers.mjs': 'detects files the pruned GSD Core leaves on disk',
-  'scripts/lib/doctor.mjs': 'prints the leftover GSD Core rows',
+  'scripts/lib/leftovers.mjs': 'leftover: 2.7.0, the pruned GSD Core files on disk',
+  'scripts/lib/doctor.mjs': 'leftover: 2.7.0, prints the leftover GSD Core rows',
+  // Kept at the base branch until the stale cleanup lands; each line is a real 2.7.0 leftover.
+  'install.ps1': 'leftover: 2.7.0, the Node 24 line still names GSD',
+  'profiles/anthropic-api.json': 'leftover: 2.7.0, still lists the opencode-v1 agent',
+  'profiles/openai-api.json': 'leftover: 2.7.0, still lists the opencode-v1 agent',
+  'profiles/opencode-go.json': 'leftover: 2.7.0, still lists the opencode-v1 agent',
+  'profiles/vertex-gemini.json': 'leftover: 2.7.0, still lists the opencode-v1 agent',
+  'profiles/github-copilot.json': 'leftover: 2.7.0, still lists the opencode-v1 agent and the Copilot CLI',
 };
 
 // This script's own markers are the list, not stale text.

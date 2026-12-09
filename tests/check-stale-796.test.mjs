@@ -51,24 +51,24 @@ test('check-stale: the real repo passes', () => {
   assert.deepEqual(check(process.cwd()), []);
 });
 
-test('check-stale: the script exits 0 on this repo and names file:line of a new hit (restored after)', () => {
+test('check-stale: the script exits 0 on this repo and names file:line of a new hit (in a temp git repo)', () => {
   const script = path.join(process.cwd(), 'scripts', 'check-stale.mjs');
   assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0);
-  // A new marker in an untracked docs file is not indexed, so the hit goes to a tracked one and is undone at once.
-  const file = path.join(process.cwd(), 'docs', 'SPEC.md');
-  const before = fs.readFileSync(file, 'utf8');
-  const tail = before.endsWith('\n') ? before : `${before}\n`;
-  const line = tail.split('\n').length;
+  // The probe runs in a throwaway git repo: the real tree is never written to.
+  const dir = tmp();
   try {
-    fs.writeFileSync(file, `${tail}Install it into Copilot CLI today.\n`);
-    const r = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    fs.mkdirSync(path.join(dir, 'docs'));
+    fs.writeFileSync(path.join(dir, 'docs', 'intro.md'), '# Intro\n');
+    const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).status, 0, args.join(' '));
+    git('init', '-q');
+    git('add', 'docs/intro.md');
+    assert.equal(spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' }).stdout.trim(), 'no stale markers', 'clean repo exits 0');
+    fs.writeFileSync(path.join(dir, 'docs', 'intro.md'), '# Intro\nInstall it into Copilot CLI today.\n');
+    const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
     assert.equal(r.status, 1);
-    assert.ok(r.stdout.split('\n').includes(`docs/SPEC.md:${line}: Copilot CLI`), r.stdout);
-  } finally {
-    fs.writeFileSync(file, before);
-  }
-  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the probe file was restored');
-  assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'restored and green');
+    assert.ok(r.stdout.split('\n').includes('docs/intro.md:2: Copilot CLI'), r.stdout);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'this repo is still green');
 });
 
 test('check-stale: no git repository is an error, not a pass', () => {
