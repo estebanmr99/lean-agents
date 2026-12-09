@@ -25,7 +25,8 @@ function writeRaw(file, text) {
 }
 
 function lean(h, args) {
-  const env = { PATH: path.dirname(process.execPath), HOME: h };
+  // Full env minus the real HOME, like tests/adhd.test.mjs: the engine still needs PATH and NVM_DIR.
+  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config') };
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
 }
 
@@ -186,4 +187,60 @@ test('rejects unknown keys on a server and at the top level', async () => {
   const h3 = home();
   writeJson(defaultFile(h3), { $schema: 'https://example.invalid/custom-mcp.json', servers: [{ name: 'a', command: 'c' }] });
   assert.equal(loadCustomMcp({ home: h3 }).length, 1, '$schema is allowed');
+});
+
+// HIGH: --doctor, --remove-tools and --remove-agents are recovery commands; a bad team file must not block them.
+test('a malformed custom file does not block --doctor or --remove-tools', async () => {
+  const h = home();
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'serena']);
+  assert.equal(r0.status, 0, r0.stderr);
+  writeRaw(defaultFile(h), '{ "servers": [ { "name": "a", "command": "c" } ');
+  const doctor = lean(h, ['--doctor', '--no-mcp']);
+  assert.equal(doctor.status, 0, doctor.stderr);
+  assert.doesNotMatch(doctor.stderr, /not valid JSON/);
+  const remove = lean(h, ['--remove-tools', 'serena', '--yes', '--no-exec']);
+  assert.equal(remove.status, 0, remove.stderr);
+  assert.doesNotMatch(remove.stderr, /not valid JSON/);
+});
+
+test('a malformed custom file does not block --remove-agents', async () => {
+  const h = home();
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude,cursor']);
+  assert.equal(r0.status, 0, r0.stderr);
+  writeRaw(defaultFile(h), '{ "servers": [ { "name": "a", "command": "c" } ');
+  const r = lean(h, ['--remove-agents', 'cursor', '--yes', '--no-exec']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /not valid JSON/);
+});
+
+// LOW: jsonc-parser gives `__proto__` a real prototype; it must never pass as a field.
+test('rejects __proto__ in env and in a server entry', async () => {
+  const { loadCustomMcp } = await loader();
+  const h1 = home();
+  writeRaw(defaultFile(h1), '{ "servers": [ { "name": "a", "command": "c", "env": { "__proto__": "x" } } ] }');
+  assert.throws(() => loadCustomMcp({ home: h1 }), /__proto__/, 'env');
+  const h2 = home();
+  writeRaw(defaultFile(h2), '{ "servers": [ { "name": "a", "command": "c", "__proto__": { "evil": true } } ] }');
+  assert.throws(() => loadCustomMcp({ home: h2 }), /__proto__/, 'server');
+});
+
+// LOW: the parse error text comes from jsonc-parser's printParseErrorCode, not a guess from a numeric code.
+test('names the jsonc parse error in the malformed JSON message', async () => {
+  const { loadCustomMcp } = await loader();
+  const h = home();
+  writeRaw(defaultFile(h), '{ "servers": [ { "name": "a" "command": "c" } ] }');
+  assert.throws(() => loadCustomMcp({ home: h }), /commaexpected/i, 'missing comma');
+});
+
+// LOW: an empty --mcp-file is a mistake, not a request for the default file.
+test('rejects an empty --mcp-file value', async () => {
+  const { loadCustomMcp } = await loader();
+  assert.throws(() => loadCustomMcp({ home: home(), file: '' }), /empty/);
+  const h = home();
+  writeJson(defaultFile(h), { servers: [{ name: 'a', command: 'c' }] });
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--mcp-file', '']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /empty/);
+  // The engine must not resolve '' to the working directory and then read it.
+  assert.doesNotMatch(r.stderr, /EISDIR/);
 });

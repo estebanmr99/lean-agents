@@ -127,7 +127,7 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--mcp-file': o.mcpFile = path.resolve(next()); break;
+      case '--mcp-file': o.mcpFile = next(); if (!o.mcpFile.trim()) throw new Error('--mcp-file needs a path: the value is empty'); o.mcpFile = path.resolve(o.mcpFile); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -491,8 +491,6 @@ async function choose(o, saved) {
 }
 
 function buildPlan(o) {
-  // A bad custom file stops the run here, before anything is written (#730). Values stay as "${VAR}".
-  o.customMcp = loadCustomMcp({ home: o.home, file: o.mcpFile });
   if (o.project) {
     const r = projectPlan(ROOT, o.project, o);
     return { planned: plan(r.actions, writeRoots(o), readState(o.home)?.files), commands: r.commands, warnings: [] };
@@ -734,6 +732,9 @@ async function install(o) {
     console.log(`Note: your saved setup is ${prior.agents.join(', ')} with profile ${prior.profile ?? 'none'}; this run changes it. To keep it, use --update, or --add-tools a,b to add tools.`);
   }
 
+  // #730: only install and update read the team file, so a bad one stops the run before anything is written while
+  // --doctor, --remove-tools and --remove-agents (planFor) keep working. Values stay as "${VAR}".
+  o.customMcp = loadCustomMcp({ home: o.home, file: o.mcpFile });
   const { planned, commands: agentCommands, warnings = [] } = buildPlan(o);
   for (const w of warnings) (o.json ? console.error : console.log)(tilde(w, o.home));
   const harnesses = o.exec ? detectHarnesses({ home: o.home, state: saved?.harnesses, system: o.home === REAL_HOME }) : (saved?.harnesses ?? {});
