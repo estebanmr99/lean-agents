@@ -146,7 +146,7 @@ const stubClaude = (h, { failRemove = false } = {}) => {
   const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` };
   return {
     log,
-    run: (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env }),
+    run: (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env, windowsHide: true }),
     // The record the engine itself saved: what the next --update matches (state.json keeps no `run`).
     calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).map((l) => l.replaceAll('"', '')) : []),
   };
@@ -286,7 +286,8 @@ test('#730 vscode-copilot: an env ref inside an argument also becomes ${env:VAR}
 // every expected path below comes from the same helpers the engine uses (`vscodeUserDir`, `copilotHarnessFile`).
 function lean(h, args) {
   const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), APPDATA: j(h, 'AppData', 'Roaming'), LOCALAPPDATA: j(h, 'AppData', 'Local'), TEAM_TOKEN: SECRET, ...FAST };
-  return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
+  // windowsHide: without it a console window is created for each run, which the CI runner does not allow.
+  return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env, windowsHide: process.platform === 'win32' });
 }
 
 const defaultFile = (h) => j(h, '.config', 'lean-agents', 'custom.json');
