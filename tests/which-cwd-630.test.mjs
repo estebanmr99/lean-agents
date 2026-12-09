@@ -70,7 +70,7 @@ test('win32: a copilot.cmd in the cwd that is also on PATH is returned', winOnly
   assert.equal(s.status, 0, s.err);
   const got = JSON.parse(s.out);
   assert.ok(got);
-  assert.equal(path.win32.dirname(fs.realpathSync.native(got)).toLowerCase(), fs.realpathSync.native(s.here).toLowerCase());
+  assert.equal(path.win32.dirname(fs.realpathSync.native(got)).toLowerCase(), here.toLowerCase());
 });
 
 test('win32: spawnFor runs a bare .cmd from PATH, not the copy in the cwd', winOnly, () => {
