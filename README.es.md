@@ -97,11 +97,11 @@ Agrega tus propias reglas donde las lee cada agente:
 - `dcp`: Dynamic Context Pruning para OpenCode 2 (poda salida vieja de herramientas durante la sesión; se omite sin `opencode-v2`).
 - `codeburn`: panel local de gasto de tokens, se ejecuta a demanda con `npx codeburn` (versión fijada; `--doctor` comprueba que arranca).
 - `egm` (experimental, sin prueba real en CI; no entra en `--all-tools`): plugin fijado para Claude Code (Apache-2.0); la instalación en Antigravity queda como nota manual hasta poder fijarla.
-- `lean-team`: skill compartido para coordinar workers con pruebas (comandos y resultados) y revisiones con contexto nuevo; incluido en `--all-tools`.
+- `lean-team`: skill compartido que guía a los agentes (subagentes del harness por defecto; Orca solo si lo pides) en tareas pequeñas con pruebas de comando y código de salida y una revisión del diff de alta señal; es guía para el agente, no puertas obligatorias; incluido en `--all-tools`.
 
 ### Orquestar un equipo
 
-Elige `--tools lean-team` (o `--all-tools`) y dile al agente que iniciaste **“start as orchestrator”** o **“orchestrate this.”** Ese agente coordina a los workers; usa Orca si está disponible y, si no, los subagentes del harness. El roster está en `$XDG_CONFIG_HOME/lean-agents/team.json`, o en `~/.config/lean-agents/team.json` si `XDG_CONFIG_HOME` no está definido; cambia `orchestrator` por una entrada de `orchestratorAlternatives` y luego inicia una sesión nueva con ese agente/modelo para cambiar de orquestador. `--uninstall` elimina el roster solo si sus valores gestionados no cambiaron.
+Elige `--tools lean-team` (o `--all-tools`) y dile al agente que iniciaste **“start as orchestrator”** o **“orchestrate this.”** Ese agente coordina a los workers: subagentes del harness por defecto; Orca es opcional y se usa solo si lo pides. Estas reglas son guía para el agente, no puertas que el instalador o CI impongan; las puertas de merge duras siguen en tus propios checks de CI requeridos. El roster está en `$XDG_CONFIG_HOME/lean-agents/team.json`, o en `~/.config/lean-agents/team.json` si `XDG_CONFIG_HOME` no está definido; cambia `orchestrator` por una entrada de `orchestratorAlternatives` y luego inicia una sesión nueva con ese agente/modelo para cambiar de orquestador. `--uninstall` elimina el roster solo si sus valores gestionados no cambiaron.
 
 `lean-team` usa el método elefante/goldfish de [EGM de Google](https://github.com/google/elephant-goldfish-model) y la [charla de Lauren Tan](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine); sus pautas de simplicidad y cambios quirúrgicos también parafrasean las [guías de Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (sin licencia; no se copió texto).
 
