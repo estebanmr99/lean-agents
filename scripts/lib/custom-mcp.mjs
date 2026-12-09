@@ -7,7 +7,8 @@ import { parse, parseTree, printParseErrorCode } from 'jsonc-parser';
 
 export const CUSTOM_MCP_FILE = path.join('.config', 'lean-agents', 'custom-mcp.json');
 // Names lean-agents owns itself; taking one would collide with a managed entry in every client.
-export const BUILTIN_MCP_NAMES = ['serena', 'playwright', 'playwright-extension', 'context-mode'];
+// Same core/mcp.json the doctor reads, so the two lists cannot drift.
+export const BUILTIN_MCP_NAMES = Object.keys(JSON.parse(fs.readFileSync(new URL('../../core/mcp.json', import.meta.url), 'utf8')).servers);
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // 730b writes env keys as flags, TOML keys or config keys: keep them shell-variable shaped.
@@ -64,7 +65,7 @@ export function loadCustomMcp({ home, file } = {}) {
   const errors = [];
   const raw = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length) fail(target, `not valid JSON: ${printParseErrorCode(errors[0].error)} at offset ${errors[0].offset}`);
-  const at = errors.length ? null : findProto(parseTree(text, [], { allowTrailingComma: true, disallowComments: false }));
+  const at = findProto(parseTree(text, [], { allowTrailingComma: true, disallowComments: false }));
   if (at) fail(target, `a "__proto__" key is not allowed (at ${at})`);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(target, 'the file must be an object with a "servers" array');
   const top = Object.keys(raw).find((k) => !TOP_KEYS.includes(k));

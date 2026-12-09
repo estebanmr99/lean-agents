@@ -127,7 +127,7 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--mcp-file': o.mcpFile = next(); if (!o.mcpFile.trim()) throw new Error('--mcp-file needs a path: the value is empty'); o.mcpFile = path.resolve(o.mcpFile); break;
+      case '--mcp-file': o.mcpFile = next() ?? ''; if (!o.mcpFile.trim()) throw new Error('--mcp-file needs a path: the value is empty'); o.mcpFile = path.resolve(o.mcpFile); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;

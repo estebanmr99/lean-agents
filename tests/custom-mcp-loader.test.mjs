@@ -195,9 +195,10 @@ test('a malformed custom file does not block --doctor or --remove-tools', async 
   const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'serena']);
   assert.equal(r0.status, 0, r0.stderr);
   writeRaw(defaultFile(h), '{ "servers": [ { "name": "a", "command": "c" } ');
+  // Not `status === 0`: --doctor exits 1 on any error row (e.g. a missing claude CLI), which depends on PATH.
   const doctor = lean(h, ['--doctor', '--no-mcp']);
-  assert.equal(doctor.status, 0, doctor.stderr);
-  assert.doesNotMatch(doctor.stderr, /not valid JSON/);
+  assert.match(doctor.stdout, /lean-agents\s+v\d/, doctor.stderr);
+  assert.doesNotMatch(doctor.stdout + doctor.stderr, /not valid JSON/);
   const remove = lean(h, ['--remove-tools', 'serena', '--yes', '--no-exec']);
   assert.equal(remove.status, 0, remove.stderr);
   assert.doesNotMatch(remove.stderr, /not valid JSON/);
@@ -243,4 +244,31 @@ test('rejects an empty --mcp-file value', async () => {
   assert.match(r.stderr, /empty/);
   // The engine must not resolve '' to the working directory and then read it.
   assert.doesNotMatch(r.stderr, /EISDIR/);
+});
+
+// MEDIUM: a flag with no value must reach the friendly error, not a TypeError from .trim() on undefined.
+test('--mcp-file as the last argument reports the missing path', async () => {
+  const h = home();
+  const r = lean(h, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude', '--mcp-file']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--mcp-file needs a path/);
+  assert.doesNotMatch(r.stderr, /TypeError|cannot read/i);
+});
+
+// LOW: BUILTIN_MCP_NAMES must match the servers in core/mcp.json, the list doctor checks against.
+test('BUILTIN_MCP_NAMES matches the built-in servers in core/mcp.json', async () => {
+  const { BUILTIN_MCP_NAMES } = await loader();
+  const core = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'mcp.json'), 'utf8')).servers;
+  assert.deepEqual([...BUILTIN_MCP_NAMES].sort(), Object.keys(core).sort());
+});
+
+// LOW: --uninstall is a recovery command too; a malformed team file must not block it.
+test('a malformed custom file does not block --uninstall', async () => {
+  const h = home();
+  const r0 = lean(h, ['--yes', '--no-exec', '--agents', 'claude']);
+  assert.equal(r0.status, 0, r0.stderr);
+  writeRaw(defaultFile(h), '{ "servers": [ { "name": "a", "command": "c" } ');
+  const r = lean(h, ['--uninstall', '--yes', '--no-exec']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /not valid JSON/);
 });
