@@ -39,7 +39,7 @@ test('normalizes { name, command, args, env } and fills defaults', async () => {
     { name: 'm365', command: 'm365', args: ['mcp'] },
     { name: 'confluence', command: 'relay', env: { TOKEN: '${CONFLUENCE_TOKEN}' } },
   ] });
-  assert.deepEqual(loadCustomMcp({ home: h }), [
+  assert.deepEqual(loadCustomMcp({ home: h }).servers, [
     { name: 'm365', command: 'm365', args: ['mcp'], env: {} },
     { name: 'confluence', command: 'relay', args: [], env: { TOKEN: '${CONFLUENCE_TOKEN}' } },
   ]);
@@ -47,7 +47,7 @@ test('normalizes { name, command, args, env } and fills defaults', async () => {
 
 test('a missing default file is a no-op', async () => {
   const { loadCustomMcp } = await loader();
-  assert.deepEqual(loadCustomMcp({ home: home() }), []);
+  assert.deepEqual(loadCustomMcp({ home: home() }), { servers: [], skills: [] });
 });
 
 // The default file follows XDG_CONFIG_HOME when it is set (#730): <config>/lean-agents/custom.json.
@@ -59,7 +59,7 @@ test('the default file lives under XDG_CONFIG_HOME when it is set', async () => 
   try {
     assert.equal(customMcpFile(h), path.join(h, 'xdg', 'lean-agents', 'custom.json'));
     writeJson(path.join(h, 'xdg', 'lean-agents', 'custom.json'), { servers: [{ name: 'zephyr', command: 'zephyr-mcp' }] });
-    assert.deepEqual(loadCustomMcp({ home: h }).map((s) => s.name), ['zephyr']);
+    assert.deepEqual(loadCustomMcp({ home: h }).servers.map((s) => s.name), ['zephyr']);
   } finally {
     if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = saved;
@@ -81,7 +81,7 @@ test('--custom-file reads another file', async () => {
   const h = home();
   const file = path.join(h, 'team', 'mcp.json');
   writeJson(file, { servers: [{ name: 'zephyr', command: 'zephyr-mcp' }] });
-  assert.deepEqual(loadCustomMcp({ home: h, file }).map((s) => s.name), ['zephyr']);
+  assert.deepEqual(loadCustomMcp({ home: h, file }).servers.map((s) => s.name), ['zephyr']);
 });
 
 test('a missing explicit --custom-file is an error that names the path', async () => {
@@ -186,7 +186,7 @@ test('rejects env keys that are not shell-style identifiers', async () => {
   }
   const h = home();
   writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'c', env: { _A1: '${_A1}', TOKEN_2: '${OTHER_2}' } }] });
-  assert.deepEqual(Object.keys(loadCustomMcp({ home: h })[0].env), ['_A1', 'TOKEN_2']);
+  assert.deepEqual(Object.keys(loadCustomMcp({ home: h }).servers[0].env), ['_A1', 'TOKEN_2']);
 });
 
 // MEDIUM: --custom-file and the plan's redaction, end to end through the CLI.
@@ -212,7 +212,7 @@ test('rejects unknown keys on a server and at the top level', async () => {
   assert.throws(() => loadCustomMcp({ home: h2 }), /unknown top-level key mcpServers/i, 'top-level key');
   const h3 = home();
   writeJson(defaultFile(h3), { $schema: 'https://example.invalid/custom.json', servers: [{ name: 'a', command: 'c' }] });
-  assert.equal(loadCustomMcp({ home: h3 }).length, 1, '$schema is allowed');
+  assert.equal(loadCustomMcp({ home: h3 }).servers.length, 1, '$schema is allowed');
 });
 
 // HIGH: --doctor, --remove-tools and --remove-agents are recovery commands; a bad team file must not block them.
