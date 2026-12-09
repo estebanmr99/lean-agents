@@ -33,7 +33,29 @@ const TOML_END = '# lean-agents:end';
 const FORMAT = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } };
 
 export const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
-const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+// What a path holds, without following it: a link by its target, a file by its bytes, a folder by every file under it (#728: Orca
+// installs skills as folders of files, and only an unchanged copy is lean-agents' to remove).
+export function digestPath(p, lstat = fs.lstatSync) {
+  let stat;
+  try { stat = lstat(p); } catch { return null; } // a path that is gone (or a dangling link Windows refuses) is simply not there
+  if (stat.isSymbolicLink()) return `link:${fs.readlinkSync(p)}`;
+  if (stat.isFile()) return `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}`;
+  const hash = crypto.createHash('sha256');
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const f = path.join(d, e.name);
+      hash.update(`${e.name}\0`);
+      if (e.isDirectory()) walk(f); else if (e.isSymbolicLink()) hash.update(fs.readlinkSync(f)); else hash.update(fs.readFileSync(f));
+    }
+  };
+  walk(p);
+  return `sha256:${hash.digest('hex')}`;
+}
+
+// Only a regular file's text: a recorded Orca skill folder (#728) exists but cannot be read as text (EISDIR).
+const read = (p) => {
+  try { return fs.lstatSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null; } catch { return null; }
+};
 
 // The mark counts only in the first lines (a skill's frontmatter pushes it past line 5), so a user file that merely mentions it stays theirs.
 const OWNED_LINES = 10;
@@ -89,6 +111,15 @@ export function unsafe(target, roots) {
   if (!roots?.length) return null;
   const dir = path.dirname(path.resolve(target));
   return roots.filter(Boolean).some((r) => isInside(dir, r)) ? null : 'outside home and project';
+}
+
+// The same question for a copy or link Orca wrote (#728), which --uninstall removes whole. A link is judged by where it sits,
+// never by its target (it may dangle; removing it does not follow it). A root, or a folder holding one, is never removed.
+export function unsafeSkill(target, roots) {
+  const abs = path.resolve(target);
+  const all = (roots ?? []).filter(Boolean).map((r) => path.resolve(r));
+  if (all.some((r) => r === abs || (!isLink(abs) && isInside(r, abs)))) return 'a root folder';
+  return all.some((r) => isInside(path.dirname(abs), r)) ? null : 'outside home and project';
 }
 
 // Backups can hold secrets from the user's config: owner-only files in owner-only dirs.
@@ -526,8 +557,8 @@ function removeEmptyDirs(dirs = []) {
 
 // Why a retired file must stay on disk, or null. Only a regular file with our mark and the text we wrote goes (#622).
 export function retireKeep(file, entries) {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
+  let stat;
+  try { stat = fs.lstatSync(file); } catch { return null; }
   if (stat.isSymbolicLink()) return unsafe(file);
   if (!stat.isFile()) return 'not a regular file';
   let now;
@@ -626,6 +657,20 @@ export function undo(entries, roots = []) {
   for (let i = entries.length - 1; i >= 0; i--) {
     if (consumed.has(i)) continue;
     let e = entries[i];
+    // #728: an Orca skill row is a folder or a link Orca wrote, kept only while its digest matches (lean.mjs drops the others).
+    if (e.kind === 'orca-skill') {
+      // --force moved the copy that was there before into Orca's backup folder: say where, once.
+      const backups = e.action === 'replace' && e.home ? path.join(e.home, '.agents', '.orca-skill-backups') : null;
+      const original = () => { if (backups && fs.existsSync(backups) && !report.some(([, p]) => p === backups)) report.push(['your original is in', backups]); };
+      const blocked = unsafeSkill(e.path, roots);
+      const now = digestPath(e.path);
+      if (blocked) report.push([blocked === 'a root folder' ? 'left (root folder)' : 'left (outside home)', e.path]);
+      else if (now === null) { removeEmptyDirs(e.dirs); original(); continue; } // gone already: nothing to take back
+      else if (now !== e.hash) report.push(['left (you edited it)', e.path]);
+      else { fs.rmSync(e.path, { recursive: true, force: true }); report.push(['removed', e.path]); removeEmptyDirs(e.dirs); }
+      original();
+      continue;
+    }
     const blocked = unsafe(e.path, roots);
     if (blocked) { report.push(['left (symlink)', e.path]); continue; }
     const now = read(e.path);

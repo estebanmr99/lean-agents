@@ -1,4 +1,5 @@
 // Regression tests for #705: Warp/Orca ownership, Antigravity IDE/app rows, and agy self-update.
+import './stub-orca.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
