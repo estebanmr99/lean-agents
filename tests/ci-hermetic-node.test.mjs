@@ -1,6 +1,8 @@
 // The #811 hermetic test step must resolve Node from the job's own PATH, not from a workflow context, and must run
 // scripts/run-tests.mjs (what npm test runs). The old step read ${{ env.RUNNER_TOOL_CACHE }}/node/22.*/bin/node, which is
 // never set in the workflow env context and cannot glob inside quotes: CI failed with exit 127, No such file or directory.
+// The empty env also dropped Git for Windows' cmd dir, so the Windows step keeps git's dir on PATH and no Node dir beyond
+// setup-node's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,6 +30,11 @@ export function step(text, name) {
   return { head: block.join('\n'), run: one ?? run.join('\n') };
 }
 
+// The env -i line that starts the runner; everything else in it is the allowlist of what the step passes.
+function envLine(run) {
+  return run.split('\n').map((l) => l.trim()).filter((l) => /\benv -i\b/.test(l));
+}
+
 test('#811: every hermetic step resolves Node with command -v, so no workflow context var or glob is read', () => {
   const steps = ci.split('\n').filter((l) => /- name: Hermetic Node 22 test/.test(l));
   assert.ok(steps.length >= 1, 'no hermetic test step');
@@ -36,8 +43,11 @@ test('#811: every hermetic step resolves Node with command -v, so no workflow co
     assert.match(run, /^\s*NODE="\$\(command -v node\)"$/m, `${name}: Node must come from PATH`);
     assert.doesNotMatch(head + run, /\$\{\{\s*env\./, `${name}: a workflow context env is not set at step time`);
     assert.doesNotMatch(head + run, /bin\/node|\*/, `${name}: a glob never expands: no bin/node path, no *`);
-    // No nvm or machine Node on PATH: the Node dir, then the system dirs only.
-    assert.match(run, /env -i PATH="\$\(dirname "\$NODE"\):\/usr\/bin:\/bin" /, `${name}: PATH is the Node dir and the system dirs only`);
+    // No nvm or machine Node on PATH: setup-node's Node dir first, then only dirs a step names itself (the Windows step
+    // adds git's) and the system ones. A step never adds a Node dir.
+    const env = envLine(run);
+    assert.equal(env.length, 1, `${name}: one env -i run`);
+    assert.match(env[0], /^env -i PATH="\$\(dirname "\$NODE"\):/, `${name}: the Node dir comes first`);
     assert.doesNotMatch(head + run, /NVM_HOME|NVM_SYMLINK|nodejs|\.nvm|Library\/Application Support/, `${name}: no nvm or machine Node dir`);
   }
 });
@@ -49,8 +59,9 @@ test('#811: every hermetic step runs scripts/run-tests.mjs, the runner npm test 
   assert.equal(npmTest, 'node scripts/run-tests.mjs');
   for (const name of names) {
     const { run } = step(ci, name);
-    assert.match(run, /env -i PATH="\$\(dirname "\$NODE"\):\/usr\/bin:\/bin" .*scripts\/run-tests\.mjs/, `${name}: run the npm test runner with env -i and only the system dirs after Node`);
-    assert.equal((run.match(/env -i /g) ?? []).length, 1, `${name}: one env -i run`);
+    const env = envLine(run);
+    assert.equal(env.length, 1, `${name}: one env -i run`);
+    assert.match(env[0], /"\$NODE" scripts\/run-tests\.mjs/, `${name}: run the npm test runner`);
     // Throwaway HOME and NVM_DIR, so a test cannot read or write the real home or an nvm install.
     assert.match(run, /HOME="\$HOME_DIR"/);
     assert.match(run, /NVM_DIR="\$NVM_DIR"/);
@@ -65,5 +76,10 @@ test('#811: the Windows step passes only the system variables a Windows Node nee
   assert.match(win, /# .*(SYSTEMROOT|Windows Node)/, 'a comment says why the variables are passed');
   // The machine's Node dirs and nvm are never on the list.
   assert.doesNotMatch(win, /NVM_HOME|NVM_SYMLINK|nodejs\\\\|Program Files\\\\nodejs/i);
+  // Git for Windows keeps git.exe in cmd, not the system dirs, so the step adds git's dir and nothing else.
+  assert.match(win, /GIT_DIR="\$\(dirname "\$\(command -v git\)"\)"/, 'the Windows step keeps git on PATH');
+  assert.match(win, /PATH="\$\(dirname "\$NODE"\):\$GIT_DIR:\/usr\/bin:\/bin"/, 'only git joins the Node dir and the system dirs');
+  // Without node_modules the unit gate measured nothing, so the job installs them first.
+  assert.ok(ci.indexOf('- run: npm ci') > 0 && ci.indexOf('- run: npm ci') < ci.indexOf('Unit gate (npm test)'), 'npm ci runs before the unit gate');
   assert.match(step(ci, 'Unit gate (npm test)').run, /^npm test$/m);
 });
