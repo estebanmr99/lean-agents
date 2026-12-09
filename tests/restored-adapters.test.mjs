@@ -254,7 +254,7 @@ test('doctor reports DCP health only for the OpenCode 2 cache layout', (t) => {
   doctor({ home, state, exec: false, fsx, collect: rows });
   const dcp = rows.find((r) => r.item === 'DCP');
   assert.equal(dcp.status, 'ok');
-  assert.match(dcp.detail, /resolved: 3\.2\.0/);
+  assert.match(dcp.detail, new RegExp(`resolved: ${PINS['opencode-dcp'].version.replace(/\./g, '\\.')}`));
 
   const legacyRows = [];
   doctor({ home, state: { ...state, options: { ...state.options, agents: ['opencode'] } }, exec: false, fsx, collect: legacyRows });
