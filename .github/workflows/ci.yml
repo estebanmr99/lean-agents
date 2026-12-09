@@ -58,7 +58,20 @@ jobs:
           package-manager-cache: false
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # #811: the Node 22 setup-node just installed, with no nvm and a throwaway HOME, so a green run cannot come from a
+      # newer Node or the machine's Node. npm test only proves the file set; this is the gate.
+      - name: Hermetic Node 22 test
+        run: |
+          HOME_DIR="$(mktemp -d)"
+          NVM_DIR="$(mktemp -d)"
+          status=0
+          env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME="$HOME_DIR" NVM_DIR="$NVM_DIR" "$NODE" --test tests/*.test.mjs || status=$?
+          # Windows can keep a temp folder locked for a moment; a leftover temp HOME is not a test failure.
+          rm -rf "$HOME_DIR" "$NVM_DIR" 2>/dev/null || true
+          exit $status
+        env:
+          NODE: ${{ env.RUNNER_TOOL_CACHE }}/node/22.*/bin/node
+        shell: bash
 
   release-build:
     name: release-build

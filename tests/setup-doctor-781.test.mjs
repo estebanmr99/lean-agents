@@ -24,11 +24,15 @@ function sandbox() {
   // Drop only the -y npx takes; the recorded line then reads like `skills@<pin> add <source> --skill <name> ...`.
   fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\n[ "\${1:-}" = "-y" ] && shift\nprintf '%s\\n' "$*" >> '${log}'\nexit 0\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'npx.cmd'), `@echo off\r\necho %*>>"${path.win32.join(home, 'npx.log')}"\r\nexit /b 0\r\n`);
+  // The Antigravity agent's `agy` CLI, so its missing-CLI step does not fail a hermetic run.
+  fs.writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'agy.cmd'), '@exit /b 0\r\n');
   return { home, bin, log: path.join(home, 'npx.log') };
 }
-// LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
+// LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned. The tools are caveman
+// only, so no step needs a Node above the runner's and the run does not depend on the machine's Node.
 function childEnv(s) {
-  const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
+  const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter) };
   delete env.LEAN_AGENTS_SKILL_SOURCE;
   return env;
 }
@@ -36,8 +40,9 @@ function childEnv(s) {
 const lean = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--no-exec', ...args], {
   encoding: 'utf8', timeout: 180000, env: childEnv(s),
 });
-// Exec runs only the fake npx: the steps are --tools caveman, so no real installer runs.
-const exec = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--tools', 'caveman', ...args], {
+// Exec runs only the fake npx: --tools caveman installs the skill and nothing that needs Bun, gh or the claude CLI,
+// which a hermetic runner does not have. #811: no core tool, so a Node 22 runner (no nvm) plans no context-mode step.
+const exec = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--tools', 'caveman', '--no-core', '--no-bun', '--no-gh', ...args], {
   encoding: 'utf8', timeout: 180000, env: childEnv(s),
 });
 // --uninstall takes no --tools: it reads the saved setup.
