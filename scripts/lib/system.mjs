@@ -13,6 +13,8 @@ import { decodeOutput, psUtf8Argv } from './decode.mjs';
 const isWin = process.platform === 'win32';
 // Only a local drive-letter path is trusted: a relative or UNC value lets Windows find the file in the child's cwd (#640).
 const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+// `fs.realpathSync.native` throws on Windows paths when the host is not Windows, and one missing file must not blank every match.
+const realNative = (p) => fs.realpathSync.native(p);
 const envValue = (env, name) => {
   const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
   return key ? env[key] : undefined;
@@ -29,7 +31,7 @@ export const comspec = (env = process.env) => {
 };
 
 // `where` searches the current folder before PATH (#630); on Windows, drop a cwd match unless the cwd is on PATH.
-export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = fs.realpathSync.native) {
+export function dropCwd(results, cwd = process.cwd(), pathVar = '', realpath = realNative) {
   // os.tmpdir() and PATH may spell a folder in 8.3 short form while `where` prints the long form (#630).
   const real = (p) => { try { return realpath(p); } catch { return path.win32.resolve(p); } };
   const norm = (p) => real(path.win32.resolve(p)).toLowerCase();
@@ -58,13 +60,18 @@ export const which = (bin, env = process.env) => whereAll(bin, env)[0] ?? null;
 // than `env`'s PATH, and env-less it falls back to its executable's folder, so the answer is kept only when `env`'s PATH holds it.
 // `where.exe` prints Windows paths whatever host this runs on, so both sides use the same path grammar as the output (#728).
 // A match comes back in the PATH entry's own spelling: it may be 8.3 short (`RUNNER~1`) where `where.exe` prints long (#630).
-export const whereFirstIn = (found, env, win = isWin, realpath = fs.realpathSync.native) => {
+// Without a test stub, `fs.realpathSync.native` throws on a Windows path on macOS; the file is then compared as `where` printed it (#814).
+export const whereFirstIn = (found, env, win = isWin, realpath = realNative) => {
   const given = Object.keys(env ?? {}).find((k) => k.toLowerCase() === 'path');
   if (!found || !given) return found;
   const P = win ? path.win32 : path;
   const norm = (d) => {
-    let s = d;
-    if (win) try { s = realpath(d); } catch { /* no such folder: compare it as written */ }
+    let s = P.resolve(d);
+    // A Windows path needs `\` (a `/` in it is kept when joined); a POSIX host reads either spelling.
+    if (win) {
+      try { s = realpath(s.replace(/\//g, '\\')); } catch { /* no such folder: compare it as written */ }
+      try { s = realpath(s.replace(/\\/g, '/')); } catch { /* the first answer already has the long form */ }
+    }
     s = s.replace(/[\\/]+$/, '');
     return win ? s.toLowerCase() : s;
   };

@@ -41,6 +41,31 @@ jobs:
           PRIVATE_DENYLIST: ${{ secrets.PRIVATE_DENYLIST }}
         run: bash scripts/check-private.sh
 
+  # A child PR that touches platform code runs the real-* jobs, as the `ci:full` label does. The real-* aggregators depend on
+  # this job: a part that did not run (platform skipped, nothing to test) must not turn real-macos/real-windows into a skipped
+  # required check, so they pass when this job was skipped too.
+  platform:
+    name: platform-paths
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'pull_request' }}
+    outputs:
+      platform: ${{ steps.diff.outputs.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Files changed against the PR base
+        id: diff
+        run: |
+          platform=false
+          for f in $(git diff --name-only --diff-filter=ACM "origin/${{ github.base_ref }}...HEAD"); do
+            case "$f" in
+              scripts/lib/system.mjs|scripts/lib/doctor.mjs|scripts/lib/terminals.mjs|scripts/lib/adapters/*|install.sh|install.ps1|scripts/*.sh|scripts/*.ps1) platform=true ;;
+            esac
+          done
+          echo "platform=$platform" >> "$GITHUB_OUTPUT"
+
   test:
     name: test (${{ matrix.os }})
     strategy:
@@ -83,7 +108,8 @@ jobs:
     name: real-macos (${{ matrix.group }})
     runs-on: macos-latest
     timeout-minutes: 35
-    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+    needs: platform
+    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -146,19 +172,21 @@ jobs:
   # Branch protection requires one check named real-macos: it passes only when every part passed.
   real-macos:
     name: real-macos
-    needs: real-macos-part
-    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    needs: [real-macos-part, platform]
+    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - env:
+          SKIP: ${{ needs.platform.result }}
           RESULT: ${{ needs.real-macos-part.result }}
-        run: test "$RESULT" = success
+        run: test "$RESULT" = success || test "$SKIP" = skipped
 
   real-windows-part:
     name: real-windows (${{ matrix.group }})
     runs-on: windows-latest
     timeout-minutes: 35
-    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+    needs: platform
+    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -224,10 +252,11 @@ jobs:
   # Branch protection requires one check named real-windows: it passes only when every part passed.
   real-windows:
     name: real-windows
-    needs: real-windows-part
-    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    needs: [real-windows-part, platform]
+    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - env:
+          SKIP: ${{ needs.platform.result }}
           RESULT: ${{ needs.real-windows-part.result }}
-        run: test "$RESULT" = success
+        run: test "$RESULT" = success || test "$SKIP" = skipped
