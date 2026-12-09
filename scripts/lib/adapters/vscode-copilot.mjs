@@ -1,5 +1,6 @@
 // VS Code Copilot adapter (macOS and Windows). Writes user rules/agents under ~/.copilot and MCP/settings in Code/User.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
@@ -57,6 +58,42 @@ export function vscodeServers(core, tools) {
   });
 }
 
+// #782: the Copilot harness (shared with Copilot CLI) reads mcp-config.json / .mcp.json: `mcpServers`, no `type`,
+// `command` + `args` as strings, and `${VAR}` substitution instead of VS Code's `${env:VAR}`
+// (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
+// `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
+// read the user's home, not the fake one.
+export function copilotHarnessServers(core, tools, home) {
+  // Resolved, so a HOME with a trailing or doubled slash still matches the joined paths.
+  const root = home && process.platform !== 'win32' && path.resolve(home) === path.resolve(os.homedir()) ? path.resolve(home) : null;
+  // VS Code's `${env:NAME}` is the harness's `${NAME}`, in every string including env values and headers.
+  const port = (v) => {
+    if (typeof v === 'string') return v.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, '${$1}').replace(root && new RegExp(`^${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\\\/])`), '${HOME}');
+    if (Array.isArray(v)) return v.map(port);
+    return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, port(x)])) : v;
+  };
+  // localServer hands back an argv array; mcpEdit passes it whole to the shape, so an argument with a space stays one.
+  return vscodeServers(core, tools).map((e) => {
+    // No `type`; a field without a value is not written. VS Code's `type` is not the argv shape dcp passes; env and
+    // headers live on the core's server entry, so carry them over.
+    const carried = { env: core.mcp[e.path[1]]?.env, headers: core.mcp[e.path[1]]?.headers };
+    const shape = ({ type, ...rest }) => Object.fromEntries(Object.entries({ ...rest, ...carried }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, port(v)]));
+    // A legacy entry keeps its own shape so isLegacy still matches it; only command/args entries are translated.
+    const legacy = ({ type, ...rest }) => (Array.isArray(rest.args) ? shape(rest) : rest);
+    return {
+      path: ['mcpServers', ...e.path.slice(1)],
+      value: shape(e.value),
+      mode: e.mode,
+      legacy: e.legacy?.map(legacy),
+      restorePrevious: e.restorePrevious,
+    };
+  });
+}
+
+export function copilotHarnessFile(dir) {
+  return path.join(dir, 'mcp-config.json');
+}
+
 export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCommand }) {
   const tools = opts.tools;
   const actions = [];
@@ -83,5 +120,8 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
       });
     }
   }
+  // The Copilot harness reads its own file; keep the container so a file we created stays valid after --uninstall.
+  const harness = copilotHarnessServers(core, tools, home);
+  if (harness.length) actions.push({ kind: 'json', path: copilotHarnessFile(dir), edits: harness, keepEmpty: [['mcpServers']] });
   return { actions, commands };
 }
