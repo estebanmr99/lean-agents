@@ -39,7 +39,9 @@ export function rtkInstaller(dir, rtkBin, version = PINS.rtk.version) {
   fs.mkdirSync(rtkBin, { recursive: true });
   if (WIN) {
     const rtk = path.join(rtkBin, 'rtk.cmd');
-    const lines = ['@echo off', 'if "%~1"=="install" goto install', 'if "%~1"=="uninstall" goto uninstall', 'exit /b 0', ':install', `>"${rtk}" echo @echo rtk ${version}`, 'exit /b 0', ':uninstall', `del /q "${rtk}" 2>nul`, 'exit /b 0'];
+    // The engine runs a .cmd with each argument ^-escaped twice, so a batch file must re-parse %* with `call` before it compares
+    // an argument (as npm.cmd does); a bare `if "%~1"==...` sees stray carets and quotes and is a syntax error.
+    const lines = ['@echo off', 'call :main %*', 'exit /b 0', ':main', `if "%~1"=="install" >"${rtk}" echo @echo rtk ${version}`, `if "%~1"=="uninstall" del /q "${rtk}" 2>nul`, 'exit /b 0'];
     fs.writeFileSync(path.join(dir, 'winget.cmd'), `${lines.join('\r\n')}\r\n`);
   } else {
     const rtk = path.join(rtkBin, 'rtk');
