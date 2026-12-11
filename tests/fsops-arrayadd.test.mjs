@@ -17,7 +17,7 @@ function setup(initial) {
   // One engine run; state.files accumulates like lean.mjs does.
   const run = (value, stamp) => {
     const planned = plan([{ kind: 'json', path: file, edits: [edit(value)] }], [home], files);
-    files = [...files, ...apply(planned, path.join(backups, stamp), home, [home])];
+    files = [...files, ...apply(planned, path.join(backups, stamp), home, [home])].filter((f) => !f.consumed);
     return planned;
   };
   const list = () => JSON.parse(fs.readFileSync(file, 'utf8')).plugin;

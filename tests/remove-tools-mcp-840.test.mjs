@@ -11,6 +11,7 @@ import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { editTool } from '../scripts/lib/remove-edits.mjs';
+import { untagFile } from './helpers/untag-840.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -57,18 +58,8 @@ function setup() {
 }
 
 // A copy of the shared configs as 2.6.0 left them: every edit untagged and carrying the full server path the file shows.
-function untag(home) {
-  const s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
-  for (const f of s.files) {
-    const pattern = shared(home).find((x) => x.file === f.path);
-    for (const e of f.applied ?? []) {
-      const id = e.tool ?? (pattern ? e.path.at(-1) : null);
-      delete e.tool;
-      if (pattern && id) e.path = [...pattern.keys, id];
-    }
-  }
-  fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
-}
+// Shared with #846's uninstall test (tests/helpers/untag-840.mjs).
+const untag = (home) => untagFile(home, shared(home));
 
 for (const tool of ['playwright', 'serena', 'playwright-extension']) {
   for (const state of ['tagged', 'untagged']) {

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { editChanged } from './fsops.mjs';
+import { editChanged, editSlotKey } from './fsops.mjs';
 
 // OpenCode 2 and the Copilot harness: `mcp.servers.<id>`. Antigravity, Copilot and Cursor: `mcpServers.<id>`. VS Code: `servers.<id>`.
 const MCP_PARENTS = [['mcp', 'servers'], ['mcpServers'], ['servers']];
@@ -25,9 +25,24 @@ export function editTool(e) {
 
 // `doc` is the file as it is now, or null when it is gone. Every edit (tagged or not) counts only while the file still holds
 // the value lean wrote it as (fsops.editChanged); one the user replaced is theirs, in a 2.6.0 file under another tool's key
-// too. Claiming it would print `edited`/`Removed:` for an entry the revert leaves where it is.
+// too. Claiming it would print `edited`/`Removed:` for an entry the revert leaves where it is. --uninstall asks the same.
 export function editsToRevert(e, tools, doc) {
   const tool = editTool(e);
   if (!tools.includes(tool)) return null;
   return doc !== null && editChanged(doc, e) ? null : tool;
+}
+
+// `doc` is the file as it is now, or null: the edits of one file's records the user replaced after lean wrote them (#840's
+// rule, which --uninstall asks too). A superseded slot (install at v1, --update at v2) is judged on its latest write, so a
+// lock or pin bumped afterwards is still lean's. A list entry lean moved in place from a value the user had chosen (a pin bump)
+// is not the user's: taking it out would put their choice back.
+export function keptEdits(chain, doc) {
+  if (doc === null) return [];
+  const slots = new Map();
+  for (const entry of chain) for (const e of entry.applied ?? []) slots.set(editSlotKey(e), [...(slots.get(editSlotKey(e)) ?? []), e]);
+  return [...slots.values()].flatMap((list) => {
+    const e = list.at(-1);
+    const bump = e.mode === 'arrayAdd' && !!e.legacy && Array.isArray(e.previous) && e.previous.includes(e.value);
+    return editChanged(doc, e) && !bump ? [e] : [];
+  });
 }

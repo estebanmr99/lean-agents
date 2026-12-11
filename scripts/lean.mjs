@@ -1159,7 +1159,10 @@ async function uninstall(o) {
       }
     }
   }
-  for (const [what, file] of undo(S.files, writeRoots(o))) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+  const undoneFiles = undo(S.files, writeRoots(o));
+  for (const [what, file] of undoneFiles) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
+  // #846: an entry the user replaced stays, and its record stays with it so a later --uninstall can still take it.
+  const changed = undoneFiles.keptEntries ?? [];
   if (S.opencode1) {
     const r = removeLeftovers(S.opencode1, { home: o.home, ...(!o.exec && { runPs: () => false }) });
     for (const [what, file] of r.report) console.log(`  ${what.padEnd(20)} ${tilde(file, o.home)}`);
@@ -1171,12 +1174,21 @@ async function uninstall(o) {
   if (fs.existsSync(logs)) fs.rmSync(logs, { recursive: true, force: true });
   fs.rmSync(path.join(dir, 'summary.html'), { force: true });
   if (failed) {
-    writePrivateAtomic(path.join(dir, 'state.json'), `${JSON.stringify({ ...S, files: [], commands: kept.reverse(), updatedAt: new Date().toISOString() }, null, 2)}\n`);
+    writePrivateAtomic(path.join(dir, 'state.json'), `${JSON.stringify({ ...S, files: changed, commands: kept.reverse(), updatedAt: new Date().toISOString() }, null, 2)}\n`);
     console.log(`Not finished: ${failed} undo command(s) failed. Run --uninstall again once fixed.`);
     process.exitCode = 1;
     return;
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  // A kept record stays in state.json, so the state is not archived. A later --uninstall takes the entry once lean's value is back.
+  if (changed.length) {
+    writePrivateAtomic(path.join(dir, 'state.json'), `${JSON.stringify({ ...S, files: changed, commands: kept.reverse(), updatedAt: new Date().toISOString() }, null, 2)}\n`);
+    const backups = path.join(dir, 'backups');
+    if (fs.existsSync(backups)) console.log(redactText(`Backups are kept in ${tilde(backups, o.home)}.`, { home: o.home }));
+    console.log('Uninstalled.');
+    for (const e of changed) console.log(`Kept: an entry in ${tilde(e.path, o.home)} (changed after lean wrote it; run --uninstall again once lean's value is back).`);
+    return;
+  }
   fs.renameSync(path.join(dir, 'state.json'), path.join(dir, `state.uninstalled-${stamp}.json`));
   const backups = path.join(dir, 'backups');
   if (fs.existsSync(backups)) console.log(redactText(`Backups are kept in ${tilde(backups, o.home)}.`, { home: o.home }));

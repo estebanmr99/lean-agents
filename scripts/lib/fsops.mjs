@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-parser';
+import { keptEdits } from './remove-edits.mjs';
 
 // Rename that waits out a file another process holds for a moment (Windows antivirus or indexer: EBUSY, EPERM, EACCES on a file
 // just written). Retries `tries` times, `ms` apart; if it still fails, the error says so and keeps its code.
@@ -172,10 +173,10 @@ export const editChanged = (text, e) => {
   parse(text.replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
   if (errors.length) return true;
   const v = getAt(text, e.path);
+  if (v === undefined) return false;
   // An arrayAdd added a value to the list: unchanged while it is still there or already deleted; changed if the user
   // replaced a pinned package with another version of the same package, or replaced the list with a non-array.
   if (e.mode === 'arrayAdd') {
-    if (v === undefined) return false;
     if (!Array.isArray(v)) return true;
     if (v.some((x) => isDeepStrictEqual(x, e.value))) return false;
     return !!(e.legacy && typeof e.value === 'string' && v.some((x) => pkgName(x) === pkgName(e.value)));
@@ -186,9 +187,16 @@ export const editChanged = (text, e) => {
   if (e.mode === 'remove') return v !== undefined;
   // Every key-writing mode (set, setIfAbsent, upgradeIf): a key the user already deleted counts as removed, not changed;
   // otherwise it is lean's only while the current value still matches what lean wrote.
-  if (v === undefined) return false;
-  return !isDeepStrictEqual(v, e.value);
+  return valueChanged(v, e.value);
 };
+
+// JSON text of an object without the keys it does not carry, so a record of only `mcp.servers.team` (a rerun that declared the
+// team server again) still matches the object an earlier run wrote there. An empty object matches anything, as a container does.
+const digest = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(Object.entries(v).filter(([, x]) => !isDeepStrictEqual(x, {}))) : JSON.stringify(v));
+
+// The same as editChanged, for a value already at the edit's path: an object on disk that holds every field lean wrote there
+// is still lean's, whatever else a later run of the same key added.
+export const valueChanged = (a, b) => !isDeepStrictEqual(a, b) && (typeof a !== 'object' || Array.isArray(a) || typeof b !== 'object' || Array.isArray(b) || !digest(a).includes(digest(b)));
 
 // True when `current` is the old shape in `legacy` (`*` in a string is a wildcard, `{semver}` is digits.digits.digits).
 // On Windows, path separators and letter case vary (c:\ vs C:\, / vs \), so matching is case- and slash-insensitive.
@@ -309,12 +317,20 @@ export function applyJsonEdits(original, edits, owned = []) {
 
 // Undo edits recorded at install time, leaving every other key alone.
 export function revertJsonEdits(text, applied) {
+  // #846: an edit the user replaced after lean wrote it stays where it is. Its own slot's later writes (a rerun on a list)
+  // still come out, and an arrayAdd a changed edit already carried forward is not put back from `replaced`.
+  const changed = (e) => editChanged(text, e);
   for (const e of [...applied].reverse()) {
     if (e.mode === 'arrayAdd') {
       const list = getAt(text, e.path);
       if (!Array.isArray(list)) continue;
       const i = list.findIndex((v) => JSON.stringify(v) === JSON.stringify(e.value));
-      if (i >= 0) text = applyEdits(text, modify(text, [...e.path, i], e.replaced, FORMAT));
+      if (i < 0) continue;
+      const later = applied.filter((x) => applied.indexOf(x) > applied.indexOf(e) && x.mode === 'arrayAdd' && editSlotKey(x) === editSlotKey(e));
+      if (changed(e) || later.some((x) => changed(x))) text = applyEdits(text, modify(text, [...e.path, i], undefined, FORMAT));
+      else text = applyEdits(text, modify(text, [...e.path, i], e.replaced, FORMAT));
+    } else if (changed(e)) {
+      // The user replaced this edit after lean wrote it (#840's rule): it stays where it is.
     } else if (e.mode === 'arrayRemove') {
       const list = getAt(text, e.path);
       if (!Array.isArray(list)) continue;
@@ -452,6 +468,14 @@ export function removeBlock(text, id = undefined) {
 // `prior`: the `files` entries of the last state.json, to tell our earlier edits from the user's.
 export function plan(actions, roots = [], prior = []) {
   const jsonPaths = new Set();
+  // #846: what earlier runs of this file wrote, so a mode that keeps a user value still knows lean's own value for an entry a
+  // later run declared again. A superseded edit of the same slot no longer counts: the latest say is the one the mode reads.
+  const ours = (p) => {
+    const chain = prior.filter((e) => e.path === p);
+    const latest = new Map();
+    for (const e of chain) for (const a of e.applied ?? []) latest.set(editSlotKey(a), a);
+    return [...latest.values()];
+  };
   for (const a of actions) {
     if (a.kind !== 'json') continue;
     if (jsonPaths.has(a.path)) throw new Error(`two json actions for ${a.path}: merge them in the adapter (#595)`);
@@ -480,6 +504,7 @@ export function plan(actions, roots = [], prior = []) {
         return { ...a, before, after: before, status: 'skip', note: 'could not parse; edit by hand' };
       }
       const absent = (keyPath) => before === null || getAt(before, keyPath) === undefined;
+      const kept = ours(a.path);
       const edits = a.edits.map((e) => {
         const depth = e.mode === 'arrayAdd' ? e.path.length : e.path.length - 1;
         const createdParents = [];
@@ -487,7 +512,9 @@ export function plan(actions, roots = [], prior = []) {
         const previous = before === null ? undefined : getAt(before, e.path);
         // A legacy entry is ours to move; with `restorePrevious` (MCP entries) --uninstall writes the old args back.
         const upgraded = e.mode === 'upgradeIf' && isLegacy(previous, e.legacy);
-        return { ...e, previous: upgraded && !e.restorePrevious ? undefined : previous, upgraded, createdParents };
+        // `keepIfChanged`: an entry lean declared before whose value the user replaced is theirs; keep lean's value as the record.
+        const own = kept.find((x) => samePath(x.path, e.path));
+        return { ...e, previous: upgraded && !e.restorePrevious ? undefined : previous, upgraded, createdParents, ...(own && e.keepIfChanged && { value: own.value }) };
       });
       const owned = prior.filter((f) => f.path === a.path).flatMap((f) => f.applied ?? []);
       const r = applyJsonEdits(before, edits, owned);
@@ -640,7 +667,7 @@ export function retireOwned(entries, names, keyPaths = []) {
 }
 
 // Target slot of a JSON edit within one file, so a superseded chain (install at v1, --update at v2) is judged as one unit.
-function editSlotKey(e) {
+export function editSlotKey(e) {
   const p = JSON.stringify(e.path ?? []);
   if (e.mode === 'arrayAdd') {
     if (e.legacy && typeof e.value === 'string') return `arrayAddPkg:${p}:${pkgName(e.value)}`;
@@ -764,6 +791,7 @@ export function undo(entries, roots = []) {
   const report = [];
   const newest = new Map(entries.map((e, i) => [e.path, i]));
   const consumed = new Set();
+  const keptEntries = []; // JSON entries whose user-changed edits stay recorded (#846)
   for (let i = entries.length - 1; i >= 0; i--) {
     if (consumed.has(i)) continue;
     let e = entries[i];
@@ -793,15 +821,22 @@ export function undo(entries, roots = []) {
       e = { ...e, created: entries[src].created, backup: entries[src].backup, ...(entries[src].dirs && { dirs: entries[src].dirs }) };
     }
     const untouched = sha(now) === e.hash;
-    if (untouched && e.created) {
+    // #846: an edit the user replaced after lean wrote it is theirs and stays as it is (#840's rule), so the file is not restored
+    // whole. A file lean created is never deleted out from under one.
+    const changed = e.kind === 'json' ? keptEdits(entries.filter((x) => x.path === e.path), now).filter((a) => (e.applied ?? []).includes(a)) : [];
+    if (untouched && e.created && !changed.length) {
       fs.rmSync(e.path);
       report.push(['removed', e.path]);
       removeEmptyDirs(e.dirs);
-    } else if (untouched && e.backup && !e.noRestore && fs.existsSync(e.backup)) {
+    } else if (untouched && e.backup && !e.noRestore && !changed.length && fs.existsSync(e.backup)) {
       fs.writeFileSync(e.path, fs.readFileSync(e.backup, 'utf8'));
       report.push(['restored', e.path]);
     } else if (e.kind === 'json') {
+      // Every edit comes out as a full revert takes it out; the changed ones stay where they are. Their latest record stays, so
+      // a later --uninstall takes them once lean's value is back.
       let text = revertJsonEdits(now, e.applied ?? []);
+      const changedHere = changed.filter((a) => e.applied.includes(a));
+      if (changedHere.length) keptEntries.push({ ...e, applied: changedHere });
       // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
       for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       const left = parse(text, [], { allowTrailingComma: true });
@@ -812,7 +847,7 @@ export function undo(entries, roots = []) {
         continue;
       }
       fs.writeFileSync(e.path, text);
-      report.push(['reverted our keys', e.path]);
+      report.push([changedHere.length ? 'left (changed after lean wrote it)' : 'reverted our keys', e.path]);
     } else if (e.kind === 'block') {
       fs.writeFileSync(e.path, removeBlock(now, e.id));
       report.push(['removed our block', e.path]);
@@ -822,6 +857,7 @@ export function undo(entries, roots = []) {
       report.push(['left (you edited it)', e.path]);
     }
   }
+  if (keptEntries.length) Object.assign(report, { keptEntries });
   return report;
 }
 
