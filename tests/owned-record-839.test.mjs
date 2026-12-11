@@ -16,23 +16,35 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const WIN = process.platform === 'win32';
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const SYSTEM = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+// A fake npm (and npx) in the sandbox: nothing a test runs may reach the user's real one.
+const fakeNpm = (dir) => {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const n of WIN ? ['npm.cmd', 'npx.cmd'] : ['npm', 'npx']) fs.writeFileSync(path.join(dir, n), WIN ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+};
 
-// A sandbox PATH: a fake Homebrew whose rtk lands in the sandbox's own folder (written on `brew install rtk`), this Node,
-// and the system tools. No rtk is visible until brew "installs" one; `rtkBin` controls what it reports.
+// The sandbox PATH: the fake package manager, the manager's target folder (empty at first), this Node, the system tools
+// and `$HOME/.npm-global/bin`. A fake npm and npx sit in the sandbox, so a step that skipped its plan never runs the user's
+// real one. Nothing else inherited: a real rtk, and on this machine a Node folder that answers for context-mode.
+// An engine child resolves a bare `rtk` with the PATH it started with, not the plan's, so the target folder is there from the
+// start: anything the manager writes is what `rtk init` runs.
+const sandboxPath = (pm, rtkBin, home) => [...new Set([pm, rtkBin, path.dirname(process.execPath), ...SYSTEM, path.join(home, '.npm-global', 'bin')])].join(path.delimiter);
+
+// A sandbox PATH: a fake Homebrew whose rtk lands in the sandbox's own folder (written on `brew install rtk`). No rtk is
+// visible until brew "installs" one, and that copy (the first on PATH) answers every later step.
 function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   const home = tmp('lean-fix2-');
   const brew = tmp('lean-fix2-brew-');
-  // The installed copy lands here, off PATH: the engine adds it after `brew install`, and an rtk already on PATH would
-  // read as the user's.
+  // Empty until the plan's package manager runs: `rtk init` then runs the copy it wrote, and is undone by the manager.
   const rtkBin = tmp('lean-fix2-rtk-');
   rtkInstaller(brew, rtkBin, rtkVersion);
+  fakeNpm(brew);
   // A stand-in `claude` CLI: `rtk init -g --auto-patch` and `claude --version` then succeed, so the one pending step is rtk.
   fs.writeFileSync(path.join(brew, 'claude'), '#!/bin/sh\necho "2.1.332 (Claude Code)"\nexit 0\n', { mode: 0o755 });
   if (WIN) fs.writeFileSync(path.join(brew, 'claude.cmd'), '@echo 2.1.332 (Claude Code)\r\n');
-  const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   // No nvm: a CI runner has one under %NVM_HOME%, and `--update` would then pick its Node for context-mode.
   // HOME, nvm and npm all inside the sandbox: a real global install must never come from, or land in, the user's prefix.
-  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: [brew, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: '' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: sandboxPath(brew, rtkBin, home), NVM_HOME: '', NVM_DIR: '' };
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });
