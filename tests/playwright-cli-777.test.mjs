@@ -538,6 +538,9 @@ test('#777 the real Playwright check keeps its socket folder short and its npm p
   // #777 round 3: the first HOME is made under the trapped folder (TMPDIR is $tmp before `mktemp -d`), so it is not leaked.
   assert.ok(script.indexOf('export TMPDIR="$tmp"') > 0 && script.indexOf('export TMPDIR="$tmp"') < script.indexOf('HOME="$(mktemp -d)"'), 'HOME is created inside $tmp');
   assert.match(script, /playwright-cli --version/, 'the CLI itself is run');
+  // The CLI-gone checks run after `playwright-cli --version`, so bash's hashed path must be dropped first or they always fail.
+  for (const m of script.matchAll(/^! command -v playwright-cli/gm)) assert.match(script.slice(0, m.index).trimEnd().split('\n').at(-1), /^hash -r\b/, 'hash -r right before each CLI-gone check');
+  assert.equal([...script.matchAll(/^! command -v playwright-cli/gm)].length, 2, 'both CLI-gone checks are there');
 });
 
 test('#777 the dependency pins keep one SHA for the pinned tag, and the skill is added at that SHA', async () => {

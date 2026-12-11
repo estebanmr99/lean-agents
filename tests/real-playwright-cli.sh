@@ -61,7 +61,8 @@ lean --yes --remove-tools playwright
 ! test -f "$HOME/.claude/skills/playwright-cli/SKILL.md" || { echo "skill left after --remove-tools" >&2; exit 1; }
 ! test -f "$HOME/.agents/skills/playwright-cli/SKILL.md" || { echo "OpenCode skill left after --remove-tools" >&2; exit 1; }
 ! test -f "$HOME/.gemini/config/skills/playwright-cli/SKILL.md" || { echo "Antigravity skill left after --remove-tools" >&2; exit 1; }
-! command -v playwright-cli >/dev/null || { echo "CLI left after --remove-tools" >&2; exit 1; }
+hash -r # bash caches the path of playwright-cli --version above; forget it so command -v looks at PATH again
+! command -v playwright-cli >/dev/null || { echo "CLI left after --remove-tools: $(command -v playwright-cli)" >&2; exit 1; }
 
 # 4. --uninstall undoes a fresh install whole.
 fresh_home
@@ -69,5 +70,6 @@ lean --yes --agents claude,opencode-v2 --tools playwright --privacy standard --l
 lean --yes --uninstall
 ! test -f "$HOME/.claude/skills/playwright-cli/SKILL.md" || { echo "skill left after --uninstall" >&2; exit 1; }
 ! test -f "$HOME/.agents/skills/playwright-cli/SKILL.md" || { echo "OpenCode skill left after --uninstall" >&2; exit 1; }
-! command -v playwright-cli >/dev/null || { echo "CLI left after --uninstall" >&2; exit 1; }
+hash -r
+! command -v playwright-cli >/dev/null || { echo "CLI left after --uninstall: $(command -v playwright-cli)" >&2; exit 1; }
 echo "real-playwright-cli: OK"
