@@ -31,27 +31,6 @@ test('#842: the Orca skills install line sent to cmd.exe leaves no quote open', 
   assert.equal(line.includes('^"claude^,opencode2^,antigravity^,copilot^"'), true, line);
 });
 
-// An npm cmd-shim as npm writes one on Windows (#475's shape): node.exe is chosen with IF EXIST, and %* follows the tool name.
-// npm's shim starts node from PATH rather than %~dp0: cmd.exe cannot start a program under a folder with a space.
-const SHIM = [
-  '@ECHO off',
-  'GOTO start',
-  ':find_dp0',
-  'SET dp0=%~dp0',
-  'EXIT /b',
-  ':start',
-  'SETLOCAL',
-  'CALL :find_dp0',
-  `IF EXIST "%dp0%\\node.exe" (
-  SET "_prog=%dp0%\\node.exe"
-) ELSE (
-  SET "_prog=node"
-  SET PATHEXT=%PATHEXT:;.JS;=;%
-)
-endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\echo.js" %*`,
-  '',
-].join('\r\n');
-
 // The orca.cmd shipped with Orca 1.4.x (resources/win32/bin/orca.cmd, 2026-12-10): `if /I "%~1"` decides before %* reaches the
 // native launcher. `nodeOrca` swaps the launcher for a stub that prints its argv, inside the batch file.
 const orcaCmd = (nodeOrca) => [
@@ -79,10 +58,32 @@ const orcaCmd = (nodeOrca) => [
   '',
 ].join('\r\n');
 
+// An npm cmd-shim as npm writes one on Windows (#475's shape): node.exe is chosen with IF EXIST, and %* follows the tool name.
+// npm's shim starts node through PATH rather than %~dp0: cmd.exe cannot start a program under a folder with a space.
+const SHIM = [
+  '@ECHO off',
+  'GOTO start',
+  ':find_dp0',
+  'SET dp0=%~dp0',
+  'EXIT /b',
+  ':start',
+  'SETLOCAL',
+  'CALL :find_dp0',
+  `IF EXIST "%dp0%\\node.exe" (
+  SET "_prog=%dp0%\\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\echo.js" %*`,
+  '',
+].join('\r\n');
+
 // The argv from the report plus the tricky strings of #475: quotes, `%VAR%` and a trailing backslash have to survive every parse.
 const TRICKY = ['a b & c', 'x"y', '50%PATH%', 'p|q', 'back\\', '(r)^s'];
 const runCmd = (name, body, argv = [...ARGV, ...TRICKY]) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean orca-'));
+  // No spaces in this folder: a stub's own `cmd.exe` lines see them unquoted, and a real shim would not live there.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-orca-'));
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   const cmd = path.join(dir, name);
   fs.writeFileSync(cmd, body);
@@ -93,7 +94,7 @@ const runCmd = (name, body, argv = [...ARGV, ...TRICKY]) => {
 
 // The native launcher: node.exe, then the Orca CLI. `%*` is the batch file's only second parse.
 test('#842: an orca.cmd-shaped batch file gets every argument back unchanged', { skip: process.platform !== 'win32' }, () => {
-  runCmd('orca.cmd', orcaCmd(`mkdir "%~dp0scripts" 2>nul & copy /y "%~dp0echo.js" "%~dp0scripts\echo.js" >nul & "${process.execPath}" "%~dp0scripts\echo.js" %*`));
+  runCmd('orca.cmd', orcaCmd(`"${process.execPath}" "%~dp0echo.js" %*`));
 });
 
 // #475's .cmd shim shape: the program is chosen with IF EXIST, and %* follows the tool name on a second line. No ^ layer at all.
