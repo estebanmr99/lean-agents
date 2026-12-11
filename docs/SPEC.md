@@ -33,7 +33,7 @@ Repeat the same prompt for each session. Each session must leave the repository 
 - Commits are authored by the owner (`git config user.name/user.email` set to their GitHub no-reply address) with a `Co-Authored-By` trailer for the agent.
 - Since session 6: Node.js 22.20+ (20.12+ before 0.6.0) and one more dependency, `@clack/prompts` (menus only on a real terminal). Network choices live in `scripts/lib/network.mjs` (`options.network` in `state.json`, `privacy` derived from it, so adapters can still read `opts.privacy`); undocumented settings in `scripts/lib/unverified.mjs` are never configured, only saved as user notes under `~/.config/lean-agents/notes/`.
 - Session 7 (2026-11-03): adapters `vscode-copilot` and `cursor`, `--project <dir>` team mode. Cursor user rules have no file (settings UI only). The VS Code user `mcp.json` path was proven by `code --add-mcp` in historical pre-2.0.0 `real-vscode` (macOS, Linux); Copilot Chat ships built into VS Code; Cursor skills land in `~/.agents/skills`.
-- Latest release: **2.6.0** (2026-12-09, Session 811, see `CHANGELOG.md`): team MCP servers and skills from one `custom.json` for every agent, the lean-team method (proof-first review agent, one review per diff, repro before fix round 2, 3-round cap), a new README look, README ✅ backed by evidence, stale-text and changelog checks in `npm run check`.
+- Latest release: **2.7.0** (2026-12-11, Session 840, see `CHANGELOG.md`): Playwright as the pinned CLI + skill (MCP opt-in as `playwright-mcp`, safe migration from 2.6.0), signed-in browser for Claude Code and Antigravity through `playwright-cli attach`, lean-owned `rtk` and `context-mode`, the `clean-slate` skill with `--doctor --json` ownership, per-agent skill and MCP removal fixes.
 - Private terms are blocked by `scripts/check-private.sh` using the `PRIVATE_DENYLIST` repository secret in CI and a gitignored `.private-denylist` locally.
 
 ## 1. Product
@@ -491,7 +491,8 @@ Mark each `[x]` when merged.
 - [x] **Session 748 — 2.4.0 audit and fixes** (`session-748-release`). Issues #748, #749, #750, #752, #753. Child PRs #760–#764, #766, #767; merged in PR #768, released as v2.4.0 on 2026-12-08.
 - [x] **Session 754 — 2.5.0 backlog close-out** (`session-754-release`). Issues #728, #754–#759, #765, #769, #781, #782, #784, #792. Child PRs #771–#803 and #808; merged in PR #809, released as v2.5.0 on 2026-12-09. #730 moved to 2.6.0.
 - [x] **Session 811 — 2.6.0 custom MCP, skills and presentation** (`session-811-release`). Issues #730, #796, #805, #807, #812–#817. Child PRs #819–#833; merged in PR #834, released as v2.6.0 on 2026-12-09. #811 and #832 moved to 2.7.0.
-- [ ] **2.7.0 — CLI + skill first, fixes.** Issues #494, #777, #785, #811, #821, #828, #830, #832.
+- [x] **Session 840 — 2.7.0 CLI + skill first, fixes** (`session-840-release`). Issues #494, #734, #777, #811, #821, #828, #832, #836, #837, #839, #840, #842, #843, #860. Child PRs #844–#864; merged in PR #866, released as v2.7.0 on 2026-12-11. #785, #830 and #846 moved to 2.8.0.
+- [ ] **2.8.0.** Issues #785, #830, #846, #863, #865.
 - [x] **Codex CLI spike** (1.2.0). Issue #432, PR #445. Verdict go; adapter later.
 - [x] **Gemini CLI spike**: dropped. Issue #433, PR #448 closed: upstream made Gemini CLI enterprise-only (2026-06-18); Antigravity CLI covers individual accounts.
 
