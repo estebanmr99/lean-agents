@@ -143,3 +143,35 @@ test('#832 --uninstall runs one agent-less removal per lean skill and no per-age
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });
+
+// #832: --remove-tools lean-team removes the skill for every agent too (one agent-less `remove lean-team -g -y`), so
+// ~/.agents/skills/lean-team cannot stay behind with its record dropped. Every lean-team record goes, failed ones too;
+// the other tools' records stay.
+for (const records of [undefined, oldRecord]) {
+  test(`#832 --remove-tools lean-team plans one agent-less removal and drops its records${records ? ' (2.6.0 records)' : ''}`, () => {
+    const home = tmp();
+    try {
+      const bin = path.join(home, 'bin');
+      const log = path.join(home, 'argv.txt');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'stub.mjs'), `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`);
+      if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'npx.cmd'), `@"${process.execPath}" "${path.join(bin, 'stub.mjs')}" %*\r\n`);
+      else fs.writeFileSync(path.join(bin, 'npx'), `#!${process.execPath} ${path.join(bin, 'stub.mjs')}\n`, { mode: 0o755 });
+      writeState(home, state(home, records));
+      const env = { ...process.env, PATH: process.platform === 'win32' ? `${bin};${process.env.PATH}` : `${bin}:${process.env.PATH}`, HOME: home, USERPROFILE: home };
+      const run = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', ...args], { encoding: 'utf8', env });
+      const plan = run('--remove-tools', 'lean-team', '--dry-run', '--no-exec', '--yes');
+      assert.equal(plan.status, 0, plan.stderr + plan.stdout);
+      const planned = removes(plan.stdout, 'lean-team');
+      assert.deepEqual(planned.map(removeAgent), [null], `not one agent-less removal: ${planned.join('\n')}`);
+      assert.doesNotMatch(plan.stdout, /undo: lean-update|undo: setup-doctor/, 'a tool nobody asked for is undone');
+      const r = run('--remove-tools', 'lean-team', '--yes');
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      const ran = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((argv) => argv.includes('remove'));
+      assert.deepEqual(ran.filter((argv) => argv.includes('lean-team')).map((argv) => (argv.includes('-a') ? argv[argv.indexOf('-a') + 1] : null)), [null], `not one agent-less removal: ${JSON.stringify(ran)}`);
+      const kept = JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).commands.map((c) => c.desc);
+      assert.deepEqual(kept.filter((d) => d.startsWith('lean-team')), [], `no lean-team record may stay: ${kept.join(', ')}`);
+      assert.deepEqual(kept.filter((d) => d.startsWith('lean-update')), ['lean-update skill for claude-code', 'lean-update skill for opencode'], 'another tool lost its records');
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+}

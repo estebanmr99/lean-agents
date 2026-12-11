@@ -27,18 +27,23 @@ case ",$agents," in *,opencode-v*) test -f "$skills/caveman/SKILL.md" && test -f
 # lean-update comes with --agents alone (#832: its undo is per agent too).
 test -f "$HOME/.claude/skills/lean-update/SKILL.md"
 
+# --remove-tools drops a lean skill for every agent too (#832), even with the antigravity dir present, so nothing stays
+# in the shared folder for a later --uninstall to orphan.
+node "$repo/scripts/lean.mjs" --home "$HOME" --remove-tools lean-team --yes </dev/null 2>&1 | tee "$HOME/remove-tools.txt"
+refute grep -qE '^ *! ' "$HOME/remove-tools.txt"
+refute test -e "$skills/lean-team"
+refute test -e "$HOME/.claude/skills/lean-team"
+
 node "$repo/scripts/lean.mjs" --home "$HOME" --uninstall --yes </dev/null 2>&1 | tee "$HOME/uninstall.txt"
 refute grep -qE '^ *! ' "$HOME/uninstall.txt"
 
-# lean-team and lean-update come with the same install; --uninstall removes every copy, even with the antigravity dir
-# present (the CLI keeps a folder another skill agent still uses when the undo names an agent, so --uninstall must not).
+# lean-update comes with the same install; --uninstall removes every copy, even with the antigravity dir present (the CLI
+# keeps a folder another skill agent still uses when the undo names an agent, so --uninstall must not).
 for name in caveman caveman-compress caveman-stats; do
   refute test -e "$skills/$name"
   refute test -e "$HOME/.claude/skills/$name"
 done
-for name in lean-team lean-update; do
-  refute test -e "$HOME/.claude/skills/$name"
-done
+refute test -e "$HOME/.claude/skills/lean-update"
 test -z "$(ls -A "$skills" 2>/dev/null)"
 refute grep -qs caveman "$HOME/.agents/.skill-lock.json"
 echo "real-skills-undo: $agents OK"
