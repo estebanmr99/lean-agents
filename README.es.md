@@ -273,7 +273,7 @@ Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está f
   - `claude plugin`: `~/.claude/plugins/` (y entradas de plugin en `~/.claude/settings.json`)
   - `claude mcp add`: `~/.claude.json`
 - Nunca sobrescribe tu `AGENTS.md` ni tu `CLAUDE.md` — agrega un bloque marcado o un import `@`.
-- **Es dueño de lo que instala:** `rtk` y `context-mode` se instalan en sus versiones fijadas (`rtk` desde su archivo de release tras comprobar el SHA256). `--uninstall` y `--remove-tools` quitan solo la copia que instaló `lean-agents` y sigue reconociendo; un `rtk` que ya estaba en el `PATH` (Homebrew, winget, tu propia compilación) se deja como está. `--doctor` avisa cuando alguno va por detrás de su versión fijada, con la solución.
+- **Es dueño de lo que instala:** `rtk` y `context-mode` se instalan en sus versiones fijadas (`rtk` con `brew install rtk` en macOS, donde Homebrew no permite elegir versión, o `winget install` del paquete `rtk-ai.rtk` en la versión fijada en Windows). `--uninstall` y `--remove-tools` quitan solo la copia que instaló `lean-agents` en esa ejecución y que aún registra como suya; un `rtk` que ya estaba en el `PATH` (Homebrew, winget, tu propia compilación) se deja como está. `--doctor` avisa cuando alguno va por detrás de su versión fijada, con la solución.
 - **Se instalan si faltan, nunca se quitan:** `gh`, `git`, `uv`, `bun` y el Node de herramientas (nvm, solo si tu Node es demasiado viejo) se instalan solo si faltan, su versión no se impone y `--uninstall` nunca los quita.
 - Nunca pide, lee ni guarda claves de API ni tokens.
 

@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
 import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
-import { ownsBin, UNOWNED_NOTE } from './owned-tools.mjs';
+import { ownsTool, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
-import { version, versionProbe, quiet, which, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
+import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
 import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
@@ -484,8 +484,9 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         try { ctxHave = JSON.parse(fsx.readFileSync(path.join(mod, 'context-mode', 'package.json'), 'utf8')).version ?? null; } catch { ctxHave = null; }
       }
       // --update only moves a copy lean-agents installed on this Node; any other copy is the user's to update (#702).
-      const ours = state.commands.some((c) => c.ok && c.desc === `install context-mode on Node ${leanNode?.version}`);
-      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'changed', `context-mode ${ctxHave} behind pin ${ctxPin} (${ours ? 'run --update' : 'installed by you: update it yourself'})`);
+      // #839: a lean-owned copy below the pin is a warn with the fix; one lean-agents does not own is left to the user.
+      const ours = ownsTool(state, 'context-mode');
+      if (ctxHave && ctxHave !== ctxPin) add('context-mode', ours ? 'warn' : 'changed', ours ? `context-mode ${ctxHave} is below the ${ctxPin} pin; --update reinstalls the copy lean-agents installed` : `context-mode ${ctxHave} behind pin ${ctxPin} (installed by you: update it yourself)`);
     }
     for (const c of state.commands ?? []) {
       if (!c.ok || !c.tool) continue;
@@ -539,10 +540,10 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         const v = p.version;
         if (bin === 'rtk' && rtkTooOld(v)) { add('rtk on PATH', 'error', `${v}, older than ${rtkPin().min} (lean-agents min): update it and make it first on PATH`); continue; }
         // #839: below the pin is a warn, with the fix: lean-agents reinstalls its own copy, anyone else's stays theirs.
-        const behind = v && compare(v, PINS[tool].version) < 0 ? PINS[tool].version : null;
-        const at2 = which(bin);
-        const mine = behind && at2 && ownsBin(state, at2);
-        const detail = behind && (mine ? `${v} is below the ${behind} pin: run --update to reinstall the pinned ${tool}` : `${v} is below the ${behind} pin and lean-agents does not own this copy, so it stays: update it yourself`);
+        // Every tool compares against its own pin only: uvx's version was compared against Serena's git tag.
+        const fresh = v && compare(v, PINS[tool].version) >= 0;
+        const leap = v && !fresh && ownsTool(state, tool);
+        const detail = v && !fresh ? `${v} is below the ${PINS[tool].version} pin${leap ? '; --update reinstalls the copy lean-agents installed' : ' and lean-agents does not own this copy, so it stays: update it yourself'}` : null;
         add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, detail ? 'warn' : v ? 'ok' : 'error', detail ?? v ?? 'not found');
       }
       for (const [bins, agent] of [[['cursor-agent'], 'cursor']]) {

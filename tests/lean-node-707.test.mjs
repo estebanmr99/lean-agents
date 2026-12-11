@@ -79,6 +79,9 @@ test('item 3: --node <version> moves leanNode and plans removal of old Node tool
     fs.mkdirSync(emptyBin, { recursive: true });
     fs.writeFileSync(path.join(emptyBin, 'ps'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     fs.writeFileSync(path.join(emptyBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    // #839: rtk is lean-owned. Without a `brew` on PATH that counts as "already at the pin", else the plan becomes a
+    // required rtk install, which a --dry-run leaves out. This test is about context-mode's move, not about rtk.
+    fs.writeFileSync(path.join(emptyBin, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const { nvmDir, nodes } = makeFakeNvm(home, ['24.11.0', '24.15.0']);
     const oldCtxPkg = path.join(nodes['24.11.0'].modules, 'context-mode', 'package.json');
     fs.mkdirSync(path.dirname(oldCtxPkg), { recursive: true });
@@ -105,7 +108,7 @@ test('item 3: --node <version> moves leanNode and plans removal of old Node tool
     const res = runLean(home, ['--update', '--dry-run', '--json', '--yes', '--node', '24.15.0'], { NVM_DIR: nvmDir });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const plan = JSON.parse(res.stdout);
-    assert.ok(plan.commands.some((c) => /install context-mode on Node 24\.15\.0/.test(c.desc)), 'installs context-mode on new Node');
+    assert.ok(plan.commands.some((c) => /install context-mode on Node 24\.15\.0/.test(c.desc)), `installs context-mode on new Node: ${JSON.stringify(plan.commands.map((c) => [c.desc, c.run]))}`);
     assert.ok(plan.commands.some((c) => /24\.11\.0/.test(c.desc) && c.run.some((argv) => argv.includes('uninstall'))), 'removes context-mode from old Node via recorded undo');
   });
 });

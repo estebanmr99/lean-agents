@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PINS, pinInUse } from '../scripts/lib/pins.mjs';
+import { fakeRtkBin } from './helpers/fake-tools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -28,7 +29,8 @@ function sandbox() {
 }
 // LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
 function childEnv(s) {
-  const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
+  // #839: a fake rtk (and brew) first, so a run never installs or uses the host's rtk; the host PATH stays for npx, gh, ...
+  const env = { ...process.env, PATH: [fakeRtkBin(), s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
   delete env.LEAN_AGENTS_SKILL_SOURCE;
   return env;
 }

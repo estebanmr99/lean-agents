@@ -9,6 +9,7 @@ import { allowedEnv } from './network.mjs';
 import { CURL_RETRY } from './retry.mjs';
 import { isInside } from './fsops.mjs';
 import { decodeOutput, psUtf8Argv } from './decode.mjs';
+import { RTK_WINGET } from './owned-tools.mjs';
 
 const isWin = process.platform === 'win32';
 // Only a local drive-letter path is trusted: a relative or UNC value lets Windows find the file in the child's cwd (#640).
@@ -233,6 +234,9 @@ export function prereqFor(tool, pm) {
   const brew = (f) => (pm === 'brew' ? [['brew', 'install', f]] : null);
   const winget = (id) => (pm === 'winget' ? [['winget', 'install', '--id', id, '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']] : null);
   switch (tool) {
+    // #839: rtk is lean-owned (scripts/lib/owned-tools.mjs plans its install); this row keeps docs and tests seeing how.
+    case 'rtk':
+      return { bin: 'rtk', install: brew('rtk') ?? winget(RTK_WINGET), manual: 'https://github.com/rtk-ai/rtk#installation' };
     case 'context-mode':
       return { bin: 'context-mode', install: [['npm', 'install', '-g', npmSpec('context-mode')]] };
     case 'serena':

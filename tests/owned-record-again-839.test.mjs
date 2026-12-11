@@ -1,0 +1,49 @@
+// #839: an owned tool's reinstall over its own older copy carries `replaces` (the record it replaces); a stale `replaces`
+// must never delete the record of a copy still on disk.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PINS } from '../scripts/lib/pins.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
+const WIN = process.platform === 'win32';
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+
+// A sandbox PATH: a fake brew that creates an rtk stub, a fake `ps` that lists no OpenCode process, this Node.
+function sandbox() {
+  const home = tmp('lean-839-again-');
+  const bin = tmp('lean-839-again-bin-');
+  const rtkBin = path.join(home, 'rtk-bin');
+  fs.mkdirSync(rtkBin);
+  const body = WIN
+    ? '@echo off\r\nexit /b 0\r\n'
+    : `#!/bin/sh\nif [ "$1" = "install" ]; then printf '#!/bin/sh\\necho "rtk ${PINS.rtk.version}"\\n' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'; fi\nexit 0\n`;
+  for (const n of WIN ? ['brew.cmd', 'ps.cmd', 'claude.cmd'] : ['brew', 'ps', 'claude']) {
+    fs.writeFileSync(path.join(bin, n), n.startsWith('ps') ? (WIN ? '@echo off\r\nexit /b 0\r\n' : '#!/bin/sh\nexit 0\n')
+      : n.startsWith('claude') ? (WIN ? '@echo 2.1.332 (Claude Code)\r\n' : '#!/bin/sh\necho "2.1.332 (Claude Code)"\n') : body, { mode: 0o755 });
+  }
+  const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  const env = { ...process.env, PATH: [bin, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), OPENCODE: '' };
+  const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });
+  const state = () => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
+  const args = ['--agents', 'claude', '--tools', 'rtk', '--no-gh', '--no-bun', '--profile', 'none'];
+  return { home, engine, state, args };
+}
+
+test('a second run keeps the install rtk record it already has, instead of replacing it with nothing', () => {
+  const s = sandbox();
+  assert.equal(s.engine(s.args).status, 0);
+  const before = s.state().commands.filter((c) => c.tool === 'rtk' && c.desc.startsWith('install rtk'));
+  assert.equal(before.length, 1);
+  const r = s.engine(s.args);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const after = s.state().commands.filter((c) => c.tool === 'rtk' && c.desc.startsWith('install rtk'));
+  assert.deepEqual(after.map((c) => c.desc), [before[0].desc], 'the record of the copy on disk stays');
+  assert.equal(after[0].owner, 'lean');
+  assert.ok(after[0].undo?.length);
+});

@@ -270,7 +270,7 @@ test('a failed install command exits 1 and still records state', { skip: process
   const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stdout, /2 step\(s\) failed/);
+  assert.match(r.stdout, /1 step\(s\) failed/);
   assert.ok(fs.existsSync(path.join(home, '.config', 'lean-agents', 'state.json')));
 });
 
@@ -442,15 +442,15 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
     const args = ['--yes', '--dry-run', '--json', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
     assert.equal(r.status, 0, r.stderr);
-    // #839: rtk's install is its pinned archive (`bash -c`); the rules-file step (`rtk init`) is not that install.
-    return { rtkSteps: JSON.parse(r.stdout).commands.filter((c) => c.run.some((a) => a[0] === 'bash')).length, err: r.stderr };
+    // #839: rtk is lean-owned, so its `rtk init` steps are the rtk steps: they are skipped, and its pinned install
+    // (brew or winget, never an `rtk` call) is not one of them.
+    return { rtkSteps: JSON.parse(r.stdout).commands.filter((c) => c.run.some((a) => a[0] === 'rtk')).length, err: r.stderr };
   };
   const old = run('0.42.0');
   assert.equal(old.rtkSteps, 0);
   assert.match(old.err, /rtk 0\.42\.0 \(\S+rtk\) is older than v1\.2\.0.*skipped 1 RTK steps/);
-  // The pinned min is met, so no rtk step is skipped: rtk is on PATH and lean-agents does not replace a copy it did not install.
   const ok = run('1.2.0');
-  assert.equal(ok.rtkSteps, 0);
+  assert.ok(ok.rtkSteps > 0);
   assert.doesNotMatch(ok.err, /older than/);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
@@ -461,7 +461,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
 });
 
 test('winget installs accept agreements, or they stop at a prompt without a TTY', () => {
-  // rtk is no longer a package-manager install: lean-agents writes its pinned release archive itself (#839).
+  // rtk is no longer a package-manager install: its pinned install is `brew install rtk` or `winget install --id rtk-ai.rtk` (#839).
   for (const tool of ['serena']) assert.ok(prereqFor(tool, 'winget').install[0].includes('--accept-package-agreements'));
 });
 
@@ -683,9 +683,7 @@ test('--home reaches child tools, and a failed undo exits 1', { skip: process.pl
   assert.equal(fs.readFileSync(path.join(home, 'rtk-ran'), 'utf8').trim(), path.join(home, '.config'));
 
   assert.notEqual(engine(['--uninstall', '--yes', '--no-exec']).status, 0, 'undo commands would be lost');
-  // #839: rtk on PATH is not lean-agents', so its setup step records an undo, and a failing undo still exits 1.
-  const state = { version: '3.0.0', files: [], options: { agents: ['claude'], tools: ['rtk'], privacy: 'standard', lang: 'en' }, commands: [{ tool: 'rtk', desc: 'RTK hook for Claude', run: [['rtk', 'init', '-g']], undo: [['false']], ok: true }] };
-  fs.writeFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), JSON.stringify(state));
+  fs.writeFileSync(rtk, '#!/bin/sh\nexit 1\n');
   assert.equal(engine(['--uninstall', '--yes']).status, 1);
 });
 

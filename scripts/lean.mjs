@@ -24,7 +24,7 @@ import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
 import { renderSummary, canOpen, openArgv, MANUAL_MODEL } from './lib/summary-html.mjs';
 import { PINS, pinVersions, behindPins, pinTool, nodeRange, npmSpec, rtkPin, rtkTooOld, rtkUpdateAdvice, isSameStep } from './lib/pins.mjs';
-import { ownedToolStep, ownsBin, UNOWNED_NOTE } from './lib/owned-tools.mjs';
+import { ownedToolStep, ownsTool, OWNED_TOOLS, UNOWNED_NOTE } from './lib/owned-tools.mjs';
 import { findNvm, installedNodes, nodeFromPath, satisfyingNodes, nodeFloorFix, resolveToolNodes, resolveWindowsContextMode, nvmLatest, nvmInstallArgv, nvmEnv, toolEnv, satisfies } from './lib/node-runtime.mjs';
 import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
@@ -533,13 +533,10 @@ function buildPlan(o) {
 
 // A prereq already on PATH is skipped, unless the tool is its own binary (rtk) and its pin moved. npx and uvx tools share a
 // runner, so a moved pin needs no step of its own. #839: rtk and context-mode are lean-owned and planned by ownedToolStep.
-const OWNED = new Set(['rtk', 'context-mode']);
-// #839: an rtk lean-agents owns is removed before its pinned archive lands, and is never skipped: only another copy is.
-const prereqSkip = (c, behind, prior = []) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool) && !(OWNED.has(c.tool) && mineRecord(which(c.bin), prior)));
-// The undo record of an rtk lean-agents installed at this path (written since 3.0 with owner: 'lean'), or null.
-const mineRecord = (bin, prior) => (prior ?? []).find((r) => r.ok && r.tool === 'rtk' && r.owner === 'lean' && r.bin === bin) ?? null;
-// #839: an rtk lean-agents installed that is no longer where it was put (removed, or replaced by rtk upgrade) is not behind.
-const ownedBehind = (bin, prior, saved) => (saved ? behindPins(saved).some((b) => pinTool(b.tool) === 'rtk') : false) && Boolean(bin && mineRecord(bin, prior));
+const OWNED = new Set(OWNED_TOOLS);
+// #839: a lean-owned copy is never skipped by its own record: its pinned install runs again over it (a package manager or
+// npm install -g is idempotent at the pin), so only a copy that is not lean's is skipped.
+const prereqSkip = (c, behind, prior = []) => Boolean(c.bin && which(c.bin) && !(OWNED.has(c.tool) && ownsTool({ commands: prior }, c.tool)));
 
 // --update leaves a step that succeeded before and whose pin did not move (#724). Only the steps below keep their record when
 // something is already there (skipIfExists or skipIfOutput); every other step, and every REPEATABLE one with nothing there,
@@ -554,39 +551,35 @@ const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.e
 function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   const out = [];
-  const oc = o.agents.some((a) => a.startsWith('opencode'));
-  // Only tools a running OpenCode loads: others can be updated while it stays open.
-  const OC_LOADS = new Set(['rtk', 'context-mode']);
-  const ocTool = (t) => oc && OC_LOADS.has(t);
   const tn = o.toolNode;
+  const oc = o.agents.some((a) => a.startsWith('opencode'));
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
   const prior = readState(o.home)?.commands ?? [];
+  const mine = (t) => ownsTool({ commands: prior }, t);
   for (const t of [...o.tools, ...(o.gh ? ['gh'] : [])]) {
-    // #839: rtk is installed from its pinned release archive, never over an existing copy; the record says lean owns it.
-    if (t === 'rtk') {
-      const onPath = which('rtk');
-      // The pinned install happens only when nothing is there: an rtk on PATH (lean's or the user's) is never written over.
-      const add = ownedToolStep('rtk', { home: o.home, installed: onPath, owned: Boolean(onPath && !mineRecord(onPath, prior)) });
-      // Only --update replaces: a plain re-run leaves a copy lean-agents owns where it is, and --doctor says it is behind.
-      const ownedBefore = onPath && o.command === 'update' ? mineRecord(onPath, prior) : null;
-      if (ownedBefore && ownedBehind(onPath, prior, readState(o.home))) {
-        // --update: lean-agents' own old copy goes first, so the pinned archive lands on nothing (#839).
-        const full = ownedToolStep('rtk', { home: o.home });
-        out.push({ ...ownedBefore, desc: `remove ${ownedBefore.desc}`, run: ownedBefore.undo, undo: [] });
-        out.push({ ...full, undo: [] });
-      } else if (add.manual) out.push({ tool: 'rtk', desc: add.desc, run: [], undo: [], manual: true, ...(ocTool(t) && { opencode: true }) });
-      else if (add.run) out.push({ ...add, ...(ocTool(t) && { opencode: true }) });
-      else out.push({ ...add, run: [], undo: [] });
-      continue;
-    }
-    if (t === 'context-mode' && tn) {
-      const prefix = ['--prefix', tn.dir];
-      out.push({ tool: t, desc: `install context-mode on Node ${tn.version}`, run: [[tn.node, tn.npmCli, 'install', '-g', ...prefix, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', ...prefix, 'context-mode']], skipIfExists: path.join(tn.modules, 'context-mode', 'package.json'), env: toolEnv(tn), ...(ocTool(t) && { opencode: true }) });
+    // #839: an owned tool is installed at its pin unless a copy that lean-agents does not own is already on PATH; its
+    // record carries the owner mark, and the undo runs only while state.json still says lean installed it. No tool node
+    // needed (Node above the floor) still owns context-mode: its npm install is the same step, run from the active Node.
+    if (OWNED.has(t)) {
+      const onPath = which(t);
+      const runner = tn ?? { node: process.execPath, npmCli: path.join(path.dirname(process.execPath), 'npm'), dir: null, version: process.versions.node };
+      const step = t === 'rtk'
+        ? ownedToolStep('rtk', { pin: rtkPin(), installed: onPath && !mine(t) ? onPath : null })
+        : ownedToolStep('context-mode', { pin: PINS['context-mode'], installed: onPath && !mine(t) ? onPath : null, ...(tn && { run: [[tn.node, tn.npmCli, 'install', '-g', '--prefix', tn.dir, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', '--prefix', tn.dir, 'context-mode']], env: toolEnv(tn) }) });
+      if (!step) continue;
+      const flag = step.oc && oc ? { opencode: true } : {};
+      if (step.manual) out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...flag });
+      // The reinstall replaces the record it follows, and one lean-owned copy per tool replaces the older install record.
+      const replaces = prior.find((r) => r.ok && r.owner === 'lean' && r.tool === t && /^install /.test(r.desc ?? ''));
+      // A copy lean-agents owns is replaced: the package manager (or npm) overwrites it, so no `remove` step is needed.
+      if (step.run) out.push({ ...step, ...flag, ...(replaces && { replaces, always: step.undo }) });
+      else if (t === 'rtk') out.push({ ...step, run: [], undo: [] });
+      else out.push({ tool: t, desc: `install context-mode on Node ${runner.version}`, run: [[runner.node, runner.npmCli, 'install', '-g', npmSpec('context-mode')]], undo: [[runner.node, runner.npmCli, 'uninstall', '-g', 'context-mode']], owner: 'lean', ...flag, ...(replaces && { replaces, always: [] }) });
       continue;
     }
     const p = prereqFor(t, pm);
     if (!p || prereqSkip({ tool: t, bin: p.bin }, behind)) continue;
-    if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin, ...(ocTool(t) && { opencode: true }) });
+    if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin });
     else out.push({ tool: t, desc: `${p.bin} is missing: install it from ${p.manual}`, run: [], undo: [], manual: true, optional: t === 'gh', bin: p.bin });
   }
   if (o.agents.includes('antigravity')) {
@@ -614,6 +607,7 @@ function prereqCommands(o, behind = new Set()) {
     const nodeTools = new Set(NODE_TOOLS.map(([t]) => t));
     for (const c of o.prior ?? []) {
       if (c.ok === false || !c.undo?.length || !nodeTools.has(c.tool)) continue;
+      // #839: the old copy's Node may also name the home (#759 masks it in the step's own output), so match `on Node <version>`.
       if (c.desc?.includes(`on Node ${o.moveLeanNodeFrom.version}`)) {
         out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc });
       }
@@ -966,7 +960,7 @@ async function install(o) {
       // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
       // A custom skill's desc carries its source, so a ref bump would leave the old record beside the new one: one record
       // per (customSkill, agent), the latest (#816).
-      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc || (r.customSkill && c.customSkill === r.customSkill && c.agent === r.agent))), ...ran],
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc || (r.replaces && (r.replaces === c.replaces || c.replaces?.desc === r.desc || c.desc === r.replaces)) || (r.customSkill && c.customSkill === r.customSkill && c.agent === r.agent))), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -1002,6 +996,9 @@ async function install(o) {
           continue;
         }
         const there = (c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok);
+        // #839: a step that runs whether or not its output exists is still reached, so the loop's own `i` would take a saved pin
+        // as "already at it" and drop the step that installs it (--update on a moved pin).
+        step++;
         if (there && !refresh(c)) {
           if (!behind.has(c.tool)) continue;
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
@@ -1015,17 +1012,21 @@ async function install(o) {
             if (logFile) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
             const why = redactText(`could not remove the old ${c.desc}`, { home: o.home });
             console.log(`  ! ${why}; left as it is.`);
-            failed++;
+            failed++; step--;
             errors.push(why);
             continue;
           }
         }
-        step++;
         if (ui) ui.step(i + 1, commands.length, c.desc);
         else if (!logFile) console.log(`- ${c.desc}`);
         // #839: the owner is recorded only for the copy this step installed; a dry run or a refusal leaves the old record.
         const owns = c.owner === 'lean' && !o.dryRun ? { owner: 'lean' } : {};
-        const rec = { desc: c.desc, ok: false, undo: c.undo, ...owns, ...(c.tool && { tool: c.tool }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
+        // A deleted file is not yet recorded when this step's filesystem edit runs, so a step that edits one keeps only the undone
+        // copy's undo: that copy is gone, and running its undo at --uninstall would delete the file the user has now.
+        // The old copy's bookkeeping (`removeCmdDesc`, its `env`, whether OpenCode loaded it) rides the record a replacement writes.
+        const prior = c.replaces;
+        const undoMain = prior?.undo?.length ? prior.undo : c.undo;
+        const rec = { desc: c.desc, ok: false, undo: undoMain, ...owns, ...(c.tool && { tool: c.tool }), ...(c.replaces && { replaces: c.replaces.desc }), ...(prior?.opencode && { opencode: true }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...((prior?.env ?? c.env) && { env: prior?.env ?? c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...((prior?.removeCmdDesc ?? c.removeCmdDesc) && { removeCmdDesc: prior?.removeCmdDesc ?? c.removeCmdDesc }) };
         ran.push(rec);
         save();
         const codes = [];
@@ -1038,7 +1039,7 @@ async function install(o) {
         }
         // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
-        const plain = (l) => console.log(redactText(tilde(l, o.home), { home: o.home }));
+        const plain = (l) => { const t = tilde(l, o.home); return console.log(redactText(t, { home: o.home })); };
         const logBuf = [];
         const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
         const ok = c.run.every((argv, i) => {
@@ -1152,10 +1153,10 @@ function undoAll(c) {
   return { ...c, undo };
 }
 
-// #839: an owned tool's install undo deletes a file, so it runs only while state.json says lean-agents installed that very
-// path. A 2.6.0 record (undo: []) or a binary lean-agents never installed is left where it is. A setup step (`rtk init`)
-// has no path of its own and always undoes.
-const ownedUndo = (c, S) => !c.bin || ownsBin(S, c.bin);
+// #839: an owned tool's install (brew, winget, npm) is undone only while state.json says lean-agents installed it: its
+// record carries `owner: 'lean'` under an `install <tool>` desc. Its setup steps (`rtk init`, the Context Mode plugin) keep
+// the undo they saved, as before; lean-agents does not own a copy it did not install, so a 2.6.0 record (undo: []) stops here.
+const ownedUndo = (c, S) => !OWNED.has(c.tool) || !/^install /.test(c.desc ?? '') || ownsTool(S, c.tool, { usable: true });
 
 async function uninstall(o) {
   const S = readState(o.home);
@@ -1226,13 +1227,7 @@ async function removeTools(o) {
   if (!S) throw new Error('nothing installed (no state.json found)');
   const req = [...new Set(o.removeTools ?? [])];
   if (!req.length) throw new Error('--remove-tools needs at least one tool name');
-  const known = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-  const coreHit = req.find((t) => MINIMAL_TOOLS.includes(t));
-  if (coreHit) {
-    console.error(`lean-agents: ${coreHit} is a core tool; use --uninstall to remove everything, or --no-core on a fresh install`);
-    process.exitCode = 2;
-    return;
-  }
+  const known = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
   // A tool retired in 2.0 can still be removed while its records remain (#719).
   const retired = (t) => !known.includes(t) && ((S.files ?? []).some((f) => f.tool === t) || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length));
   const unknown = req.filter((t) => !known.includes(t) && !retired(t));
@@ -1275,6 +1270,7 @@ async function removeTools(o) {
   });
 
   const removable = [];
+  const userCopy = []; // an owned tool whose copy on disk is not lean-agents': the copy and its record stay (#839)
   const keptEdits = []; // `Kept: <tool> in <file>` when an edit is the user's: its record stays, so a retry can take it
   for (const t of present) {
     // An entry the user replaced keeps its record, so the tool has that to remove once the user restores lean's value.
@@ -1284,8 +1280,25 @@ async function removeTools(o) {
       console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
     } else removable.push(t);
   }
-  if (!removable.length) return console.log('Nothing to remove.');
-
+  // #839: a copy the user installed before lean-agents is not ours: its record and the copy stay, it just leaves the
+  // saved tools, and the plan runs no undo for it.
+  for (const t of req.filter((t) => present.includes(t) && OWNED.has(t) && !ownsTool(S, t))) {
+    if (removable.includes(t)) removable.splice(removable.indexOf(t), 1);
+    userCopy.push(t);
+  }
+  if (!removable.length && !userCopy.length) return console.log('Nothing to remove.');
+  // A tool whose copy the user installed alone: nothing to undo, so it goes straight to the saved tools and state.
+  if (!removable.length) {
+    for (const t of userCopy) console.log(`! ${t}: lean-agents did not install this copy; it stays (and so does its record)`);
+    if (o.dryRun) return console.log('Dry run: nothing was changed.');
+    const p = await prompter(o.yes);
+    try {
+      if (!yesNo(await p.ask(`Remove ${userCopy.join(', ')} from your tools?`, 'y'))) { console.log('Cancelled.'); return; }
+    } finally { p.close(); }
+    writePrivateAtomic(path.join(stateDir(o.home), 'state.json'),
+      `${JSON.stringify({ ...S, updatedAt: new Date().toISOString(), options: { ...S.options, tools: saved.filter((t) => !userCopy.includes(t)) } }, null, 2)}\n`);
+    return console.log(`Removed: ${userCopy.join(', ')}.`);
+  }
   const files = (S.files ?? []).filter((f) => removable.includes(f.tool));
   const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(editTool(e)) && classified.get(f.path)?.revert.has(e)));
   // Every file an edit of a removable tool is in, taken out now or kept for the user: the revert reads both.
@@ -1370,10 +1383,11 @@ async function removeTools(o) {
   }
   // A tool stays when any edit it owns remains in nextFiles (kept because the user changed it).
   const removed = new Set(removable.filter((t) => !failedTools.has(t) && !nextFiles.some((f) => f.kind === 'json' && f.applied?.some((e) => editTool(e) === t))));
+  for (const t of userCopy) if (!failedTools.has(t)) removed.add(t);
   const nextState = {
     ...S,
     updatedAt: new Date().toISOString(),
-    options: { ...S.options, tools: saved.filter((t) => !removed.has(t)) },
+    options: { ...S.options, tools: saved.filter((t) => !removed.has(t) && !userCopy.includes(t)) },
     files: [...nextFiles, ...keptFiles],
     commands: [...(S.commands ?? []).filter((c) => !owned.includes(c)), ...keepCmds],
   };
@@ -1384,7 +1398,9 @@ async function removeTools(o) {
     return;
   }
   const stillKept = [...new Set(keptEdits.map((k) => k.tool))].filter((t) => !removed.has(t));
-  if (removed.size) console.log(`Removed: ${[...removed].join(', ')}.`);
+  for (const t of userCopy) console.log(`! ${t}: lean-agents did not install this copy; it stays (and so does its record)`);
+  const gone = [...removed, ...userCopy];
+  if (gone.length) console.log(`Removed: ${gone.join(', ')}.`);
   if (stillKept.length) console.log(`Kept: ${stillKept.join(', ')} (changed after lean wrote it; run --remove-tools again once lean's value is back).`);
   else if (!removed.size) console.log(`Kept: ${removable.join(', ')} (entries lean does not own stay).`);
 }

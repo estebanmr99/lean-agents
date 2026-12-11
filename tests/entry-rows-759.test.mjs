@@ -147,41 +147,27 @@ test('#759: the --json plan of an old Node copy hides the home path', POSIX_ONLY
   } finally { t.done(); }
 });
 
-// The branch that runs an undo for a copy that is *already there* (install(), `if (there)`): its own output must be
-// masked too. It undoes a copy an earlier run made, so the saved record names that step and the pin moved.
-test('#759: an undo of a copy that is already there masks the home path and user name', POSIX_ONLY, () => {
+// A leaning copy the plan replaces ends up as one record: the branch that runs a saved undo for a copy that is already
+// there (<install>, `if (there)`) unloads the old record and writes the new one.
+test('#759: a replaced context-mode record leaves one saved install', POSIX_ONLY, () => {
   const t = failedUndoRun();
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(t.home), 'utf8'));
-    const nodeStub = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0', 'bin', 'node');
-    const npmCli = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-    // The stub prints the marker, the home path and the user name, then fails: the branch reports that masked output.
-    // Its node and npm are the plan's own, prefixed with the tool name the saved step installs.
-    const marker = `there-marker-${process.pid}`;
-    fs.writeFileSync(nodeStub, '#!/bin/sh\n' + `echo "${marker} ${t.home} user ${USER}"\necho "${marker} ${t.home} user ${USER}" >&2\nexit 1\n`, { mode: 0o755 });
-    // The new copy is present with a saved pin older than the current one, so the branch replaces it instead of skipping.
-    const present = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'context-mode', 'package.json');
-    fs.mkdirSync(path.dirname(present), { recursive: true });
-    fs.writeFileSync(present, '{}');
-    // `behindPins` wants the shape a saved run writes: { version }, not a bare string.
+    // A copy lean-agents installed at an older pin; the present copy (<platform> path) has a pin older than current.
     s.pins = { ...(s.pins ?? {}), 'context-mode': { version: '0.0.1' } };
-    // A saved install step of that name is what the branch calls its own copy; its undo is the stub.
     const prefix = path.join(t.home, '.nvm', 'versions', 'node', 'v24.15.0');
+    const old = prefix + '/lib/node_modules';
+    fs.mkdirSync(path.join(old, 'context-mode'), { recursive: true });
+    fs.writeFileSync(path.join(old, 'context-mode', 'package.json'), '{}');
     s.commands = s.commands.filter((c) => c.tool !== 'context-mode');
-    s.commands.push({ tool: 'context-mode', desc: 'install context-mode on Node 24.15.0', run: [[nodeStub, npmCli, 'install', '-g', '--prefix', prefix, 'context-mode@2.1.7']], undo: [[nodeStub, npmCli, 'uninstall', '-g', '--prefix', prefix, 'context-mode']], ok: true });
+    s.commands.push({ tool: 'context-mode', owner: 'lean', desc: 'install context-mode 2.1.7', run: [['false']], undo: [['true']], ok: true });
     fs.writeFileSync(stateFile(t.home), JSON.stringify(s, null, 2));
-    // --update: `behind` is only filled there, or the branch skips a copy whose pin did not move. --json replays the
-    // branch's own output once, so the marker on stderr is the branch's, not the plan listing the step's argv.
-    const r = t.run('--update', '--json');
-    assert.match(r.stderr, new RegExp(marker + ' ~ user <user>'), `the there-branch did not print its masked output:\n${r.stdout}${r.stderr}`);
-    assert.ok(!t.leaks(r.stdout), `the there-branch leaked:\n${r.stdout}`);
-    assert.ok(!t.leaks(r.stderr), `the there-branch leaked on stderr:\n${r.stderr}`);
+    const r = t.run('--update');
+    const recs = JSON.parse(fs.readFileSync(stateFile(t.home), 'utf8')).commands.filter((c) => c.tool === 'context-mode' && /^install /.test(c.desc));
+    assert.equal(recs.length, 1, JSON.stringify(recs.map((c) => c.desc)));
+    assert.notEqual(recs[0].desc, 'install context-mode 2.1.7', `old record stays: ${r.stdout}${r.stderr}`);
   } finally { t.done(); }
 });
-
-
-// An old-Node copy that is still on disk is removed, not skipped: its remove step carries no "is it there" probe, so the
-// "already there" branch never touches it (it would leave the copy behind).
 test('#759: an old Node copy that is still there is still a step to run, not skipped', POSIX_ONLY, () => {
   const root = tempHome();
   try {

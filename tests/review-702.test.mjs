@@ -106,13 +106,18 @@ test('#702-4: doctor names who must update a context-mode behind its pin', () =>
       const write = process.stdout.write;
       process.stdout.write = (s) => { out += s; return true; };
       try { doctor({ home, state, exec: false, json: true, env: { NVM_DIR: nvm }, platform: 'linux' }); } finally { process.stdout.write = write; }
-      return JSON.parse(out).rows.find((r) => r.status === 'changed' && r.detail?.includes(`behind pin ${pin}`))?.detail;
+      return JSON.parse(out).rows.find((r) => r.detail?.includes('context-mode 0.0.1'))?.detail;
     };
-    const lean = rowsFor([{ desc: 'install context-mode on Node 22.20.0', ok: true, undo: [] }]);
-    assert.match(lean, /\(run --update\)$/);
-    const own = rowsFor([]);
+    // #839: the copy lean-agents installed is its own; --update (and --uninstall) move it.
+    const lean = rowsFor([{ tool: 'context-mode', owner: 'lean', desc: 'install context-mode on Node 22.20.0', ok: true,
+      undo: [[path.join(nvm, 'versions', 'node', 'v22.20.0', 'bin', 'npm'), 'uninstall', '-g', 'context-mode']] }]);
+    assert.match(lean, /context-mode 0\.0\.1 is below the .* pin; --update reinstalls the copy lean-agents installed/);
+    // A record 2.6.0 wrote does not own the copy: it is the user's to update.
+    const own = rowsFor([{ desc: 'install context-mode on Node 22.20.0', ok: true, undo: [] }]);
     assert.match(own, /\(installed by you: update it yourself\)$/);
     assert.doesNotMatch(own, /run --update/);
+    const none = rowsFor([]);
+    assert.match(none, /\(installed by you: update it yourself\)$/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
