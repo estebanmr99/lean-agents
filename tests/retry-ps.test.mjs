@@ -34,9 +34,8 @@ try { & $env:LA_FN $env:LA_URL $env:LA_OUT; exit 0 } catch { [Console]::Error.Wr
 `;
 
 // One pwsh start costs seconds of module autoloading, more on a loaded machine (#821), so the limit scales
-// with the number of starts the case makes. LA_PWSH_TIMEOUT_MS overrides it to prove load independence.
-const PER_START_MS = 60000;
-const timeoutFor = (starts) => Number(process.env.LA_PWSH_TIMEOUT_MS) || starts * PER_START_MS;
+// with the number of starts the case makes. The 90 s base covers a single start (#656).
+const timeoutFor = (starts) => Math.max(90000, starts * 60000);
 
 const run = (shell, fn, url, out, starts = 1) => new Promise((resolve) => {
   const timeout = timeoutFor(starts);
