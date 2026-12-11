@@ -84,7 +84,7 @@ const isolated = (home, bin) => ({
   LEAN_AGENTS_NODE: TOOL_NODE, LEAN_AGENTS_APP_VERSIONS: '{}', OPENCODE: '0',
   ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT }),
 });
-const lines = (home, name) => (fs.existsSync(path.join(home, name)) ? fs.readFileSync(path.join(home, name), 'utf8').split(/\r?\n/).filter(Boolean) : []);
+const lines = (home, name) => (fs.existsSync(path.join(home, name)) ? fs.readFileSync(path.join(home, name), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => l.replace(/"/g, '')) : []);
 const sandbox = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-777-'));
 // A spawn failure is reported as its error instead of throwing, so an assertion shows what the engine printed. A run plans only
 // (--no-exec) unless the test needs the stub commands to start (`exec: true`, or `real`, which checks one did): then PATH is the
@@ -415,7 +415,7 @@ test('#777 the terminal agents get the CLI + skill only for playwright and the M
         // `--update` adds an agent: the run says so, and its skill is planned for it.
         const skill = r2.stdout.includes(`skill for ${SKILLS_AGENT[agent]}`);
         // Claude Code's server is a `claude mcp` step; Antigravity's is a file edit on disk, recorded in state.
-        const mcp = r2.stdout.includes('MCP server (user scope)') || r2.stdout.includes('~/.gemini/config/mcp_config.json') || (st.files ?? []).some((f) => f.kind === 'json' && (f.applied ?? []).some((a) => (a.path ?? []).includes('playwright') && !(a.path ?? []).includes('context-mode')));
+        const mcp = r2.stdout.includes('MCP server (user scope)') || /\.gemini[\\/]config[\\/]mcp_config\.json/.test(r2.stdout) || (st.files ?? []).some((f) => f.kind === 'json' && (f.applied ?? []).some((a) => (a.path ?? []).includes('playwright') && !(a.path ?? []).includes('context-mode')));
         assert.equal(skill, tools.includes('playwright'), `${agent} ${tools}: the skill comes with playwright\n${r2.stdout}`);
         assert.equal(mcp, tools.includes('playwright-mcp'), `${agent} ${tools}: the MCP entry comes with playwright-mcp\n${r2.stdout}`);
       } finally { fs.rmSync(home, { recursive: true, force: true }); }
