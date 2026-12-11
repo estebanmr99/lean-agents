@@ -87,10 +87,7 @@ jobs:
           package-manager-cache: false
           node-version: 22
       - run: npm ci
-      # A real .cmd run is only worth it on Windows, and only there does the #842 round trip execute.
       - run: npm test
-        env:
-          LEAN_CMD_EXEC: ${{ runner.os == 'Windows' && '1' || '' }}
 
   release-build:
     name: release-build
