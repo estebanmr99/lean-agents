@@ -42,7 +42,8 @@ test('#842: an orca.cmd-shaped batch file gets every argument back unchanged', {
   fs.writeFileSync(cmd, [
     '@echo off',
     'setlocal',
-    'set "LAUNCHER=%~dp0echo.js"',
+    'set "LAUNCHER=%TEMP%\\echo.js"',
+    `copy /y "%~dp0echo.js" "%LAUNCHER%" >nul`,
     'if /I "%~1"=="orchestration" if /I "%~2"=="send" goto :unsafe',
     'if /I "%~1"=="skills" goto :ok',
     'exit /b 2',
