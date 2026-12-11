@@ -69,9 +69,6 @@ const run = (home, args, { stub = true, real = false, exec = real, env: extra = 
   if (real) assert.ok(fs.existsSync(path.join(home, 'npx.log')) || fs.existsSync(path.join(home, 'npm.log')) || (fs.existsSync(path.join(home, 'claude.log'))), `the run started no stub command\n${r.stdout}${r.stderr}`);
   return r.error ? { status: 1, stdout: '', stderr: String(r.error) } : r;
 };
-// --dry-run, with no --no-exec: the run takes the stub PATH. The engine plans a prereq (the CLI install among them) only when
-// it may run commands, and a dry run runs only lookups, `npm prefix -g` under the stubs besides.
-const PLAN = { env: { OPENCODE: '0' }, args: ['--dry-run'] };
 
 const base = (home, agents = 'opencode-v2', { exec = false } = {}) => {
   const r = run(home, ['--agents', agents, '--tools', 'rtk,context-mode'], { exec });
@@ -140,6 +137,59 @@ test('#843 with playwright selected too, --remove-tools playwright-extension kee
     assert.ok(cmds(home, (c) => /^install playwright-cli/.test(c.desc ?? '')).length > 0, 'the CLI record stays');
     assert.ok(cmds(home, (c) => c.desc === 'playwright-cli skill for claude-code').length > 0, 'the Claude Code skill record stays');
     assert.ok((readState(home).options.tools ?? []).includes('playwright'), 'playwright is still a saved tool');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#843 claude + both Playwright tools: --remove-tools playwright-extension drops it from the saved tools, then --remove-tools playwright removes the CLI and the skill', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    const r0 = run(home, ['--agents', 'claude', '--tools', 'playwright,playwright-extension,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    const r1 = run(home, ['--remove-tools', 'playwright-extension'], { exec: true });
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.doesNotMatch(r1.stdout, /Nothing to remove/);
+    const tools = readState(home).options.tools ?? [];
+    assert.ok(!tools.includes('playwright-extension'), `playwright-extension leaves the saved tools\n${JSON.stringify(tools)}`);
+    assert.ok(tools.includes('playwright'), 'playwright is still a saved tool');
+    const cliKept = cmds(home, (c) => /^install playwright-cli/.test(c.desc ?? ''));
+    assert.ok(cliKept.length > 0, 'the CLI record stays');
+    const skillKept = cmds(home, (c) => c.desc === 'playwright-cli skill for claude-code');
+    assert.ok(skillKept.length > 0, 'the Claude Code skill record stays');
+    const r2 = run(home, ['--remove-tools', 'playwright'], { exec: true });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.ok(!(readState(home).options.tools ?? []).includes('playwright'), 'playwright leaves the saved tools');
+    assert.match(r2.stdout, /undo: install playwright-cli/);
+    assert.equal(cmds(home, (c) => /^install playwright-cli/.test(c.desc ?? '')).length, 0, 'the CLI record is gone');
+    assert.equal(cmds(home, (c) => c.desc === 'playwright-cli skill for claude-code').length, 0, 'the Claude Code skill record is gone');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#843 claude + playwright-extension, --add-tools playwright, --remove-tools playwright drops it from the saved tools and keeps the CLI and the skill for playwright-extension', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    const r0 = run(home, ['--tools', 'playwright-extension,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    const r1 = run(home, ['--add-tools', 'playwright']);
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    const r2 = run(home, ['--remove-tools', 'playwright'], { exec: true });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.doesNotMatch(r2.stdout, /Nothing to remove/);
+    const tools = readState(home).options.tools ?? [];
+    assert.ok(!tools.includes('playwright'), `playwright leaves the saved tools\n${JSON.stringify(tools)}`);
+    assert.ok(tools.includes('playwright-extension'), 'playwright-extension is still a saved tool');
+    const cliKept = cmds(home, (c) => /^install playwright-cli/.test(c.desc ?? ''));
+    assert.ok(cliKept.length > 0, 'the CLI record stays');
+    const skillKept = cmds(home, (c) => c.desc === 'playwright-cli skill for claude-code');
+    assert.ok(skillKept.length > 0, 'the Claude Code skill record stays');
+    const r3 = run(home, ['--remove-tools', 'playwright-extension'], { exec: true });
+    assert.equal(r3.status, 0, r3.stdout + r3.stderr);
+    assert.ok(!(readState(home).options.tools ?? []).includes('playwright-extension'), 'playwright-extension leaves the saved tools');
+    assert.equal(cmds(home, (c) => /^install playwright-cli/.test(c.desc ?? '')).length, 0, 'the CLI record is gone');
+    assert.equal(cmds(home, (c) => c.desc === 'playwright-cli skill for claude-code').length, 0, 'the Claude Code skill record is gone');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 

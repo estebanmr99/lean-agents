@@ -1337,11 +1337,13 @@ async function removeTools(o) {
   const removable = [];
   const userCopy = []; // an owned tool whose copy on disk is not lean-agents': the copy and its record stay (#839)
   const keptEdits = []; // `Kept: <tool> in <file>` when an edit is the user's: its record stays, so a retry can take it
+  // #843: with Claude Code or Antigravity the shared CLI + skill carry one tag, so the other Playwright tool has no record of its own; it can still leave the saved tools.
+  const sharedPw = (t) => ((t === 'playwright-extension' && saved.includes('playwright')) || (t === 'playwright' && saved.includes('playwright-extension'))) && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a));
   for (const t of present) {
     // An entry the user replaced keeps its record, so the tool has that to remove once the user restores lean's value.
     const kept = [...classified].filter(([, c]) => editNames(t).some((x) => c.keptTools.has(x))).map(([fp]) => fp);
     for (const file of kept) keptEdits.push({ tool: t, file });
-    if (!filesFor(t).length && !cmdsFor(t).length && !editsIn(t).length && !kept.length && !STATELESS_TOOLS.includes(t)) {
+    if (!filesFor(t).length && !cmdsFor(t).length && !editsIn(t).length && !kept.length && !STATELESS_TOOLS.includes(t) && !sharedPw(t)) {
       console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
     } else removable.push(t);
   }
