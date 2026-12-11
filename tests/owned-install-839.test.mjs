@@ -77,7 +77,8 @@ test('the engine plans rtk through the package manager only, never a shell or a 
 // for both halves; which Node is picked is its own choice, so this checks the pair, not the path.
 test('a context-mode step runs node on an npm-cli.js, never on a shell npm script', () => {
   const home = tmp('lean-fix1-cm-');
-  const env = { ...process.env, PATH: emptyPath() };
+  // No nvm: a CI runner has one under %NVM_HOME%, and ITS Nodes would answer for context-mode instead of this one.
+  const env = { ...process.env, PATH: emptyPath(), NVM_HOME: '', NVM_DIR: '' };
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--profile', 'none'];
   const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stdout + r.stderr);

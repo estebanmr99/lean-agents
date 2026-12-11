@@ -32,23 +32,17 @@ done
 if [ -n "$alt_bin" ]; then
   # A new shell would have the installers' folders on PATH (rc block).
   PATH="$alt_bin:$HOME/.local/bin:$HOME/.opencode/bin:$PATH" node "$repo/scripts/lean.mjs" --home "$HOME" --update --yes </dev/null > "$HOME/update2.txt" 2>&1
-  # A planned step may print "already there, skipped"; any install line that is not one is a reinstall. The plan names the
-  # Node it installs on when a tool Node is picked; with no tool Node the argv carries that Node. Either way only the
-  # alternate Node counts: PATH also carries the runner's setup-node copy, and that is not the switch.
-  picked="$(sed -n 's/^  Node for context-mode: \([^ ]*\).*/\1/p' "$HOME/update2.txt")"
-  reinstall="$(awk -v alt="$alt_bin" -v pick="${picked:-}" '
-    /^[ -]*install (claude|opencode-v2|context-mode)/ && !/already there, skipped/ {
-      line = $0
-      getline nxt
-      if (line ~ /on Node /) { if (!pick || line ~ ("on Node " pick)) next }
-      else if (nxt ~ "\\$ " alt "/node ") next
-      print line
-    }' "$HOME/update2.txt")"
+  # A planned step may print "already there, skipped"; any other install line is a reinstall. The switch must not reinstall
+  # a tool on the alternate Node itself. context-mode is the exception: with no copy on the alternate, --update installs it
+  # under the Node the engine picks, so a context-mode step whose argv names the alternate is the reinstall to catch.
+  reinstall="$(awk -v alt="$alt_bin" '
+    /^[ -]*install (claude|opencode-v2)/ && !/already there, skipped/ { print; next }
+    /^[ -]*install context-mode/ && !/already there, skipped/ { line = $0; getline nxt; if (nxt ~ "\\$ " alt "/node ") print line }' "$HOME/update2.txt")"
   if [ -n "$reinstall" ]; then
     printf '%s\n' "$reinstall" >&2
     cat "$HOME/update2.txt" >&2; echo "FAIL  Node switch planned a new install" >&2; exit 1
   fi
-  echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)): tools on Node ${picked:-in argv}, no new install"
+  echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)) ran no new install"
 else
   echo "SKIP  node-switch: only one Node >= 22.20.0 installed"
 fi

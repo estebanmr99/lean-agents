@@ -51,9 +51,10 @@ function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   const install = `mkdir -p '${rtkBin}' && printf '#!/bin/sh\\necho "rtk ${rtkVersion}"\\n' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'`;
   if (WIN) {
     fs.writeFileSync(path.join(brew, 'brew.cmd'), '@echo off\r\nexit /b 0\r\n');
-    // The pinned rtk's `winget install` exits 0 only once the copy is on PATH (a failing fake made the step fail).
-    fs.writeFileSync(path.join(brew, 'winget.cmd'), `@echo off\r\ncopy /y "%~dp0rtk.cmd" "${rtkBin}\\\\rtk.cmd" >nul\r\nexit /b 0\r\n`);
-    fs.writeFileSync(path.join(brew, 'rtk.cmd'), `@echo rtk ${rtkVersion}\r\n`);
+    // The pinned rtk's `winget install` copies the stub into rtkBin: an rtk already on PATH (`brew`) would read as yours.
+    const src = path.join(brew, 'rtk-stub.cmd');
+    fs.writeFileSync(src, `@echo rtk ${rtkVersion}\r\n`);
+    fs.writeFileSync(path.join(brew, 'winget.cmd'), `@echo off\r\ncopy /y "${src}" "${path.join(rtkBin, 'rtk.cmd')}" >nul\r\nexit /b 0\r\n`);
   } else {
     fs.writeFileSync(path.join(brew, 'brew'), `#!/bin/sh\nif [ "$1" = "install" ]; then ${install}; fi\nexit 0\n`, { mode: 0o755 });
   }
@@ -61,7 +62,8 @@ function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   fs.writeFileSync(path.join(brew, 'claude'), '#!/bin/sh\necho "2.1.332 (Claude Code)"\nexit 0\n', { mode: 0o755 });
   if (WIN) fs.writeFileSync(path.join(brew, 'claude.cmd'), '@echo 2.1.332 (Claude Code)\r\n');
   const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
-  const env = { ...process.env, PATH: [brew, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter) };
+  // No nvm: a CI runner has one under %NVM_HOME%, and `--update` would then pick its Node for context-mode.
+  const env = { ...process.env, PATH: [brew, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: '' };
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });
