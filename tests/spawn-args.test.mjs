@@ -35,8 +35,11 @@ test('#475: tricky arguments reach the child unchanged (a .cmd shim on Windows, 
   const js = path.join(dir, 'echo.js');
   fs.writeFileSync(js, 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   let bin;
-  if (process.platform === 'win32') { bin = path.join(dir, 'echo.cmd'); fs.writeFileSync(bin, `@"${process.execPath}" "%~dp0echo.js" %*\r\n`); }
-  else { bin = path.join(dir, 'echo'); fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 }); }
+  if (process.platform === 'win32') {
+    // The temp folder name is spliced in: there is no %~dp0 to keep, a batch file re-parses the line either way.
+    bin = path.join(dir, 'echo.cmd');
+    fs.writeFileSync(bin, `@"${process.execPath}" "${js}" %*\r\n`);
+  } else { bin = path.join(dir, 'echo'); fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 }); }
   const r = quiet([bin, ...TRICKY]);
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);

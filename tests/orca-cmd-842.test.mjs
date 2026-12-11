@@ -31,6 +31,27 @@ test('#842: the Orca skills install line sent to cmd.exe leaves no quote open', 
   assert.equal(line.includes('^"claude^,opencode2^,antigravity^,copilot^"'), true, line);
 });
 
+// An npm cmd-shim as npm writes one on Windows (#475's shape): node.exe is chosen with IF EXIST, and %* follows the tool name.
+// npm's shim starts node from PATH rather than %~dp0: cmd.exe cannot start a program under a folder with a space.
+const SHIM = [
+  '@ECHO off',
+  'GOTO start',
+  ':find_dp0',
+  'SET dp0=%~dp0',
+  'EXIT /b',
+  ':start',
+  'SETLOCAL',
+  'CALL :find_dp0',
+  `IF EXIST "%dp0%\\node.exe" (
+  SET "_prog=%dp0%\\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\echo.js" %*`,
+  '',
+].join('\r\n');
+
 // The orca.cmd shipped with Orca 1.4.x (resources/win32/bin/orca.cmd, 2026-12-10): `if /I "%~1"` decides before %* reaches the
 // native launcher. `nodeOrca` swaps the launcher for a stub that prints its argv, inside the batch file.
 const orcaCmd = (nodeOrca) => [
