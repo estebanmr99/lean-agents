@@ -31,15 +31,15 @@ test('#630: spawnArgs on Windows returns the absolute .exe match, never the bare
 });
 
 test('#475: tricky arguments reach the child unchanged (a .cmd shim on Windows, a script on POSIX)', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean spawn & '));
+  // No spaces in the folder: the shim's own line starts node.exe under it, and cmd.exe cannot do that from a folder with a space.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-spawn-'));
   const js = path.join(dir, 'echo.js');
   fs.writeFileSync(js, 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   let bin;
   if (process.platform === 'win32') {
-    // The folder names are spliced in: a batch file re-parses the line either way, and cmd.exe cannot start a program under a
-    // folder with a space. No `%~dp0` expansion then: no `@`, which a cmd.exe script arg would read as a parameter list.
+    // An npm cmd-shim's shape, node.exe from PATH: the untrusted strings go after it, never into the batch file's own line.
     bin = path.join(dir, 'echo.cmd');
-    fs.writeFileSync(bin, `"${process.execPath}" "${js}" %*\r\n`);
+    fs.writeFileSync(bin, ['@ECHO off', 'CALL :find_dp0', 'SET "_prog=node"', 'endLocal & goto start 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%echo.js" %*', ':start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ''].join('\r\n'));
   } else { bin = path.join(dir, 'echo'); fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 }); }
   const r = quiet([bin, ...TRICKY]);
   assert.equal(r.ok, true, r.out);
