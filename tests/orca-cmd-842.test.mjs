@@ -1,40 +1,31 @@
-// #842: Orca's `skills install` argv reaches orca.cmd intact on Windows (an `if "%~1"` re-reads the quotes it was given, so the
-// line sent to a non-shim .cmd must survive exactly one more parse).
+// A batch file that is not an npm shim, run by a real cmd.exe: the only proof of the single ^ layer. The shape is checked on every
+// OS; with `LEAN_CMD_EXEC=1` (the CI test job sets it on Windows) the .cmd also runs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnArgs } from '../scripts/lib/system.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnArgs, quiet } from '../scripts/lib/system.mjs';
 
-const BIN = 'C:\\Users\\<user>\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.cmd';
-const ARGV = ['skills', 'install', '--skill', 'orca-cli', '--skill', 'orchestration', '--skill', 'orca-computer-use', '--agent', 'claude,opencode2,antigravity,copilot', '--json'];
+const WINDOWS = process.platform === 'win32' && process.env.LEAN_CMD_EXEC === '1';
+const SKIP = WINDOWS ? false : 'runs a real .cmd: set LEAN_CMD_EXEC=1 on Windows';
+// #475's tricky strings; `(r)^s` is left out here, a `^` is a literal character to cmd.exe and that case lives in the shape test.
+const TRICKY = ['a b & c', 'x"y', '50%PATH%', 'p|q', 'back\\'];
 
-// The command string libuv passes as `cmd.exe /d /s /c <string>`: libuv wraps it in `"` and strips exactly one trailing `"`.
-// What cmd.exe reads is therefore that string minus its first and last character.
-const seenByCmd = (s) => s.args[3].slice(1, -1);
-const quotesBalanced = (line) => {
-  let open = false;
-  for (const ch of line) { if (ch === '"') open = !open; }
-  return !open;
-};
-
-test('#842: the Orca skills install line sent to cmd.exe leaves no quote open', () => {
-  const s = spawnArgs(BIN, ARGV, 'win32', () => { throw new Error('not called'); });
-  assert.equal(s.file.toLowerCase().endsWith('cmd.exe'), true);
-  assert.deepEqual(s.args.slice(0, 3), ['/d', '/s', '/c']);
-  const line = seenByCmd(s);
-  assert.equal(quotesBalanced(line), true, line);
-  // The whole command, as cmd.exe reads it: the path and every argument inside one quoted token, ^-escaped once for this line.
-  assert.equal(line, `"${BIN}" ${ARGV.map((a) => `^"${a.replace(/,/g, "^,")}^"`).join(' ')}`, line);
-  // One `--agent` value: the comma joins the agents inside that argument and never splits the command.
-  assert.equal(line.includes('^"claude^,opencode2^,antigravity^,copilot^"'), true, line);
+test('#842: a non-shim .cmd gets one ^ layer, not the shim\'s two', () => {
+  const s = spawnArgs('C:\\x\\orca.cmd', [...TRICKY, '(r)^s'], 'win32', () => { throw new Error('not called'); });
+  // The same line without any `^` is what cmd.exe reads after one parse (#842: `^"` came back as a literal `^`).
+  assert.equal(s.args[3].replace(/\^/g, ''), `""C:\\x\\orca.cmd" "a b & c" "x\\"y" "50%PATH%" "p|q" "back\\\\" "(r)s""`);
 });
 
-// No second ^ layer: a non-shim .cmd hands %* on after one more re-parse, so an argument that already holds a `^` keeps one
-// more and nothing else. The line never shows `^^^`, the shape two escape passes in a row would give it.
-test('#842: the orca.cmd line is escaped once, not twice', () => {
-  const s = spawnArgs(BIN, [...ARGV, '(r)^s'], 'win32', () => { throw new Error('not called'); });
-  const line = seenByCmd(s);
-  // A plain argument's quotes stay `^"`; `(r)^s` instead reaches the batch file as `(r^)^s` inside one pair of quotes.
-  assert.equal(line.endsWith(' ^"^(r^)^^s^"'), true, JSON.stringify(line.slice(-13)));
-  assert.equal(line.includes('^^^'), false, line);
-  assert.equal(quotesBalanced(line), true, line);
+// The quoting and escaping are tested elsewhere; here only the file and `%*` have to survive.
+test('#842: an orca.cmd-shaped batch file gets every argument back unchanged', { skip: SKIP }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-orca-'));
+  const cmd = path.join(dir, 'echo.cmd');
+  // A temp folder with no space, and a stub that prints its argv instead of starting node.exe under it.
+  fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  fs.writeFileSync(cmd, ['@echo off', 'if not exist "%~dp0echo.js" exit /b 1', 'node "%~dp0echo.js" %*', ''].join('\r\n'));
+  const r = quiet([cmd, ...TRICKY]);
+  assert.equal(r.ok, true, r.out);
+  assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
