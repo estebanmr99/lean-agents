@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnArgs, quiet } from '../scripts/lib/system.mjs';
 
-const BIN = 'C:\\Users\\u\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.cmd';
+const BIN = 'C:\\Users\\<user>\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.cmd';
 const ARGV = ['skills', 'install', '--skill', 'orca-cli', '--skill', 'orchestration', '--skill', 'orca-computer-use', '--agent', 'claude,opencode2,antigravity,copilot', '--json'];
 
 // The command string libuv passes as `cmd.exe /d /s /c <string>`: libuv wraps it in `"` and strips exactly one trailing `"`.
