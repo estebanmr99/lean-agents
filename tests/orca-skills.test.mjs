@@ -91,6 +91,17 @@ test('orcaCliPath: PATH first, else the folder Orca\'s installer ships', () => {
   fs.rmSync(empty, { recursive: true, force: true });
 });
 
+test('orcaCliPath: a PATH `orca.cmd` becomes the orca.exe beside it (#842)', () => {
+  // Orca's orca.cmd only forwards to its sibling orca.exe; its `if /I "%~1"=="..."` breaks when cmd.exe re-parses the line.
+  const cmd = 'C:\\Programs\\orca\\resources\\bin\\orca.cmd';
+  const exe = 'C:\\Programs\\orca\\resources\\bin\\orca.exe';
+  const winFs = (present) => (p) => present.includes(p);
+  assert.equal(orcaCliPath({ platform: 'win32', env: {}, find: () => cmd, exists: winFs([exe]) }), exe, 'orca.exe beside it wins');
+  assert.equal(orcaCliPath({ platform: 'win32', env: {}, find: () => cmd.replace('.cmd', '.CMD'), exists: winFs([exe]) }), exe, 'the .cmd match ignores case');
+  assert.equal(orcaCliPath({ platform: 'win32', env: {}, find: () => cmd, exists: winFs([]) }), cmd, 'no orca.exe: the found .cmd stays');
+  assert.equal(orcaCliPath({ platform: 'win32', env: {}, find: () => 'C:\\Tools\\orca.exe', exists: () => { throw new Error('not consulted'); } }), 'C:\\Tools\\orca.exe', 'a non-.cmd PATH hit is returned unchanged');
+});
+
 test('orca skills install: the three default skills, Orca --agent names, no Skills CLI copy', () => {
   const home = tmp();
   const bin = fakeOrca(home);

@@ -20,6 +20,7 @@ foreach ($n in $names) { $saved[$n] = Get-UserEnv $n }
 $machineNoProxy = [Environment]::GetEnvironmentVariable('NO_PROXY', 'Machine')
 $saveProfile = $env:USERPROFILE
 $saveLocalAppData = $env:LOCALAPPDATA
+$savePath = $env:Path
 $appdir = $null
 
 function Get-OrcaVersion {
@@ -101,20 +102,28 @@ try {
   # The installer may start Orca, and --update refuses while it runs.
   Get-Process -Name Orca -ErrorAction SilentlyContinue | Stop-Process -Force
 
-  # #842: the Orca skills argv through lean-agents' own helper (--dry-run writes nothing). The batch file it meets is printed first,
-  # so a failure shows what its %* re-parse does. --update runs the same step for the real.
-  $orcaCmd = "$env:LOCALAPPDATA\Programs\orca\resources\bin\orca.cmd"
-  if (-not (Test-Path $orcaCmd)) { throw "orca.cmd was not found at $orcaCmd" }
-  Write-Host "--- #842 orca.cmd ---"
-  Get-Content $orcaCmd | ForEach-Object { Write-Host $_ }
-  Write-Host '--- end #842 orca.cmd ---'
-  # The slam of the original report (#842), unchanged: `orca skills install` for every agent the old run configured.
-  $argv = node --input-type=module -e "console.log(JSON.stringify([process.argv[1], 'skills', 'install', '--skill', 'orca-cli', '--skill', 'orchestration', '--skill', 'orca-computer-use', '--agent', 'claude,opencode2,antigravity,copilot', '--dry-run', '--json']))" $orcaCmd
-  $probe = "import('file:///' + process.argv[1].replace(/\\/g, '/')).then(({ quiet }) => { const [bin, ...args] = JSON.parse(process.argv[2]); const r = quiet([bin, ...args], 60000); process.stderr.write(r.out); process.exit(r.ok ? 0 : r.status || 1); });"
-  node -e $probe "$repo\scripts\lib\system.mjs" $argv
-  if ($LASTEXITCODE -ne 0) { throw "#842: orca.cmd skills install --dry-run exited $LASTEXITCODE" }
+  # #842: as Orca's "Install CLI & Skills" does, put its resources\bin on the PATH: now `orca` is orca.cmd, whose `if /I`
+  # a cmd.exe re-parse broke. The printed plan must run the orca.exe beside it and the step must end ok for two or more agents.
+  $orcaBin = "$env:LOCALAPPDATA\Programs\orca\resources\bin"
+  if (-not (Test-Path "$orcaBin\orca.cmd")) { throw "orca.cmd was not found in $orcaBin" }
+  $env:Path = "$orcaBin;$env:Path"
+  $dry = node "$repo\scripts\lean.mjs" --home "$dir\dry" --dry-run --json --yes --agents cursor,claude --terminal orca --lang en
+  if ($LASTEXITCODE -ne 0) { throw '#842: the --dry-run --json plan failed' }
+  $skills = ($dry -join "`n" | ConvertFrom-Json).commands | Where-Object { @($_.run | Where-Object { $_ -contains 'skills' }).Count -gt 0 } | Select-Object -First 1
+  if (-not $skills) { throw '#842: the plan has no Orca skills step' }
+  $line = $skills.run[0]
+  Assert-Eq '#842: the Orca skills step runs orca.exe' (Split-Path $line[0] -Leaf) 'orca.exe'
+  $a = [Array]::IndexOf($line, '--agent') + 1
+  $n = ($line[$a] -split ',' | Where-Object { $_ }).Count
+  if ($n -lt 2) { throw "#842: the Orca skills step names $n agent(s): $($line[$a])" }
 
-  Invoke-Lean '--yes', '--agents', 'cursor', '--no-tools', '--terminal', 'orca', '--privacy', 'standard', '--lang', 'en'
+  Invoke-Lean '--yes', '--agents', 'cursor,claude', '--no-tools', '--terminal', 'orca', '--privacy', 'standard', '--lang', 'en'
+  $out = Join-Path $appdir 'update.out'
+  node "$repo\scripts\lean.mjs" --home $dir --update --install-terminal orca --yes *> $out
+  $code = $LASTEXITCODE
+  Get-Content $out
+  Assert-Eq '#842: the Orca skills step ends ok' $code 0
+  $env:Path = $savePath
   Invoke-Lean '--update', '--install-terminal', 'orca', '--yes'
   Assert-Eq 'Orca after --update' (Get-OrcaVersion) $orcaPin
   Invoke-Lean '--uninstall', '--yes'
@@ -129,6 +138,7 @@ try {
       for ($i = 0; $i -lt 60 -and (Test-Path $uninstallOrca); $i++) { Start-Sleep 2 }
     }
   }
+  $env:Path = $savePath
   foreach ($n in $names) { Write-UserEnv $n $saved[$n] }
   $env:USERPROFILE = $saveProfile
   $env:LOCALAPPDATA = $saveLocalAppData
