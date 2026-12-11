@@ -6,7 +6,7 @@ import { tierFor, modelFor } from '../render.mjs';
 import { localServer, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
-import { skillCommand } from '../playwright-cli.mjs';
+import { skillCommand, cliTool } from '../playwright-cli.mjs';
 
 const TOOLS = {
   'read-only': ['view_file', 'grep_search', 'find_by_name'],
@@ -94,8 +94,9 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
     // Context Mode 2.2.11 has no antigravity id in AGENT_IDS and dropped its Antigravity plugin (2.1.4).
     console.log('Context Mode has no Antigravity agent id in v2.2.11 and no v2 Antigravity setup: MCP entry skipped, not guessed. Check `context-mode setup --list` for support.');
   }
-  if (tools.includes('playwright')) {
-    const c = skillCommand({ agent: 'antigravity', home, prior: opts.prior ?? [] });
+  const pwTool = cliTool(tools, ['antigravity']); // #843: playwright-extension uses the same CLI + skill
+  if (pwTool) {
+    const c = skillCommand({ agent: 'antigravity', home, prior: opts.prior ?? [], tool: pwTool });
     if (c) commands.push(c);
   }
   if (tools.includes('caveman')) {

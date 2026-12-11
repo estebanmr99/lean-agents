@@ -25,7 +25,7 @@ import { vscodeUserDirs, copilotHarnessFile } from './adapters/vscode-copilot.mj
 import { configPath } from './adapters/opencode-v2.mjs';
 import { customMcpFile } from './custom-mcp.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
-import { CLI_AGENTS, skillFile, CLI_TOOL, regexVersion } from './playwright-cli.mjs';
+import { CLI_AGENTS, EXT_AGENTS, skillFile, CLI_TOOL, regexVersion } from './playwright-cli.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -560,13 +560,15 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       }
       // #777: the browser tool for the terminal agents is the pinned CLI plus its skill, so --doctor reads them directly.
       // A VS Code chat or Cursor-only install never gets the CLI (it keeps the MCP server), so it is not checked for one.
-      if (o.tools.includes('playwright') && (o.agents ?? []).some((a) => CLI_AGENTS.includes(a))) {
+      // #843: playwright-extension for Claude Code and Antigravity is the same CLI + skill, checked the same way.
+      const cliAgents = (o.agents ?? []).filter((a) => (o.tools.includes('playwright') && CLI_AGENTS.includes(a)) || (o.tools.includes('playwright-extension') && EXT_AGENTS.includes(a)));
+      if (cliAgents.length) {
         // The row reads the version the way the other binary rows do: through `run`, so a test's stub answers for the real CLI.
         const v = regexVersion(q([CLI_TOOL, '--version'], 20000).out);
         const pin = PINS[CLI_TOOL]?.version;
         add(`${CLI_TOOL} on PATH`, !v ? 'error' : compare(v, pin) < 0 ? 'error' : 'ok',
           !v ? `not found: install ${CLI_TOOL} ${pin} (lean-agents --update)` : compare(v, pin) < 0 ? `${v}, older than the pinned ${pin}: lean-agents --update` : v);
-        for (const agent of (o.agents ?? []).filter((a) => CLI_AGENTS.includes(a))) {
+        for (const agent of cliAgents) {
           const file = skillFile(home, agent);
           add(`${CLI_TOOL} skill (${agent})`, fsx.existsSync(file) ? 'ok' : 'error', fsx.existsSync(file) ? homeRel(file, home, platform) : `not found: lean-agents --update installs it`);
         }

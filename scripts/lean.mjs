@@ -37,7 +37,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, SKILL, cliCommands, migratePlaywrightMcp, PACKAGE, skillFile } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -50,6 +50,7 @@ const FIXED_PROFILE = { claude: 'claude-subscription', antigravity: 'antigravity
 const OPENCODE_PROFILES = ['github-copilot', 'none'];
 const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'cursor-agent', antigravity: 'agy' };
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
+const ATTACH_NOTE = 'in Claude Code and Antigravity, `playwright-cli attach --extension=chrome` connects the CLI to it (#843)';
 
 const MINIMAL_TOOLS = ['rtk', 'context-mode'];
 const OPTIONAL_TOOLS = ['serena', 'playwright', 'playwright-mcp', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
@@ -60,7 +61,7 @@ const TOOL_INFO = {
   serena: 'Serena MCP: symbol-level code navigation, so agents read less code',
   playwright: 'Playwright CLI + skill: lets agents drive a browser to check web UIs',
   'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
-  'playwright-extension': 'Playwright MCP extension mode: attaches to your signed-in Chrome (not for Claude Code, which has Claude in Chrome)',
+  'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
   'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; off with --outbound off)',
   ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
@@ -564,7 +565,9 @@ function prereqCommands(o, behind = new Set()) {
   // A pin that moved reinstalls, even where a copy is on PATH (a re-run keeps the copy the user has).
   // The undo names the prefix this install uses (npm's env setting, or `npm prefix -g` on a real run).
   const npmPrefix = () => process.env.NPM_CONFIG_PREFIX || process.env.npm_config_prefix || (o.exec && !o.dryRun && ((r) => r.ok && r.out.trim().split(/\r?\n/)[0])(quiet(['npm', 'prefix', '-g']))) || null;
-  const out = o.tools.includes('playwright') ? cliCommands(o.agents, { present: which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'), prefix: npmPrefix() }) : [];
+  // #843: `playwright-extension` for Claude Code and Antigravity installs the same CLI, tagged with that tool unless `playwright` is selected.
+  const pwTool = cliTool(o.tools, o.agents);
+  const out = pwTool ? cliCommands(o.agents, { present: which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'), prefix: npmPrefix(), tool: pwTool }) : [];
   const tn = o.toolNode;
   const oc = o.agents.some((a) => a.startsWith('opencode'));
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
@@ -714,6 +717,7 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
   const net = proxyReport();
   if (net.length) console.log(`  proxy and CA (passed to every command): ${net.join(' ')}`);
   if (o.tools.includes('playwright-extension')) console.log(`  signed-in browser: ${EXTENSION_NOTE}`);
+  if (o.tools.includes('playwright-extension') && o.agents.some((a) => EXT_AGENTS.includes(a))) console.log(`  signed-in browser: ${ATTACH_NOTE}`);
   console.log('\nFiles:');
   console.log(describe(planned, o.home, !o.verbose));
   if (retiring.length) {
@@ -1171,6 +1175,7 @@ async function install(o) {
     const todo = stillNeeded({ home: o.home, terminals: o.terminals, agents: o.agents, exec: o.exec, ...(o.path && { env: { ...process.env, PATH: o.path } }) }).filter((t) => !t.check?.());
     if (todo.length) console.log(`Still needed from you:\n${todo.map((t) => `  - ${t.text}`).join('\n')}`);
     if (o.tools.includes('playwright-extension')) console.log(`Signed-in browser: ${EXTENSION_NOTE}`);
+    if (o.tools.includes('playwright-extension') && o.agents.some((a) => EXT_AGENTS.includes(a))) console.log(`Signed-in browser: ${ATTACH_NOTE}`);
     if (o.gh) console.log('GitHub CLI: run `gh auth login` yourself; lean-agents never handles tokens.');
     if (o.network.telemetry === 'off' && o.agents.includes('claude')) console.log('Strict privacy: also turn off "Help improve Claude" in your claude.ai privacy settings.');
     if (o.network.telemetry === 'off' && o.agents.includes('cursor')) console.log('Strict privacy: turn on Privacy Mode in Cursor settings. It is stored on your account.');
@@ -1378,10 +1383,14 @@ async function removeTools(o) {
   // other record keeps the undo it saved and a failed lean-skill undo stays as saved.
   // #777: the `playwright` CLI is one global install shared by every agent: removing the tool removes it, `playwright-mcp` never does.
   // A record with no undo (the CLI that was already on PATH) runs nothing: lean did not install it, so it stays on the machine.
-  const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S));
+  // #843: removing `playwright` while `playwright-extension` stays keeps the CLI and the Claude Code/Antigravity skills the
+  // extension attaches with; their records pass to `playwright-extension`, so removing it later takes them out.
+  const handover = removable.includes('playwright') && !removable.includes('playwright-extension') && saved.includes('playwright-extension') && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a))
+    ? (S.commands ?? []).filter((c) => c.tool === 'playwright' && (c.source === PACKAGE || EXT_AGENTS.includes(c.agent))) : [];
+  const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S) && !handover.includes(c));
   const cmds = owned.map(undoAll(o.home));
-  // A CLI install with no undo (copied from PATH) goes as a record only, with the `playwright` tool.
-  const cliCopied = removable.includes('playwright') && (S.commands ?? []).some((c) => c.source && !c.undo?.length);
+  // A CLI install with no undo (copied from PATH) goes as a record only, with the tool that recorded it (#843: playwright-extension too).
+  const cliCopied = (removable.includes('playwright') || removable.includes('playwright-extension')) && (S.commands ?? []).some((c) => c.source && !c.undo?.length);
   // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.
   const undos = new Map(cmds.map((c) => [JSON.stringify([c.undo, c.env ?? null]), c]));
   console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${undos.size} commands)`);
@@ -1459,7 +1468,7 @@ async function removeTools(o) {
     options: { ...S.options, tools: saved.filter((t) => !removed.has(t) && !userCopy.includes(t)) },
     files: [...nextFiles, ...keptFiles],
     // #777: a CLI install with no undo (copied from PATH) is dropped with the tool: nothing leaned on its package.
-    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c) && !(cliCopied && c.source && !c.undo?.length)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c) && !(cliCopied && !handover.includes(c) && c.source && !c.undo?.length && (removable.includes('playwright') || c.tool === 'playwright-extension'))).map((c) => (handover.includes(c) ? { ...c, tool: 'playwright-extension' } : c)), ...keepCmds],
   };
   writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
   if (failed) {
