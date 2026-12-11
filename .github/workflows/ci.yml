@@ -87,7 +87,18 @@ jobs:
           package-manager-cache: false
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # Hermetic on Node 22 (#811): only PATH, a fresh HOME and NVM_DIR reach the run, so a host tool or config can never
+      # decide the result. Windows stays as it was: `env -i` drops PATHEXT and COMSPEC there (follow-up issue).
+      - name: Hermetic test run (Node 22)
+        if: matrix.os != 'windows-latest'
+        shell: bash
+        run: |
+          H="$(mktemp -d)"
+          NODE_BIN="$(dirname "$(command -v node)")"
+          echo "Node $(node -v); HOME=$H"
+          env -i PATH="$NODE_BIN:/usr/bin:/bin" HOME="$H" NVM_DIR="$H/.nvm" npm test
+      - if: matrix.os == 'windows-latest'
+        run: npm test
 
   release-build:
     name: release-build
