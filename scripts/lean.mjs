@@ -1105,10 +1105,23 @@ function summaryPage(o) {
   if (canOpen({ json: o.json, dryRun: o.dryRun, tty: process.stdin.isTTY && process.stdout.isTTY })) quiet(openArgv(process.platform, file), 15000);
 }
 
+// #832: lean-team, lean-update and setup-doctor undo per agent, which leaves ~/.agents/skills behind while another skill
+// agent's folder exists. --uninstall removes every agent, so it drops -a once per skill (`remove <name> -g -y`, the 2.6.0
+// shape); the shared -g key then runs one command for all agents. Every other record (a custom skill) keeps its undo.
+const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor']);
+function undoAll(c) {
+  if (!LEAN_SKILLS.has(c.tool)) return c;
+  const undo = c.undo.map((argv) => {
+    const i = argv.indexOf('-a');
+    return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
+  });
+  return { ...c, undo };
+}
+
 async function uninstall(o) {
   const S = readState(o.home);
   if (!S) return console.log('Nothing to uninstall (no state.json found).');
-  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length);
+  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length).map(undoAll);
   const cmds = [...priorCommands.filter((c) => !c.harness).reverse(), ...priorCommands.filter((c) => c.harness).reverse()];
   if (o.dryRun) {
     console.log(`This restores ${S.files.length} files and undoes ${cmds.length} commands.`);
@@ -1343,9 +1356,8 @@ async function removeAgents(o) {
   // #832: lean-team, lean-update and setup-doctor undo per agent now. A record saved before this round (or by 2.6.0,
   // `remove <skill> -g -y`) would drop the skill for every agent, so the plan's per-agent undo for the same desc runs
   // instead; every other record (a custom skill) keeps the undo it saved.
-  const leanSkills = new Set(['lean-team', 'lean-update', 'setup-doctor']);
   const perAgent = new Map(mine.commands.filter((p) => (p.undo?.[0] ?? []).includes('-a')).map((p) => [p.desc, p.undo]));
-  const undoOf = (c) => (leanSkills.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
+  const undoOf = (c) => (LEAN_SKILLS.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
   const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c)).map((c) => ({ ...c, undo: undoOf(c) }));
   const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
   const recorded = new Set((S.files ?? []).map((f) => f.path));

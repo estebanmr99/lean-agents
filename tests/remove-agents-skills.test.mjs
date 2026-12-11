@@ -55,6 +55,8 @@ const state = (home, records = (name, agent) => skillRecord(name, CLI, agent, ag
   updatedAt: '2026-01-01T00:00:00.000Z',
   ...savedInstall(home),
   commands: [
+    // A custom skill (#816) keeps its own undo: the uninstall rewrite is only for the lean skills.
+    { ...skillRecord('mine', CLI, 'opencode', 'opencode'), customSkill: 'mine', agent: 'opencode-v2' },
     skillRecord('setup-doctor', CLI, 'claude-code', 'claude-code'),
     ...SKILLS.map((name) => records(name, 'claude-code')),
     skillRecord('setup-doctor', CLI, 'opencode', 'opencode'),
@@ -113,16 +115,31 @@ for (const name of SKILLS) {
   });
 }
 
-// (c) Pins --uninstall: it still undoes both agents' skill records (the live records keep the per-agent undo).
-test('#832 --uninstall undoes lean-team and lean-update for every agent', () => {
-  const home = tmp();
-  try {
-    writeState(home, state(home));
-    const r = lean(home, '--uninstall', '--dry-run', '--no-exec', '--yes');
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    for (const name of SKILLS) {
-      const lines = r.stdout.split('\n').filter((l) => l.includes(`undo: ${name} skill for`));
-      assert.deepEqual(lines.map((l) => l.split('(').pop().replace(')', '').trim()).sort(), ['claude-code', 'opencode'], `${name} is not undone for both agents`);
-    }
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+// (c) Pins --uninstall: every agent goes, so one agent-less `remove <skill> -g -y` per lean skill (the 2.6.0 shape) and
+// no per-agent one; that is what drops ~/.agents/skills even while another skill agent's folder exists (#832).
+// `npx` is stubbed to write its argv, so this checks what runs, not only what the plan prints.
+test('#832 --uninstall runs one agent-less removal per lean skill and no per-agent one', () => {
+  for (const records of [undefined, oldRecord]) {
+    const home = tmp();
+    try {
+      const bin = path.join(home, 'bin');
+      const log = path.join(home, 'argv.txt');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'stub.mjs'), `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`);
+      if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'npx.cmd'), `@"${process.execPath}" "${path.join(bin, 'stub.mjs')}" %*\r\n`);
+      else fs.writeFileSync(path.join(bin, 'npx'), `#!${process.execPath} ${path.join(bin, 'stub.mjs')}\n`, { mode: 0o755 });
+      writeState(home, state(home, records));
+      const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', '--uninstall', '--yes'], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: process.platform === 'win32' ? `${bin};${process.env.PATH}` : `${bin}:${process.env.PATH}`, HOME: home, USERPROFILE: home },
+      });
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      const ran = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((argv) => argv.includes('remove'));
+      for (const name of [...SKILLS, 'setup-doctor']) {
+        const mine = ran.filter((argv) => argv.includes(name));
+        assert.deepEqual(mine.map((argv) => (argv.includes('-a') ? argv[argv.indexOf('-a') + 1] : null)), [null], `not one agent-less removal of ${name}: ${JSON.stringify(mine)}`);
+      }
+      assert.deepEqual(ran.filter((argv) => argv.includes('mine')).map((argv) => (argv.includes('-a') ? argv[argv.indexOf('-a') + 1] : null)), ['opencode'], 'a custom skill keeps its undo');
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
 });

@@ -87,7 +87,7 @@ test('--no-exec plans one setup-doctor skill step per agent at the release tag',
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 
-test('the real run installs and --uninstall removes one setup-doctor entry per agent', (t) => {
+test('the real run installs one setup-doctor entry per agent and --uninstall removes them in one go', (t) => {
   if (process.platform === 'win32') return t.skip('POSIX-only stub');
   const s = sandbox();
   try {
@@ -105,8 +105,10 @@ test('the real run installs and --uninstall removes one setup-doctor entry per a
 
     const u = uninstall(s);
     assert.equal(u.status, 0, u.stdout + u.stderr);
-    const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -a \S+ -g -y/i.test(a));
-    assert.deepEqual(removed.map((a) => a.match(/remove setup-doctor -a (\S+)/)[1]).sort(), AGENTS.map((x) => SKILLS_AGENT[x]).sort(), 'one remove per agent');
+    // #832: every agent goes, so one agent-less remove runs once for all of them (it also drops the shared folder).
+    const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -g -y/i.test(a));
+    assert.equal(removed.length, 1, `one agent-less remove: ${npxCalls(s).join('\n')}`);
+    assert.ok(!npxCalls(s).some((a) => /skills@\S+ remove setup-doctor -a \S+/i.test(a)), 'a per-agent remove leaves the shared skills folder behind');
     // --uninstall drops the whole record once nothing is left to undo.
     assert.ok(!fs.existsSync(stateFile) || !fs.readFileSync(stateFile, 'utf8').includes('setup-doctor'), 'state.json still lists setup-doctor');
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }

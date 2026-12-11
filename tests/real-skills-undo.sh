@@ -30,8 +30,8 @@ test -f "$HOME/.claude/skills/lean-update/SKILL.md"
 node "$repo/scripts/lean.mjs" --home "$HOME" --uninstall --yes </dev/null 2>&1 | tee "$HOME/uninstall.txt"
 refute grep -qE '^ *! ' "$HOME/uninstall.txt"
 
-# lean-team and lean-update come with the same install; --uninstall removes the claude copy. The opencode copy stays in
-# ~/.agents/skills while this antigravity dir exists (the CLI keeps a folder another skill agent still uses).
+# lean-team and lean-update come with the same install; --uninstall removes every copy, even with the antigravity dir
+# present (the CLI keeps a folder another skill agent still uses when the undo names an agent, so --uninstall must not).
 for name in caveman caveman-compress caveman-stats; do
   refute test -e "$skills/$name"
   refute test -e "$HOME/.claude/skills/$name"
@@ -39,5 +39,6 @@ done
 for name in lean-team lean-update; do
   refute test -e "$HOME/.claude/skills/$name"
 done
+test -z "$(ls -A "$skills" 2>/dev/null)"
 refute grep -qs caveman "$HOME/.agents/.skill-lock.json"
 echo "real-skills-undo: $agents OK"
