@@ -1340,7 +1340,13 @@ async function removeAgents(o) {
   const mineDescs = new Set(mine.commands.map((c) => c.desc).filter((d) => !keepDescs.has(d)));
   const files = (S.files ?? []).filter((f) => minePaths.has(f.path));
   const owned = (c) => (req.includes(c.agent) || mineDescs.has(c.desc)) && !keepDescs.has(c.desc);
-  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c));
+  // #832: lean-team, lean-update and setup-doctor undo per agent now. A record saved before this round (or by 2.6.0,
+  // `remove <skill> -g -y`) would drop the skill for every agent, so the plan's per-agent undo for the same desc runs
+  // instead; every other record (a custom skill) keeps the undo it saved.
+  const leanSkills = new Set(['lean-team', 'lean-update', 'setup-doctor']);
+  const perAgent = new Map(mine.commands.filter((p) => (p.undo?.[0] ?? []).includes('-a')).map((p) => [p.desc, p.undo]));
+  const undoOf = (c) => (leanSkills.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
+  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c)).map((c) => ({ ...c, undo: undoOf(c) }));
   const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
   const recorded = new Set((S.files ?? []).map((f) => f.path));
   const leftover = (a) => {
@@ -1390,7 +1396,7 @@ async function removeAgents(o) {
     updatedAt: new Date().toISOString(),
     options: { ...S.options, agents: left },
     files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c) && !stale.includes(c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !cmds.some((x) => x.desc === c.desc && x.agent === c.agent && x.tool === c.tool) && !stale.includes(c)), ...keepCmds],
   }, null, 2)}\n`);
   if (keepCmds.length) {
     console.log(`Not finished: ${keepCmds.length} undo command(s) failed; run --remove-agents again after fixing them.`);

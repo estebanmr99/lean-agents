@@ -105,8 +105,8 @@ test('the real run installs and --uninstall removes one setup-doctor entry per a
 
     const u = uninstall(s);
     assert.equal(u.status, 0, u.stdout + u.stderr);
-    const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -g -y/i.test(a));
-    assert.equal(removed.length, 1, 'the shared global undo runs once');
+    const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -a \S+ -g -y/i.test(a));
+    assert.deepEqual(removed.map((a) => a.match(/remove setup-doctor -a (\S+)/)[1]).sort(), AGENTS.map((x) => SKILLS_AGENT[x]).sort(), 'one remove per agent');
     // --uninstall drops the whole record once nothing is left to undo.
     assert.ok(!fs.existsSync(stateFile) || !fs.readFileSync(stateFile, 'utf8').includes('setup-doctor'), 'state.json still lists setup-doctor');
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }

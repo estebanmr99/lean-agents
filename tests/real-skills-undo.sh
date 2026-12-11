@@ -18,20 +18,26 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 skills="$HOME/.agents/skills"
 
 mkdir -p "$HOME/.gemini/antigravity-cli"
-node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$agents" --tools caveman \
+node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$agents" --tools caveman,lean-team \
   --privacy standard --lang en </dev/null 2>&1 | tee "$HOME/install.txt"
 refute grep -qE '^ *! ' "$HOME/install.txt"
 
-case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/caveman/SKILL.md" ;; esac
-case ",$agents," in *,opencode-v*) test -f "$skills/caveman/SKILL.md" ;; esac
+case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/caveman/SKILL.md" && test -f "$HOME/.claude/skills/lean-team/SKILL.md" ;; esac
+case ",$agents," in *,opencode-v*) test -f "$skills/caveman/SKILL.md" && test -f "$skills/lean-team/SKILL.md" ;; esac
+# lean-update comes with --agents alone (#832: its undo is per agent too).
+test -f "$HOME/.claude/skills/lean-update/SKILL.md"
 
 node "$repo/scripts/lean.mjs" --home "$HOME" --uninstall --yes </dev/null 2>&1 | tee "$HOME/uninstall.txt"
 refute grep -qE '^ *! ' "$HOME/uninstall.txt"
 
+# lean-team and lean-update come with the same install; --uninstall removes the claude copy. The opencode copy stays in
+# ~/.agents/skills while this antigravity dir exists (the CLI keeps a folder another skill agent still uses).
 for name in caveman caveman-compress caveman-stats; do
   refute test -e "$skills/$name"
   refute test -e "$HOME/.claude/skills/$name"
 done
-test -z "$(ls -A "$skills" 2>/dev/null)"
+for name in lean-team lean-update; do
+  refute test -e "$HOME/.claude/skills/$name"
+done
 refute grep -qs caveman "$HOME/.agents/.skill-lock.json"
 echo "real-skills-undo: $agents OK"
