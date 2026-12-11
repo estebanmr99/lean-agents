@@ -190,25 +190,15 @@ export const editChanged = (text, e) => {
   return valueChanged(v, e.value);
 };
 
-// True when `b` is in `a`: every key lean wrote is there with a value deep-equal to it, and lean's own nested objects are
-// matched the same way, so a tool that added a sibling key inside lean's object (a marketplace `installLocation`, a refreshed
-// `hash`) stays lean's. Arrays and scalars match whole. No text is compared: `{ env: {} }` is not equal to `{ args: [] }`.
-const holds = (a, b) => {
-  if (isDeepStrictEqual(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false;
-  return Object.keys(b).every((k) => Object.hasOwn(a, k) && holds(a[k], b[k]));
-};
-
-// The same as editChanged, for a value already at the edit's path: an object on disk that holds every field lean wrote there
-// is still lean's, whatever else a later run of the same key added. A key lean wrote as `{}` is a container: it may hold
-// anything, as a key `{}` in an object on disk may, so a run that declared only the container still matches.
-const isContainer = (v) => v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length;
+// The same as editChanged, for a value already at the edit's path: lean's only while it deep-equals what lean wrote. The one
+// exception is a tool's extra sibling key at the TOP level of lean's non-empty object (a marketplace `installLocation`, a
+// refreshed `hash`): every key lean wrote must still be there, deep-equal, and anything else at that level is the tool's.
+// Any difference inside a value lean wrote (a key added to `{}` or `env`, an item added to `[]`, at any depth) is the user's.
 export const valueChanged = (a, b) => {
   if (isDeepStrictEqual(a, b)) return false;
-  // Lean's own object empty, or every key of it on disk as lean wrote it (an empty object lean wrote may hold anything).
-  if (!holds(a, b)) return true;
-  if (!b || typeof b !== 'object' || Array.isArray(b)) return false;
-  return Object.entries(b).some(([k, v]) => isContainer(v) && !isContainer(a?.[k]));
+  const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(a) || !plain(b)) return true;
+  return !Object.keys(b).length || !Object.keys(b).every((k) => Object.hasOwn(a, k) && isDeepStrictEqual(a[k], b[k]));
 };
 
 // True when `current` is the old shape in `legacy` (`*` in a string is a wildcard, `{semver}` is digits.digits.digits).
@@ -840,11 +830,45 @@ const sourceIndex = (entries, i) => {
   return -1;
 };
 
+// Restoring an intermediate JSON backup only unwinds cleanly when every earlier record in the file's chain will also match
+// and restore or remove; otherwise a newer record's backup would resurrect a superseded value an earlier record now skips.
+const canRestoreJson = (chain, pos) => {
+  for (let k = pos; k >= 0; k--) {
+    const r = chain[k];
+    if (r.created) return true;
+    if (!r.backup || r.noRestore || !fs.existsSync(r.backup)) return false;
+    if (k === 0) return true;
+    const bk = read(r.backup);
+    if (bk === null || sha(bk) !== chain[k - 1].hash) return false;
+  }
+  return false;
+};
+
 export function undo(entries, roots = []) {
   const report = [];
   const newest = new Map(entries.map((e, i) => [e.path, i]));
   const consumed = new Set();
   const keptEntries = []; // JSON entries whose user-changed edits stay recorded (#846)
+  // #846: a slot (one key of one file) is judged once, by the newest record that wrote it. Exact repeat records are skipped
+  // (matching dedupeRecords/keptEdits) and an older record of the same slot never reverts, deletes or keeps it.
+  const slotKey = (p, a) => `${p}\0${editSlotKey(a)}`;
+  const newestSlot = new Map();
+  const jsonChain = new Map();
+  entries.forEach((x, j) => {
+    if (x.kind !== 'json') return;
+    const chain = jsonChain.get(x.path) ?? [];
+    if (chain.some((o) => sameRecord(o, x))) { consumed.add(j); return; }
+    chain.push(x);
+    jsonChain.set(x.path, chain);
+    (x.applied ?? []).forEach((a, k) => newestSlot.set(slotKey(x.path, a), `${j}:${k}`));
+  });
+  const jsonKept = new Map(); // path -> keptEdits evaluated once against disk before any record mutates the file
+  // One report line per JSON file: kept wins over reverted, removed wins over reverted, never duplicated across records.
+  const reportJson = (what, file) => {
+    const at = report.findIndex(([, p]) => p === file);
+    if (at < 0) { report.push([what, file]); return; }
+    if (what === 'removed' || what === 'left (changed after lean wrote it)') report[at] = [what, file];
+  };
   for (let i = entries.length - 1; i >= 0; i--) {
     if (consumed.has(i)) continue;
     let e = entries[i];
@@ -875,32 +899,42 @@ export function undo(entries, roots = []) {
     }
     const untouched = sha(now) === e.hash;
     // #846: an edit the user replaced after lean wrote it is theirs and stays as it is (#840's rule), so the file is not restored
-    // whole. A file lean created is never deleted out from under one.
-    const changed = e.kind === 'json' ? removeEdits.keptEdits(dedupeRecords(entries.filter((x) => x.path === e.path)), now).filter((a) => (e.applied ?? []).some((x) => editSlotKey(x) === editSlotKey(a))) : [];
-    if (untouched && e.created && !changed.length) {
+    // whole. A file lean created is never deleted out from under one, and every slot is judged once against its newest record.
+    let fileKept = [];
+    let allowRestore = true;
+    if (e.kind === 'json') {
+      const chain = jsonChain.get(e.path) ?? [e];
+      if (!jsonKept.has(e.path)) jsonKept.set(e.path, removeEdits.keptEdits(chain, now));
+      fileKept = jsonKept.get(e.path);
+      if (e.applied?.length) e = { ...e, applied: e.applied.filter((a, k) => newestSlot.get(slotKey(e.path, a)) === `${i}:${k}`) };
+      if (fileKept.length && !e.applied?.length) continue;
+      allowRestore = canRestoreJson(chain, chain.indexOf(entries[i]));
+    }
+    const pushReport = (what) => (e.kind === 'json' ? reportJson(what, e.path) : report.push([what, e.path]));
+    if (untouched && e.created && !fileKept.length) {
       fs.rmSync(e.path);
-      report.push(['removed', e.path]);
+      pushReport('removed');
       removeEmptyDirs(e.dirs);
-    } else if (untouched && e.backup && !e.noRestore && !changed.length && fs.existsSync(e.backup)) {
+    } else if (untouched && e.backup && !e.noRestore && !fileKept.length && allowRestore && fs.existsSync(e.backup)) {
       fs.writeFileSync(e.path, fs.readFileSync(e.backup, 'utf8'));
-      report.push(['restored', e.path]);
+      pushReport('restored');
     } else if (e.kind === 'json') {
-      // Every edit comes out as a full revert takes it out; the changed ones stay where they are. Their latest record stays, so
-      // a later --uninstall takes them once lean's value is back.
+      // Every edit owned by this record comes out; the changed ones stay where they are, and their newest record stays
+      // in state.json so a later --uninstall takes them once lean's value is back.
       let text = revertJsonEdits(now, e.applied ?? []);
-      const changedHere = changed.filter((a) => (e.applied ?? []).some((x) => editSlotKey(x) === editSlotKey(a)));
+      const changedHere = fileKept.filter((a) => (e.applied ?? []).some((x) => editSlotKey(x) === editSlotKey(a)));
       if (changedHere.length) keptEntries.push({ ...e, applied: changedHere });
       // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
       for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       const left = parse(text, [], { allowTrailingComma: true });
-      if (e.created && !e.keepEmpty?.length && left && typeof left === 'object' && !Object.keys(left).length) {
+      if (e.created && !e.keepEmpty?.length && !fileKept.length && left && typeof left === 'object' && !Object.keys(left).length) {
         fs.rmSync(e.path);
-        report.push(['removed', e.path]);
+        reportJson('removed', e.path);
         removeEmptyDirs(e.dirs);
         continue;
       }
       fs.writeFileSync(e.path, text);
-      report.push([changedHere.length ? 'left (changed after lean wrote it)' : 'reverted our keys', e.path]);
+      reportJson(changedHere.length ? 'left (changed after lean wrote it)' : 'reverted our keys', e.path);
     } else if (e.kind === 'block') {
       fs.writeFileSync(e.path, removeBlock(now, e.id));
       report.push(['removed our block', e.path]);
@@ -910,7 +944,8 @@ export function undo(entries, roots = []) {
       report.push(['left (you edited it)', e.path]);
     }
   }
-  if (keptEntries.length) Object.assign(report, { keptEntries });
+  // Records were judged newest first; the state keeps them in install order, so a later run's `.at(-1)` is still the newest.
+  if (keptEntries.length) Object.assign(report, { keptEntries: keptEntries.reverse() });
   return report;
 }
 
