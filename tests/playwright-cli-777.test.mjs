@@ -148,7 +148,8 @@ test('#777 a fresh install writes the pinned CLI and one skill per terminal agen
     assert.deepEqual(planned[0].run, [['npm', 'install', '-g', `@playwright/cli@${PINS[CLI].version}`]], 'npm installs the pinned package');
     assert.ok(step(home, `${CLI} skill for claude-code`), `the Claude Code skill step is planned\n${r.stdout.slice(r.stdout.indexOf('  Commands:'))}`);
     // Its undo is the Skills CLI's own removal.
-    assert.match(skillCommand({ agent: 'opencode-v2', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -a opencode -g -y$`));
+    assert.match(skillCommand({ agent: 'opencode-v2', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -g -y$`));
+    assert.match(skillCommand({ agent: 'claude', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -a claude-code -g -y$`));
     // Run as `npx` itself, never through a `cd` (spawnFor runs argv[0] without a shell: `cd` exits 0 and npx never starts), and
     // `-a opencode -g` is the agent id the Skills CLI knows, writing `~/.agents/skills`.
     const ocSkill = skillCommand({ agent: 'opencode-v2', home });

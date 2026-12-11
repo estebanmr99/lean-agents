@@ -28,7 +28,8 @@ export const skillFile = (home, agent) => path.join(skillRoot(home, agent), 'ski
 
 // #148/#777: the skill folder is ours only if an earlier run recorded it or it was not there before; a folder of the user's own
 // with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
-// time (`-a`), so the undo names that agent only and a folder another agent shares is left as it was.
+// time (`-a`), so the undo names that agent only and a folder another agent shares is left as it was. OpenCode's undo names no
+// agent, as caveman's does (#832), because the CLI keeps the shared `~/.agents/skills` folder while any agent that reads it is detected.
 export function skillCommand({ agent, home, prior = [] }) {
   const desc = `${SKILL} skill for ${SKILLS_AGENT[agent]}`;
   const mine = prior.some((c) => c.desc === desc && c.undo?.some((u) => u.includes(SKILL)));
@@ -43,7 +44,9 @@ export function skillCommand({ agent, home, prior = [] }) {
     // The Skills CLI writes the agent's own `-g` folder from any cwd, so no `cd` step is needed (and none can be spawned).
     run: [['npx', '-y', skillsCli(), 'add', skillSource(SKILL), '--skill', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
     filesOnly: true, // #546: the add and its remove only copy skill files; no running OpenCode to wait for
-    undo: [['npx', '-y', skillsCli(), 'remove', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
+    undo: [agent === 'opencode-v2'
+      ? ['npx', '-y', skillsCli(), 'remove', SKILL, '-g', '-y']
+      : ['npx', '-y', skillsCli(), 'remove', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
   };
 }
 
