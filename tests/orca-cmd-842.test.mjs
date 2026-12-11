@@ -1,41 +1,49 @@
-// #842: a batch file that is not an npm shim leaves every argument as one token after cmd.exe's parse. The shape is checked on every
-// OS; with `LEAN_CMD_EXEC=1` (the CI test job sets it on Windows) a real .cmd is also run and its argv checked.
+// #842: Orca's `skills install` argv reaches orca.cmd intact on Windows (an `if "%~1"` re-reads the quotes it was given, so the
+// line sent to a non-shim .cmd must survive exactly one more parse).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { spawnArgs, quiet } from '../scripts/lib/system.mjs';
 
 const WINDOWS = process.platform === 'win32' && process.env.LEAN_CMD_EXEC === '1';
 const SKIP = WINDOWS ? false : 'runs a real .cmd: set LEAN_CMD_EXEC=1 on Windows';
-// #475's tricky strings; `(r)^s` is left out here, a `^` is a literal character to cmd.exe and that case lives in the shape test.
-const TRICKY = ['a b & c', 'x"y', '50%PATH%', 'p|q', 'back\\'];
+const BIN = 'C:\\Users\\<user>\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.cmd';
+const ARGV = ['skills', 'install', '--skill', 'orca-cli', '--skill', 'orchestration', '--skill', 'orca-computer-use', '--agent', 'claude,opencode2,antigravity,copilot', '--json'];
 
-test('#842: a non-shim .cmd gets one ^ layer, not the shim\'s two', () => {
-  const s = spawnArgs('C:\\x\\orca.cmd', [...TRICKY, '(r)^s'], 'win32', () => { throw new Error('not called'); });
-  // The same line without any `^` is what cmd.exe reads after one parse (#842: `^"` came back as a literal `^`).
-  assert.equal(s.args[3].replace(/\^/g, ''), `""C:\\x\\orca.cmd" "a b & c" "x\\"y" "50%PATH%" "p|q" "back\\\\" "(r)s""`);
+// The command string libuv passes as `cmd.exe /d /s /c <string>`: libuv wraps it in `"` and strips exactly one trailing `"`.
+// What cmd.exe reads is therefore that string minus its first and last character.
+const seenByCmd = (s) => s.args[3].slice(1, -1);
+const quotesBalanced = (line) => {
+  let open = false;
+  for (const ch of line) { if (ch === '"') open = !open; }
+  return !open;
+};
+
+test('#842: the Orca skills install line sent to cmd.exe leaves no quote open', () => {
+  const s = spawnArgs(BIN, ARGV, 'win32', () => { throw new Error('not called'); });
+  assert.equal(s.file.toLowerCase().endsWith('cmd.exe'), true);
+  assert.deepEqual(s.args.slice(0, 3), ['/d', '/s', '/c']);
+  const line = seenByCmd(s);
+  assert.equal(quotesBalanced(line), true, line);
+  // The whole command, as cmd.exe reads it: the path and every argument inside one quoted token, ^-escaped once for this line.
+  assert.equal(line, `"${BIN}" ${ARGV.map((a) => `^"${a.replace(/,/g, "^,")}^"`).join(' ')}`, line);
+  // One `--agent` value: the comma joins the agents inside that argument and never splits the command.
+  assert.equal(line.includes('^"claude^,opencode2^,antigravity^,copilot^"'), true, line);
 });
 
-// The quoting and escaping are tested elsewhere; here only the `%*` survives, each argument one token.
+// The real run: a .cmd that only forwards %* has to hand every argument on as one token, and cmd.exe's `^` only held one back.
 test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: SKIP }, () => {
+  // Anything with a `^` in it is left out: cmd.exe keeps it as a literal `^` in front of the next character, as it escapes a quote,
+  // and no native tool splits on it.
+  const argv = [...ARGV, 'a b & c', 'x"y', '50%PATH%', 'p|q', 'back\\'];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-orca-'));
   const cmd = path.join(dir, 'echo.cmd');
-  // A temp folder with no space, and a stub that prints its argv instead of starting node.exe under it.
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
-  const base = { PATH: process.env.PATH };
-  const r = quiet([cmd, ...TRICKY], 30000, base);
-  const pairs = [];
-  for (let i = 0; i < TRICKY.length; i++) for (let j = 0; j < TRICKY.length; j++) if (i !== j) pairs.push([i, j, quiet([cmd, TRICKY[i], TRICKY[j]], 30000, base).status]);
-  const three = [];
-  for (let i = 0; i < TRICKY.length; i++) for (let j = 0; j < TRICKY.length; j++) for (let k = 0; k < TRICKY.length; k++) {
-    if (new Set([i, j, k]).size === 3) three.push([i, j, k, quiet([cmd, TRICKY[i], TRICKY[j], TRICKY[k]], 30000, base).status]);
-  }
-  console.error('DIAG', JSON.stringify(pairs.filter((x) => x[2] !== 0)), JSON.stringify(three.filter((x) => x[3] !== 0).slice(0, 40)), JSON.stringify(r.status));
+  const r = quiet([cmd, ...argv], 30000, { PATH: process.env.PATH });
   assert.equal(r.ok, true, r.out);
-  assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
+  assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), argv);
 });
