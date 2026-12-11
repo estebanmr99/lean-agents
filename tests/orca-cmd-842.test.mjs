@@ -44,6 +44,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
   const r = quiet([cmd, ...argv], 30000, { PATH: process.env.PATH });
+  console.error('DIAG', JSON.stringify(argv), JSON.stringify(spawnArgs(cmd, argv, 'win32', () => { throw new Error('no'); }).args[3]), JSON.stringify(r.status), JSON.stringify(r.out), JSON.stringify(fs.readFileSync(cmd, 'utf8')));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), argv);
 });
