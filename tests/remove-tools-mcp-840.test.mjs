@@ -173,6 +173,56 @@ test('#840 a tool whose untagged entry the user replaced is kept, not reported a
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+test('#840 --remove-tools prints one `edited <file>` line per reverted shared file', () => {
+  const home = setup();
+  const r = run(home, ['--remove-tools', 'serena', '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const edited = r.stdout.split('\n').filter((l) => /edited\s+~\/.+\.jsonc?$/.test(l));
+  assert.equal(edited.length, shared(home).length, `one edited line per shared file:\n${r.stdout}`);
+  for (const f of shared(home)) assert.ok(edited.some((l) => l.endsWith(f.file.slice(home.length))), `${path.basename(f.file)} is reported as edited`);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+// Round 3: the user replaces one entry lean wrote, in either state shape, then restores lean's value and retries.
+const USER_SERENA = { type: 'local', command: ['my-own-serena'] };
+
+for (const state of ['tagged', 'untagged']) {
+  test(`#840 a user-replaced entry stays and the other files lose serena, then a retry removes it (${state} state)`, () => {
+    const home = setup();
+    if (state === 'untagged') untag(home);
+    const own = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+    const leanValue = read(own).mcp.servers.serena;
+    const doc = read(own);
+    doc.mcp.servers.serena = USER_SERENA;
+    fs.writeFileSync(own, JSON.stringify(doc, null, 2));
+
+    const r = run(home, ['--remove-tools', 'serena', '--yes']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(read(own).mcp.servers.serena, USER_SERENA, 'the user entry stays');
+    for (const f of shared(home)) if (!f.own) assert.equal(get(read(f.file), f.keys).serena, undefined, `serena is gone from ${f.file}`);
+    assert.match(r.stdout, /^Kept: serena in .+opencode\.jsonc \(changed after lean wrote it\)$/m, 'the plan says where serena stays');
+    let s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
+    assert.ok(s.options.tools.includes('serena'), 'serena stays installed while its kept entry does');
+    assert.ok(!s.files.some((f) => f.tool === 'serena'), 'serena has no file record left');
+    // The other files' edits are out of state.json; the user's entry stays, so its edit stays recorded for a retry.
+    assert.ok(!s.files.some((f) => shared(home).some((x) => !x.own && x.file === f.path) && f.applied?.some((e) => e.path.at(-1) === 'serena')), 'the reverted edits are out of state.json');
+    assert.ok(s.files.some((f) => f.path === own && f.applied?.some((e) => e.path.at(-1) === 'serena')), 'the kept edit stays recorded');
+
+    // The user puts lean's value back: the next run takes it out and lets the tool go.
+    const back = read(own);
+    back.mcp.servers.serena = leanValue;
+    fs.writeFileSync(own, JSON.stringify(back, null, 2));
+    const r2 = run(home, ['--remove-tools', 'serena', '--yes']);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.doesNotMatch(r2.stdout, /no per-tool record/);
+    assert.match(r2.stdout, /Removed: serena\./);
+    assert.equal(read(own).mcp.servers.serena, undefined, 'serena is gone after the retry');
+    s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
+    assert.ok(!s.options.tools.includes('serena'), 'serena is no longer saved');
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+}
+
 test('#840 --uninstall still removes every MCP entry lean wrote', () => {
   const home = setup();
   const r = run(home, ['--uninstall', '--yes']);

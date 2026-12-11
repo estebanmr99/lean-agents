@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
-import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
+import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, editChanged, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
@@ -1212,8 +1212,12 @@ async function removeTools(o) {
   const editsFor = (t) => (S.files ?? []).filter((f) => f.kind === 'json' && f.tool !== t && f.applied?.some((e) => owned(t, e, textOf(f))));
 
   const removable = [];
+  const keptEdits = []; // `Kept: <tool> in <file>` when an edit is the user's: its record stays, so a retry can take it
   for (const t of present) {
-    if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !STATELESS_TOOLS.includes(t)) {
+    // An entry the user replaced keeps its record, so the tool has that to remove once the user restores lean's value.
+    const kept = (S.files ?? []).filter((f) => textOf(f) !== null && f.applied?.some((e) => editTool(e) === t && editChanged(textOf(f), e)));
+    for (const f of kept) keptEdits.push({ tool: t, file: f.path });
+    if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !kept.length && !STATELESS_TOOLS.includes(t)) {
       console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
     } else removable.push(t);
   }
@@ -1222,7 +1226,8 @@ async function removeTools(o) {
   const files = (S.files ?? []).filter((f) => removable.includes(f.tool));
   const texts = new Map((S.files ?? []).map((f) => [f, textOf(f)]));
   const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.some((t) => owned(t, e, texts.get(f)))));
-  const sharedPaths = new Set(shared.map((f) => f.path));
+  // Every file an edit of a removable tool is in, taken out now or kept for the user: the revert reads both.
+  const sharedPaths = new Set((S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.some((t) => editTool(e) === t))).map((f) => f.path));
   for (const fp of sharedPaths) {
     const blocked = unsafe(fp, writeRoots(o));
     if (blocked) {
@@ -1234,6 +1239,7 @@ async function removeTools(o) {
   const cmds = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length);
   console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${cmds.length} commands)`);
   for (const f of shared) console.log(`  - edit: ${tilde(f.path, o.home)} (${f.applied.filter((e) => removable.some((t) => owned(t, e, texts.get(f)))).map((e) => e.path.join('.')).join(', ')})`);
+  for (const k of keptEdits.filter((k, i, a) => a.findIndex((x) => x.tool === k.tool && x.file === k.file) === i)) console.log(`Kept: ${k.tool} in ${tilde(k.file, o.home)} (changed after lean wrote it)`);
   for (const c of cmds) {
     console.log(`  - undo: ${c.desc}`);
     for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
@@ -1278,10 +1284,14 @@ async function removeTools(o) {
   let nextFiles = (S.files ?? []).filter((f) => !fileUndo.includes(f));
   const backupDir = path.join(stateDir(o.home), 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
   const reverting = removable.filter((t) => !failedTools.has(t));
-  const removing = (S.files ?? []).flatMap((f) => (f.applied ?? []).filter((e) => reverting.some((t) => owned(t, e, textOf(f)))));
   for (const fp of sharedPaths) {
     if (!fs.existsSync(fp)) continue;
-    nextFiles = revertToolEdits(nextFiles, fp, reverting, { toolOf: editTool, roots: writeRoots(o), backupDir, home: o.home });
+    const text = fs.readFileSync(fp, 'utf8');
+    // Edits of removable tools this file holds now, and how many of them the user changed (those stay).
+    const mine = (S.files ?? []).filter((f) => f.path === fp).flatMap((f) => (f.applied ?? []).filter((e) => removable.some((t) => owned(t, e, text))));
+    const changed = mine.filter((e) => editChanged(text, e)).length;
+    const r = revertToolEdits(nextFiles, fp, reverting, { toolOf: editTool, changed: (e) => editChanged(text, e), roots: writeRoots(o), backupDir, home: o.home });
+    nextFiles = r.entries;
     const chain = nextFiles.filter((f) => f.path === fp);
     const dropped = chain.filter((f) => f.kind === 'json' && reverting.includes(f.tool) && !(f.applied ?? []).length);
     nextFiles = nextFiles.filter((f) => !dropped.includes(f));
@@ -1291,16 +1301,19 @@ async function removeTools(o) {
       fs.rmSync(fp);
       continue;
     }
-    // Only when this file gave up at least one edit: a file whose only edit stays is not reported as touched.
-    if (removing.some((e) => chain.some((f) => f.applied?.includes(e)))) console.log(`  ${'edited'.padEnd(20)} ${tilde(fp, o.home)}`);
+    // Only when this file gave up at least one edit: a file whose only edit the user changed is not reported as touched.
+    if (mine.length > changed) console.log(`  ${'edited'.padEnd(20)} ${tilde(fp, o.home)}`);
   }
   // A tool stays when any entry it still has is one this run did not take out (jira in a 2.6.0 file next to playwright).
   const removed = new Set(removable.filter((t) => !failedTools.has(t) && !nextFiles.some((f) => f.applied?.some((e) => owned(t, e, null)))));
+  // Every path the run reverted (the revert left each record as it should be); elsewhere a record whose edit the user replaced
+  // keeps it, with its hash following the file so --doctor does not see an edit lean never made.
+  const userKept = (S.files ?? []).filter((f) => f.kind === 'json' && !sharedPaths.has(f.path) && f.applied?.some((e) => removable.some((t) => editTool(e) === t) && editChanged(textOf(f), e)));
   const nextState = {
     ...S,
     updatedAt: new Date().toISOString(),
     options: { ...S.options, tools: saved.filter((t) => !removed.has(t)) },
-    files: [...nextFiles, ...keptFiles],
+    files: [...nextFiles.filter((f) => sharedPaths.has(f.path) || !userKept.includes(f)), ...userKept.map((f) => ({ ...f, hash: fs.existsSync(f.path) ? sha(fs.readFileSync(f.path, 'utf8')) : f.hash })), ...keptFiles],
     commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c)), ...keepCmds],
   };
   writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
@@ -1310,6 +1323,7 @@ async function removeTools(o) {
     return;
   }
   if (removed.size) console.log(`Removed: ${[...removed].join(', ')}.`);
+  else if (keptEdits.length) console.log(`Kept: ${[...new Set(keptEdits.map((k) => k.tool))].join(', ')} (changed after lean wrote it; run --remove-tools again once lean's value is back).`);
   else console.log(`Kept: ${removable.join(', ')} (entries lean does not own stay).`);
 }
 

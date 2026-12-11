@@ -2,9 +2,8 @@
 // revert (revertToolEdits) both ask these one place, so a line the plan prints is a line the revert takes out.
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { getAt } from './fsops.mjs';
+import { editChanged } from './fsops.mjs';
 
 // OpenCode 2 and the Copilot harness: `mcp.servers.<id>`. Antigravity, Copilot and Cursor: `mcpServers.<id>`. VS Code: `servers.<id>`.
 const MCP_PARENTS = [['mcp', 'servers'], ['mcpServers'], ['servers']];
@@ -22,16 +21,12 @@ export function editTool(e) {
   return coreIds().has(key) ? key : null;
 }
 
-// An edit's value first, else the value of an entry it upgraded (the old command `upgradeIf` replaced, still there if the
-// file was never written): either one still there means the entry is lean's to take.
-const sameValue = (text, e, v) => isDeepStrictEqual(v, e.value) || (e.mode === 'upgradeIf' && e.legacy?.some((l) => isDeepStrictEqual(v, l)));
-
-// `doc` is the file as it is now, or null when it is gone. A tagged edit resolves by itself, but an untagged MCP edit counts
-// only while the file still holds the value lean wrote it as: in a 2.6.0 file the entry under another tool's key can be the
-// user's own, and claiming it would print `edited`/`Removed:` for an entry the revert then leaves where it is.
+// `doc` is the file as it is now, or null when it is gone. Every edit (tagged or not) counts only while the file still holds
+// the value lean wrote it as (fsops.editChanged: an `upgradeIf` counts while its old value stands too); one the user replaced is
+// theirs, in a 2.6.0 file under another tool's key too. Claiming it would print `edited`/`Removed:` for an entry the revert
+// leaves where it is.
 export function editsToRevert(e, tools, doc) {
   const tool = editTool(e);
   if (!tools.includes(tool)) return null;
-  if (e.tool || !doc) return tool;
-  return sameValue(doc, e, getAt(doc, e.path)) ? tool : null;
+  return doc && editChanged(doc, e) ? null : tool;
 }

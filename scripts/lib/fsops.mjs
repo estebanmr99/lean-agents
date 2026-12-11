@@ -161,6 +161,13 @@ export function getAt(text, keyPath) {
   const node = findNodeAtLocation(tree, keyPath);
   return node === undefined ? undefined : parse(text.slice(node.offset, node.offset + node.length));
 }
+// An edit whose current value is not the one lean wrote (an `upgradeIf` moves an old value too): the user replaced it, so it is
+// theirs and every revert leaves it alone. Shared by --remove-tools' plan and revert so both agree.
+export const editChanged = (text, e) => {
+  const v = getAt(text, e.path);
+  // An arrayAdd added a value to the list: it stays while the list still holds it, whatever the user put beside it.
+  return e.mode === 'arrayAdd' ? !(Array.isArray(v) && v.some((x) => isDeepStrictEqual(x, e.value))) : !isDeepStrictEqual(v, e.value) && !(e.mode === 'upgradeIf' && e.legacy?.some((l) => isDeepStrictEqual(v, l)));
+};
 
 // True when `current` is the old shape in `legacy` (`*` in a string is a wildcard, `{semver}` is digits.digits.digits).
 // On Windows, path separators and letter case vary (c:\ vs C:\, / vs \), so matching is case- and slash-insensitive.
@@ -609,12 +616,16 @@ export function retireOwned(entries, names, keyPaths = []) {
 // --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
 // entry's backup is the file as the entry before it left it, so the edits come out of those backups too and every hash moves with
 // its stage: doctor stays quiet and --uninstall still restores the user's original byte for byte. `toolOf` is the --remove-tools
-// resolver (lib/remove-edits.mjs). Returns the updated entries.
-export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, roots = [], backupDir = null, home = null } = {}) {
+// resolver (lib/remove-edits.mjs), and `changed` says when the user replaced an edit's value (that edit stays). Returns the
+// updated entries and the edits kept for the user, as { path, tools }.
+export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, changed = () => false, roots = [], backupDir = null, home = null } = {}) {
   const isOurs = (a) => tools.includes(toolOf(a));
   const chain = entries.filter((e) => e.path === file);
   const now = read(file);
-  if (now === null || !chain.length) return entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) } : e));
+  const kept = new Map(); // record -> the tool edits kept because the user changed them
+  // Every check runs on the file as it is, where the user's value now stands.
+  const isKept = (a) => isOurs(a) && now !== null && changed(a);
+  if (now === null || !chain.length) return { entries: entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) } : e)), kept: [] };
   const blocked = unsafe(file, roots);
   if (blocked) throw new Error(`refusing to write ${file}: ${blocked}`);
   // The file as chain[i] left it: the next readable backup, minus the edits written after i. A backup-less entry (a file we created) is
@@ -623,15 +634,16 @@ export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, 
     let k = i + 1;
     while (k < chain.length && !(chain[k].backup && fs.existsSync(chain[k].backup))) k++;
     let text = k < chain.length ? read(chain[k].backup) : now;
-    for (let j = k - 1; j > i; j--) text = revertJsonEdits(text, chain[j].applied ?? []);
+    for (let j = k - 1; j > i; j--) text = revertJsonEdits(text, (chain[j].applied ?? []).filter((a) => !isKept(a)));
     return text;
   };
   // Entry i's stage holds only the edits of entries 0..i: reverting later ones on it would touch keys the user may have since changed.
   const stages = chain.map((_, i) => stageAfter(i));
-  const texts = chain.map((_, i) => revertJsonEdits(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter(isOurs))));
+  for (const e of chain) kept.set(e, (e.applied ?? []).filter(isKept));
+  const texts = chain.map((_, i) => revertJsonEdits(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter((a) => isOurs(a) && !isKept(a)))));
   const updated = new Map();
   chain.forEach((e, i) => {
-    const next = { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) };
+    const next = { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a) || kept.get(e).includes(a)) };
     if (sha(stages[i]) === e.hash) next.hash = sha(texts[i]);
     const u = e.userHash && Array.isArray(e.ignore) && e.ignore.every((x) => Array.isArray(x?.path)) && userHash(stages[i], e.ignore) === e.userHash && userHash(texts[i], e.ignore);
     if (u) next.userHash = u;
@@ -642,7 +654,10 @@ export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, 
   if (backupDir) saveBackup(file, now, backupDir, home);
   const final = texts.at(-1);
   if (final !== now) fs.writeFileSync(file, final);
-  return entries.map((e) => updated.get(e) ?? e);
+  return {
+    entries: entries.map((e) => updated.get(e) ?? e),
+    kept: chain.filter((e) => kept.get(e)?.length).map((e) => ({ path: file, tools: [...new Set(kept.get(e).map((a) => toolOf(a)))] })),
+  };
 }
 
 // Undo state entries. If the user edited a file after install, remove only our parts.
