@@ -115,6 +115,8 @@ test('--update keeps undo and opencode on the rtk record and replaces the old in
   const recs = s.state().commands.filter((c) => c.tool === 'rtk' && /^install rtk/.test(c.desc));
   assert.equal(recs.length, 1, `one install rtk record, not two: ${JSON.stringify(recs.map((c) => c.desc))}`);
   assert.equal(recs[0].desc, `install rtk ${PINS.rtk.version}`);
+  // The reinstall is not followed by its own undo: the package manager's uninstall never ran, so the copy is still there.
+  assert.ok(fs.existsSync(path.join(s.rtkBin, WIN ? 'rtk.cmd' : 'rtk')), 'the reinstalled rtk was uninstalled right after');
   assert.equal(recs[0].opencode, true, 'the opencode flag survives the reinstall');
   assert.ok(recs[0].undo?.length, 'the undo survives the reinstall');
   assert.equal(ownsTool(s.state(), 'rtk'), true);

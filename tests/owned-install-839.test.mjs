@@ -8,13 +8,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PINS, npmSpec } from '../scripts/lib/pins.mjs';
+import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { ownedToolStep } from '../scripts/lib/owned-tools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const WIN = process.platform === 'win32';
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
-const slash = (p) => p.replaceAll('\\', '/');
 
 // Every command an install step could run, flattened to argv lists.
 const cmds = (c) => [c.run, c.undo, c.refresh].filter(Boolean).flat();
@@ -72,27 +72,17 @@ test('the engine plans rtk through the package manager only, never a shell or a 
   }
 });
 
-// The CI failure this pins down: the context-mode uninstall ran the npm script next to `node` (on Windows the Cygwin shell
-// script, not JS) as if it were npm-cli.js, so the undo silently removed nothing. The engine runs `node <npm-cli.js>` from
-// its own `node_modules`, looking under this Node first; a shell `npm` beside it must never be named instead.
-test('a context-mode step runs node on an npm-cli.js, never on a shell npm script', () => {
+// With the active Node above context-mode's floor there is no tool Node: the step is `npm install -g` at the pin
+// through the `npm` on PATH. Hermetic: a temp HOME with its own NVM_DIR, the Node the engine plans for
+// pinned by LEAN_AGENTS_NODE, this Node's folder on PATH (no fake node) and no copy of context-mode or rtk anywhere on it.
+test('a context-mode step is npm install -g at the pin when the active Node needs no tool Node', () => {
   const home = tmp('lean-fix1-cm-');
-  const bin = tmp('lean-fix1-cm-bin-');
-  // A shell `npm` first on PATH: running it by name, as the failure did, is what this rules out.
-  for (const name of ['npm', 'npm.cmd']) fs.writeFileSync(path.join(bin, name), WIN ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  // LEAN_AGENTS_NODE is the version the engine verifies (a real `node --version` prints a `v`): any Node the floor accepts.
-  // No nvm: a CI runner has one under %NVM_HOME%, and it would answer for context-mode with its own Node.
-  const env = { ...process.env, PATH: [bin, ...(WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin'])].join(path.delimiter), NVM_HOME: '', NVM_DIR: '', LEAN_AGENTS_NODE: 'v24.15.0' };
+  const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin'];
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: [path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--profile', 'none'];
   const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const step = JSON.parse(r.stdout).commands.find((c) => c.tool === 'context-mode' && /^install context-mode/.test(c.desc));
+  assert.equal(r.status, 0, String(r.stderr));
+  const step = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))).commands.find((c) => c.tool === 'context-mode' && /^install context-mode/.test(c.desc));
   assert.ok(step, r.stdout);
-  // `--json` redacts the home folder and the temp dir: the shape is what this checks (node <client> install -g <pin>).
-  const [node, client, ...rest] = step.run[0].map(slash);
-  assert.equal(node.split('/').at(-1), slash(process.execPath).split('/').at(-1), node);
-  assert.ok(client.split('/').at(-1).match(/^npm(-cli\.js)?$/), client);
-  assert.deepEqual(rest, ['install', '-g', npmSpec('context-mode')]);
-  // The undo, when one is planned, is the same Node on the same client, uninstalling.
-  if (step.undo) assert.deepEqual(step.undo[0].map(slash), [node, client, 'uninstall', '-g', 'context-mode']);
+  assert.deepEqual(step.run, [['npm', 'install', '-g', npmSpec('context-mode')]]);
 });
