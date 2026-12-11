@@ -714,9 +714,10 @@ export function editSlotKey(e) {
 
 // A record that only repeats what an earlier record of the same file already says (an unchanged file rewritten by --update, or a
 // header copied from it) has no say on its own: the user reads the file as one value, so the records with edits judge it (#846).
+// The newest copy stays: an oscillating chain (v2, v3, v2) is judged by its last record, not its first.
 const sameRecord = (a, b) => a.created === b.created && (a.backup ?? null) === (b.backup ?? null) && JSON.stringify(a.applied ?? []) === JSON.stringify(b.applied ?? []);
 export function dedupeRecords(chain) {
-  return chain.filter((e, i) => !chain.some((o, j) => j < i && sameRecord(o, e)));
+  return chain.filter((e, i) => !chain.some((o, j) => j > i && sameRecord(o, e)));
 }
 
 // Classify every edit in a file's state chain for `--remove-tools`: only the latest entry in a superseded slot decides
@@ -857,9 +858,20 @@ export function undo(entries, roots = []) {
   entries.forEach((x, j) => {
     if (x.kind !== 'json') return;
     const chain = jsonChain.get(x.path) ?? [];
-    if (chain.some((o) => sameRecord(o, x))) { consumed.add(j); return; }
     chain.push(x);
     jsonChain.set(x.path, chain);
+  });
+  // Principle (#846): per slot only the newest record decides, and only the OLDEST record's backup describes the pre-lean state;
+  // intermediate records never restore anything. An older exact repeat of a later record is skipped, so the newest copy judges.
+  const oldest = new Map();
+  for (const [file, chain] of jsonChain) {
+    const kept = dedupeRecords(chain);
+    jsonChain.set(file, kept);
+    oldest.set(file, chain[0]);
+    for (const x of chain) if (!kept.includes(x)) consumed.add(entries.indexOf(x));
+  }
+  entries.forEach((x, j) => {
+    if (consumed.has(j) || x.kind !== 'json') return;
     (x.applied ?? []).forEach((a, k) => newestSlot.set(slotKey(x.path, a), `${j}:${k}`));
   });
   const jsonKept = new Map(); // path -> keptEdits evaluated once against disk before any record mutates the file
@@ -923,7 +935,10 @@ export function undo(entries, roots = []) {
       // in state.json so a later --uninstall takes them once lean's value is back.
       let text = revertJsonEdits(now, e.applied ?? []);
       const changedHere = fileKept.filter((a) => (e.applied ?? []).some((x) => editSlotKey(x) === editSlotKey(a)));
-      if (changedHere.length) keptEntries.push({ ...e, applied: changedHere });
+      if (changedHere.length) {
+        const first = oldest.get(e.path);
+        keptEntries.push({ ...e, applied: changedHere, created: first.created, backup: first.backup, ...(first.noRestore && { noRestore: true }) });
+      }
       // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
       for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
       const left = parse(text, [], { allowTrailingComma: true });
