@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { spawnArgs, quiet } from '../scripts/lib/system.mjs';
 
 const WINDOWS = process.platform === 'win32' && process.env.LEAN_CMD_EXEC === '1';
@@ -27,16 +28,12 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
   const base = { PATH: process.env.PATH };
-  const all = process.env.LEAN_CMD_MODE === 'call' ? ['call', ...TRICKY] : process.env.LEAN_CMD_MODE === 'dash' ? [...TRICKY, '--x'] : TRICKY;
-  if (process.env.LEAN_CMD_MODE === 'call') fs.writeFileSync(cmd, ['@echo off', `call node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
-  if (process.env.LEAN_CMD_MODE === 'dash') fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %* --x`, ''].join('\r\n'));
-  const line = spawnArgs(cmd, all, 'win32', () => { throw new Error('no'); }).args[3];
-  const subs = [...all.keys()].map((i) => [i, typeof quiet([cmd, all[i]], 30000, base).status]);
-  const pairs = [];
-  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([i, j, typeof quiet([cmd, all[i], all[j]], 30000, base).status]);
-  for (let k = 3; k <= all.length; k++) pairs.push([`first${k}`, typeof quiet([cmd, ...all.slice(0, k)], 30000, base).status]);
-  const r = quiet([cmd, ...all], 30000, base);
-  console.error('DIAG', JSON.stringify(line), JSON.stringify(subs), JSON.stringify(pairs), JSON.stringify(r.status), JSON.stringify(r.out));
+  const r = quiet([cmd, ...TRICKY], 30000, base);
+  const same = quiet([cmd, ...TRICKY], 30000, base);
+  const plain = (argv) => ({ encoding: 'utf8', env: { ...process.env }, windowsVerbatimArguments: true, timeout: 30000 });
+  const direct = spawnSync(spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).file, spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).args, plain());
+  const one = quiet([cmd, 'p|q'], 30000, base);
+  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(same.status), JSON.stringify(one.status), JSON.stringify(one.out), JSON.stringify(direct.status), JSON.stringify(String(direct.stdout) + String(direct.stderr)).slice(0, 400), JSON.stringify(line));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
