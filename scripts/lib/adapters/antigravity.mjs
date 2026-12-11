@@ -73,7 +73,7 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   }
   for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
     const [command, ...args] = localServer(core, name).command;
-    edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });
+    edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent', tool: name });
   }
   // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
   edits.push(...customMcpEdits(['mcpServers'], opts.customMcp, (s) => {
