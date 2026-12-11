@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pinSpec } from './pins.mjs';
+import { EXT_AGENTS } from './playwright-cli.mjs';
 
 export function loadCore(root) {
   const agentsDir = path.join(root, 'core', 'agents');
@@ -56,6 +57,7 @@ const TEXT = {
     contextMode: '- Output that may pass 20 lines or that you will filter (logs, test runs, CI, API responses): use Context Mode (`ctx_batch`, `ctx_execute`) and print only the answer you derive. RTK compression does not replace this.\n- Web pages: `ctx_index`, then `ctx_search`.\n- Short output you only read, and commands that change state (git, installs): plain shell.\n',
     playwright: '- Real browser actions (clicks, forms, screenshots): the Playwright CLI, `playwright-cli` (its `playwright-cli` skill has the commands), not the `playwright` MCP server; `playwright-cli --help` lists the rest.\n',
     playwrightMcp: '- Real browser actions (clicks, forms, screenshots): the Playwright MCP tools, `playwright-mcp`.\n',
+    playwrightExtension: '- Your signed-in Chrome (Playwright Extension): `playwright-cli attach --extension=chrome` in Claude Code and Antigravity, the `playwright-extension` MCP tools in other agents.\n',
     load: '- If one of these tools is deferred or not loaded, load it first (Claude Code: `ToolSearch`). Do not fall back to the shell for that reason.\n',
   },
   es: {
@@ -64,6 +66,7 @@ const TEXT = {
     contextMode: '- Salidas que puedan pasar de 20 líneas o que vayas a filtrar (logs, tests, CI, respuestas de API): usa Context Mode (`ctx_batch`, `ctx_execute`) e imprime solo la respuesta derivada. La compresión de RTK no reemplaza esto.\n- Páginas web: `ctx_index`, luego `ctx_search`.\n- Salidas cortas que solo vas a leer y comandos que cambian estado (git, instalaciones): shell normal.\n',
     playwright: '- Acciones reales en el navegador (clics, formularios, capturas): la CLI de Playwright, `playwright-cli` (su skill `playwright-cli` tiene los comandos), no el servidor MCP `playwright`; `playwright-cli --help` lista el resto.\n',
     playwrightMcp: '- Acciones reales en el navegador (clics, formularios, capturas): las herramientas MCP de Playwright, `playwright-mcp`.\n',
+    playwrightExtension: '- Tu Chrome con sesión iniciada (Playwright Extension): `playwright-cli attach --extension=chrome` en Claude Code y Antigravity, las herramientas MCP `playwright-extension` en los demás agentes.\n',
     load: '- Si una de estas herramientas está diferida o sin cargar, cárgala primero (Claude Code: `ToolSearch`). No vuelvas al shell por esa razón.\n',
   },
 };
@@ -71,15 +74,15 @@ const TEXT = {
 export function renderRules(root, { lang, tools, agents = [], source }) {
   const file = source || path.join(root, 'core', lang === 'es' ? 'AGENTS.es.md' : 'AGENTS.md');
   const t = TEXT[lang] ?? TEXT.en;
-  // Claude Code has Claude in Chrome, so playwright-extension alone adds nothing for a Claude-only install.
-  const effective = agents.length === 1 && agents[0] === 'claude' ? tools.filter((n) => n !== 'playwright-extension') : tools;
-  const hasTool = (...names) => names.some((name) => effective.includes(name));
+  const hasTool = (...names) => names.some((name) => tools.includes(name));
   const toolRules =
     (hasTool('context-mode') ? t.contextMode : '') +
     // #777: `playwright` is the CLI + skill for terminal agents, whose rules must name it or models fall back to shell Playwright
     // scripts; the MCP server's tools are only mentioned when `playwright-mcp` (or the extension) is selected.
     (hasTool('playwright') ? t.playwright : '') +
-    (hasTool('playwright-mcp', 'playwright-extension') ? t.playwrightMcp : '') +
+    // #843: the extension is an MCP server only for agents other than Claude Code and Antigravity.
+    (hasTool('playwright-mcp') || (hasTool('playwright-extension') && (!agents.length || agents.some((a) => !EXT_AGENTS.includes(a)))) ? t.playwrightMcp : '') +
+    (hasTool('playwright-extension') ? t.playwrightExtension : '') +
     (hasTool('context-mode', 'playwright', 'playwright-mcp', 'playwright-extension', 'serena') ? t.load : '');
   const header = `<!-- ${'managed by lean-agents'}: personal rules go in Claude ~/.claude/CLAUDE.md or Copilot ~/.copilot/copilot-instructions.md (outside block), OpenCode instructions, Antigravity ~/.gemini/config/rules/, Cursor settings UI -->\n`;
   return (

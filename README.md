@@ -134,7 +134,7 @@ flowchart LR
 - `serena`: symbol-level code navigation so agents read symbols instead of whole files.
 - `playwright` (opt-in): browser automation for agents with a shell loop (Claude Code, OpenCode 2, Antigravity): the pinned `@playwright/cli` plus the `playwright-cli` skill, installed per agent with the Skills CLI. No MCP server is written. `--update` replaces a Playwright MCP entry an earlier release wrote (an entry you changed stays and is reported).
 - `playwright-mcp` (opt-in): the Playwright MCP server, for agents without a shell loop (VS Code chat, Cursor). Same entry as before, under its own tool name.
-- `playwright-extension` (opt-in): the extension connect mode (see [docs/browser-extension.md](docs/browser-extension.md)).
+- `playwright-extension` (opt-in): your signed-in Chrome through the Playwright Extension. Claude Code and Antigravity get the Playwright CLI + skill and attach with `playwright-cli attach` in extension mode; OpenCode 2, VS Code chat and Cursor get the extension-mode MCP server (see [docs/browser-extension.md](docs/browser-extension.md)).
 - `caveman`: terse, token-compressed response skills.
 - `copilot-usage`: GitHub Copilot credit meter in the OpenCode 2 TUI sidebar and `/copilot-usage` (plus `npx lean-agents --usage`, one `gh` call, zero LLM tokens).
 - `ponytail` (experimental, not CI-proven on every agent; not in `--all-tools`): fix-first coding plugin for Claude Code and OpenCode 2; `--ponytail-mode lite|full|ultra|off` sets its default mode (default: `lite`).

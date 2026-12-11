@@ -1190,15 +1190,19 @@ test('~/.bunfig.toml: telemetry block at the top only with telemetry off, user c
   assert.ok(!fs.existsSync(path.join(fresh, '.bunfig.toml')));
 });
 
-test('playwright-extension alone adds no Playwright rule lines for a Claude-only install', () => {
+test('#843 playwright-extension rules: Claude Code gets playwright-cli attach, other agents also get the MCP tools line', () => {
   const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--tools', 'playwright-extension'];
   const rules = (agents) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
     lean(home, [...args, '--agents', agents]);
     return fs.readFileSync(path.join(home, '.config', 'lean-agents', 'AGENTS.md'), 'utf8');
   };
-  assert.doesNotMatch(rules('claude'), /Playwright/);
-  assert.match(rules('opencode-v2'), /Playwright/);
+  const claude = rules('claude');
+  assert.match(claude, /playwright-cli attach --extension=chrome/);
+  assert.doesNotMatch(claude, /Playwright MCP tools/);
+  const oc = rules('opencode-v2');
+  assert.match(oc, /Playwright MCP tools/);
+  assert.match(oc, /playwright-cli attach --extension=chrome/);
 });
 
 test('terminals: nothing detected means no integration; --terminal adds Warp and Orca and uninstall undoes it', () => {

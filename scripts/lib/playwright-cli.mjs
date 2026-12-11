@@ -1,6 +1,6 @@
 // #777: Playwright for terminal coding agents is the pinned `playwright-cli` binary plus the `playwright-cli` skill, not the MCP
 // server (spike #494 section 1, owner direction 2026-12-11). The MCP stays for VS Code Copilot and Cursor, and as the opt-in
-// `playwright-mcp` tool. `playwright-extension` is unchanged (#843).
+// `playwright-mcp` tool. `playwright-extension` is the same CLI + skill for Claude Code and Antigravity (#843).
 import fs from 'node:fs';
 import path from 'node:path';
 import { classifyToolEdits, revertToolEdits } from './fsops.mjs';
@@ -12,6 +12,10 @@ export const CLI_TOOL = 'playwright-cli';
 export const SKILL = 'playwright-cli';
 // The agents whose browser tool is the CLI + skill. The MCP clients (vscode-copilot, cursor) keep the server for `playwright`.
 export const CLI_AGENTS = ['claude', 'opencode-v2', 'antigravity'];
+// #843: Claude Code and Antigravity reach the signed-in Chrome with the same CLI + skill (`playwright-cli attach --extension=chrome`).
+// The records carry `playwright` when it is selected, else `playwright-extension`, so each tool removes only what it installed.
+export const EXT_AGENTS = ['claude', 'antigravity'];
+export const cliTool = (tools, agents) => (tools.includes('playwright') ? 'playwright' : tools.includes('playwright-extension') && agents.some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null);
 // #777: the npm package the CLI pin installs; --remove-tools uninstalls it by this name.
 export const PACKAGE = PINS[SKILL].source;
 // The folder the Skills CLI writes for each agent's `-a <id> -g`: `skills 1.10.1 add ... -g` in a throwaway HOME (2026-12-11).
@@ -30,7 +34,7 @@ export const skillFile = (home, agent) => path.join(skillRoot(home, agent), 'ski
 // with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
 // time (`-a`), so the undo names that agent only, as lean-team's does (#832). --uninstall and --remove-tools drop the `-a`, and so the
 // shared `~/.agents/skills` copy OpenCode reads, only while no other agent keeps a copy (lean.mjs undoAll).
-export function skillCommand({ agent, home, prior = [] }) {
+export function skillCommand({ agent, home, prior = [], tool = 'playwright' }) {
   const desc = `${SKILL} skill for ${SKILLS_AGENT[agent]}`;
   const mine = prior.some((c) => c.desc === desc && c.undo?.some((u) => u.includes(SKILL)));
   if (!mine && fs.existsSync(skillFile(home, agent))) {
@@ -38,7 +42,7 @@ export function skillCommand({ agent, home, prior = [] }) {
     return null;
   }
   return {
-    tool: 'playwright',
+    tool,
     agent,
     desc,
     // The Skills CLI writes the agent's own `-g` folder from any cwd, so no `cd` step is needed (and none can be spawned).
@@ -55,8 +59,8 @@ export function skillCommand({ agent, home, prior = [] }) {
 // runs without one) is never uninstalled by lean. `source` is the package npm installs; `installed` marks whose record it is,
 // and --remove-tools takes it out once no agent that uses it is left.
 // `prefix` is the global npm prefix the install uses, so the undo uninstalls from it even after `nvm use` or a prefix change.
-export const cliCommands = (agents, { present = false, prefix = null } = {}) => (agents.some((a) => CLI_AGENTS.includes(a))
-  ? [{ tool: 'playwright', source: PACKAGE, bin: CLI_TOOL, desc: `install ${CLI_TOOL} ${PINS[SKILL].version}`, installed: true, run: [['npm', 'install', '-g', npmSpec(SKILL)]], ...(present ? {} : { undo: [['npm', 'uninstall', '-g', ...(prefix ? ['--prefix', prefix] : []), PACKAGE]] }) }]
+export const cliCommands = (agents, { present = false, prefix = null, tool = 'playwright' } = {}) => (agents.some((a) => CLI_AGENTS.includes(a))
+  ? [{ tool, source: PACKAGE, bin: CLI_TOOL, desc: `install ${CLI_TOOL} ${PINS[SKILL].version}`, installed: true, run: [['npm', 'install', '-g', npmSpec(SKILL)]], ...(present ? {} : { undo: [['npm', 'uninstall', '-g', ...(prefix ? ['--prefix', prefix] : []), PACKAGE]] }) }]
   : []);
 
 // #777 migration, step 1: the `playwright` MCP entries an earlier release recorded in a JSON config, when they still hold

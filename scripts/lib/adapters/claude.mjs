@@ -8,7 +8,7 @@ import { quiet } from '../system.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { privacyOf, updaterMode } from '../network.mjs';
 import { marketplaceSource, skillSource, skillsCli, npmSpec } from '../pins.mjs';
-import { skillCommand } from '../playwright-cli.mjs';
+import { skillCommand, cliTool } from '../playwright-cli.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { mcpServers } from '../inventory.mjs';
 import { redactCustomMcp } from '../custom-mcp.mjs';
@@ -244,8 +244,10 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   // A `playwright` server lean never added is the user's: reported so the CLI + skill is not silently doubled. Nothing runs
   // while planning (--dry-run, --no-exec): a dry run asks Claude Code nothing.
   if (tools.includes('playwright') && !opts.prior?.length && opts.exec && !opts.dryRun && quiet(['claude', 'mcp', 'get', 'playwright']).ok) console.log(KEPT_CLAUDE_MCP);
-  if (tools.includes('playwright')) {
-    const skill = skillCommand({ agent: 'claude', home, prior: opts.prior ?? [] });
+  // #843: `playwright-extension` attaches through the same CLI + skill (`playwright-cli attach --extension=chrome`).
+  const pwTool = cliTool(tools, ['claude']);
+  if (pwTool) {
+    const skill = skillCommand({ agent: 'claude', home, prior: opts.prior ?? [], tool: pwTool });
     if (skill) commands.push(skill);
   }
   if (opts.terminals?.includes('warp')) {
