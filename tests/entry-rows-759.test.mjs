@@ -73,7 +73,7 @@ function seedFailedUndo(root) {
     + `const m = ['child', 'marker', ${JSON.stringify(home)}].join('-');\n`
     + `console.log('marker ' + m);\n`
     + 'process.exit(1)';
-  s.commands.push({ tool: 'context-mode', desc: `install context-mode on Node 22.20.0 for ${home} (user ${USER})`, removeCmdDesc: 'install context-mode on Node 22.20.0', run: [], undo: [[process.execPath, '-e', script]], ok: true });
+  s.commands.push({ tool: 'context-mode', owner: 'lean', desc: `install context-mode on Node 22.20.0 for ${home} (user ${USER})`, removeCmdDesc: 'install context-mode on Node 22.20.0', run: [], undo: [[process.execPath, '-e', script]], ok: true });
   // The new copy is already there, so its install is skipped and the old copy is the one step this run undoes.
   const newPkg = path.join(nvmDir, 'versions', 'node', 'v24.15.0', 'lib', 'node_modules', 'context-mode', 'package.json');
   fs.mkdirSync(path.dirname(newPkg), { recursive: true });
@@ -187,7 +187,7 @@ test('#759: an old Node copy that is still there is still a step to run, not ski
       ...now,
       leanNode: { version: '22.20.0', path: path.join(old, 'bin', 'node') },
       toolNode: { version: '22.20.0', installedByLean: false },
-      commands: [{ tool: 'context-mode', ok: true, desc: 'install context-mode on Node 22.20.0', run: [], undo: [[path.join(old, 'bin', 'node'), 'uninstall', '-g', '--prefix', old, 'context-mode']] }],
+      commands: [{ tool: 'context-mode', owner: 'lean', ok: true, desc: 'install context-mode on Node 22.20.0', run: [], undo: [[path.join(old, 'bin', 'node'), 'uninstall', '-g', '--prefix', old, 'context-mode']] }],
     }, null, 2));
     // The copy is still on disk, which is exactly what the remove step's own probe would call "already there".
     const present = path.join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'lib', 'node_modules', 'context-mode', 'package.json');

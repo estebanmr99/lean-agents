@@ -99,6 +99,7 @@ test('item 3: --node <version> moves leanNode and plans removal of old Node tool
       files: [],
       commands: [{
         tool: 'context-mode',
+        owner: 'lean',
         desc: 'install context-mode on Node 24.11.0',
         ok: true,
         undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
@@ -108,7 +109,7 @@ test('item 3: --node <version> moves leanNode and plans removal of old Node tool
     const res = runLean(home, ['--update', '--dry-run', '--json', '--yes', '--node', '24.15.0'], { NVM_DIR: nvmDir });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const plan = JSON.parse(res.stdout);
-    assert.ok(plan.commands.some((c) => /install context-mode on Node 24\.15\.0/.test(c.desc)), `installs context-mode on new Node: ${JSON.stringify(plan.commands.map((c) => [c.desc, c.run]))}`);
+    assert.ok(plan.commands.some((c) => /^install context-mode/.test(c.desc) && c.run.some((argv) => argv.some((x) => x.includes('v24.15.0')) && argv.includes('install'))), `installs context-mode on new Node: ${JSON.stringify(plan.commands.map((c) => [c.desc, c.run]))}`);
     assert.ok(plan.commands.some((c) => /24\.11\.0/.test(c.desc) && c.run.some((argv) => argv.includes('uninstall'))), 'removes context-mode from old Node via recorded undo');
   });
 });
@@ -207,6 +208,7 @@ test('fix 3: after --node move, no install context-mode on Node <old> record rem
       files: [],
       commands: [{
         tool: 'context-mode',
+        owner: 'lean',
         desc: 'install context-mode on Node 24.11.0',
         ok: true,
         undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
@@ -250,6 +252,7 @@ test('round2 fix 4: --node keeps old Node copy when new install fails', { skip: 
       files: [],
       commands: [{
         tool: 'context-mode',
+        owner: 'lean',
         desc: 'install context-mode on Node 24.11.0',
         ok: true,
         undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
@@ -290,7 +293,9 @@ test('round2 fix 5: recorded leanNode 24.11.0 is not reused when context-mode ne
     });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const plan = JSON.parse(res.stdout);
-    assert.ok(plan.commands.some((c) => /install context-mode on Node 24\.15\.0/.test(c.desc)), 'selects 24.15.0 instead of reusing 24.11.0');
-    assert.ok(!plan.commands.some((c) => /24\.11\.0/.test(c.desc)), 'does not reuse 24.11.0');
+    // The step names the pin; the Node it installs on is in its argv.
+    const cm = plan.commands.filter((c) => /^install context-mode/.test(c.desc));
+    assert.ok(cm.some((c) => c.run.some((a) => a.some((x) => x.includes('v24.15.0')))), 'selects 24.15.0 instead of reusing 24.11.0');
+    assert.ok(!cm.some((c) => c.run.some((a) => a.some((x) => x.includes('v24.11.0')))), 'does not reuse 24.11.0');
   });
 });

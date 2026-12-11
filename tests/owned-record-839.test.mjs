@@ -17,6 +17,31 @@ const WIN = process.platform === 'win32';
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
 // A sandbox PATH: a fake Homebrew whose rtk lands in the sandbox's own folder (written on `brew install rtk`), this Node,
+// and the system tools. Nothing is installed: `brew` also stands at `tool`, because the engine also asks it for `tool --version`
+// to see whether a tool is already there. `rtkBin` controls where `rtk` reports from; nothing else is visible (#839).
+function brewSandbox(prefix, { tool, pm = 'brew', rtkBin }) {
+  const home = tmp(prefix);
+  const brew = tmp(`${prefix}bin-`);
+  fs.mkdirSync(rtkBin, { recursive: true });
+  // Without a checkout, git's probe fails with only a stderr line: a note, not an error.
+  const settled = 'if [ "$1" = install ] || [ "$1" = add ]; then ${install}; fi; exit 0';
+  const install = `mkdir -p '${rtkBin}' && printf '#!/bin/sh\\necho "rtk %s"\\n' '${PINS.rtk.version}' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'`;
+  const sh = (body) => { const f = path.join(brew, tool); fs.writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
+  if (WIN) {
+    // .cmd fakes, never symlinks. `tool` answers --version with an empty line so nothing is "already there"; keep it off PATH
+    // by calling it through an explicit path, so `brew install rtk` is planned.
+    fs.writeFileSync(path.join(brew, 'brew.cmd'), `@if "%1"=="install" (echo rtk ${PINS.rtk.version}> "${path.join(rtkBin, 'rtk.cmd')}")\r\n@exit /b 0\r\n`);
+    fs.writeFileSync(path.join(brew, 'winget.cmd'), `@if "%1"=="install" (echo rtk ${PINS.rtk.version}> "${path.join(rtkBin, 'rtk.cmd')}")\r\n@exit /b 0\r\n`);
+    fs.writeFileSync(path.join(brew, `_${tool}.cmd`), '@exit /b 0\r\n');
+    return { home, brew, rtkBin, pathDir: brew, stateFile: path.join(home, '.config', 'lean-agents', 'state.json') };
+  }
+  sh(settled);
+  fs.writeFileSync(path.join(brew, `_${tool}`), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // context-mode is not visible at all on a fake: an explicit empty answer for `which` and everything else.
+  return { home, brew, rtkBin, pathDir: brew, stateFile: path.join(home, '.config', 'lean-agents', 'state.json') };
+}
+
+// A sandbox PATH: a fake Homebrew whose rtk lands in the sandbox's own folder (written on `brew install rtk`), this Node,
 // and the system tools. No rtk is visible until brew "installs" one; `rtkBin` controls what it reports.
 function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   const home = tmp('lean-fix2-');
@@ -26,6 +51,8 @@ function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   const install = `mkdir -p '${rtkBin}' && printf '#!/bin/sh\\necho "rtk ${rtkVersion}"\\n' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'`;
   if (WIN) {
     fs.writeFileSync(path.join(brew, 'brew.cmd'), '@echo off\r\nexit /b 0\r\n');
+    // The pinned rtk's `winget install` exits 0 only once the copy is on PATH (a failing fake made the step fail).
+    fs.writeFileSync(path.join(brew, 'winget.cmd'), `@echo off\r\ncopy /y "%~dp0rtk.cmd" "${rtkBin}\\\\rtk.cmd" >nul\r\nexit /b 0\r\n`);
     fs.writeFileSync(path.join(brew, 'rtk.cmd'), `@echo rtk ${rtkVersion}\r\n`);
   } else {
     fs.writeFileSync(path.join(brew, 'brew'), `#!/bin/sh\nif [ "$1" = "install" ]; then ${install}; fi\nexit 0\n`, { mode: 0o755 });

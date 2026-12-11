@@ -577,7 +577,7 @@ function prereqCommands(o, behind = new Set()) {
       const flag = step.oc && oc ? { opencode: true } : {};
       if (step.manual) out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...flag });
       // The reinstall replaces the record it follows, and one lean-owned copy per tool replaces the older install record.
-      const replaces = prior.find((r) => r.ok && r.owner === 'lean' && r.tool === t && /^install /.test(r.desc ?? ''));
+      const replaces = prior.find((r) => r.ok && ownsTool({ commands: [r] }, t));
       // A copy lean-agents owns is replaced: the package manager (or npm) overwrites it, so no `remove` step is needed.
       if (step.run) out.push({ ...step, ...flag, ...(replaces && { replaces, always: step.undo }) });
       else if (t === 'rtk') out.push({ ...step, run: [], undo: [] });
@@ -613,7 +613,7 @@ function prereqCommands(o, behind = new Set()) {
   if (o.moveLeanNodeFrom) {
     const nodeTools = new Set(NODE_TOOLS.map(([t]) => t));
     for (const c of o.prior ?? []) {
-      if (c.ok === false || !c.undo?.length || !nodeTools.has(c.tool)) continue;
+      if (!nodeTools.has(c.tool) || !ownsTool({ commands: [c] }, c.tool)) continue;
       // #839: the old copy's Node may also name the home (#759 masks it in the step's own output), so match `on Node <version>`.
       if (c.desc?.includes(`on Node ${o.moveLeanNodeFrom.version}`)) {
         out.push({ tool: c.tool, desc: `remove ${c.tool} from old Node ${o.moveLeanNodeFrom.version}`, run: c.undo, undo: [], env: c.env, removeCmdDesc: c.desc });
@@ -699,6 +699,9 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
   if (o.network.telemetry === 'off') for (const n of terminalPrivacyNotes(o.terminals, { orcaEnvSet: orcaEnvSet({ system: o.home === REAL_HOME }) })) console.log(`  ${n}`);
   if (o.tools.includes('context-mode')) console.log(`  bun: ${o.bun ? `on${bunPresent(o.home) ? ' (already installed)' : ''}` : 'off'}`);
   console.log(`  network: ${CATEGORIES.map((c) => `${c} ${o.network[c]}`).join(', ')}`);
+  // A plan names the Node that installs (#839): `--update` on another Node has the runner's own setup-node on PATH too, and
+  // without this line a reader cannot tell which one received context-mode.
+  if (o.tools.includes('context-mode') && o.leanNode) console.log(`  Node for context-mode: ${o.leanNode.version}`);
   // Built-in adapters add these to each client in 730b; here the plan only lists names and env key names, never values.
   if (o.customMcp?.length) console.log(`  custom MCP: ${o.customMcp.map((s) => `${s.name} (${s.command}${Object.keys(s.env).length ? `, env: ${Object.keys(s.env).join(',')}` : ''})`).join(', ')}`);
   if (o.customSkills?.length) console.log(`  custom skills: ${o.customSkills.map((s) => `${s.skill} (${s.source})`).join(', ')}`);
@@ -967,7 +970,7 @@ async function install(o) {
       // Skipped commands (already there) keep their record, but take the undo this package planned for them (#14).
       // A custom skill's desc carries its source, so a ref bump would leave the old record beside the new one: one record
       // per (customSkill, agent), the latest (#816).
-      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc || (r.replaces && (r.replaces === c.replaces || c.replaces?.desc === r.desc || c.desc === r.replaces)) || (r.customSkill && c.customSkill === r.customSkill && c.agent === r.agent))), ...ran],
+      commands: [...refreshUndo(previous?.commands ?? [], commands).filter((c) => !ran.some((r) => (r.ok && r.harness && c.harness === r.harness && c.harnessSource !== 'npm') || (r.ok && r.migratedFromNpm && c.harness === r.migratedFromNpm) || (r.ok && r.removeCmdDesc && c.desc === r.removeCmdDesc) || r.desc === c.desc || (r.ok && r.replaces && (r.replaces === c.replaces || c.replaces?.desc === r.desc || c.desc === r.replaces)) || (r.customSkill && c.customSkill === r.customSkill && c.agent === r.agent))), ...ran],
     };
     privateDir(stateDir(o.home), stateDir(o.home));
     writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(state, null, 2)}\n`);
@@ -1007,9 +1010,9 @@ async function install(o) {
         // as "already at it" and drop the step that installs it (--update on a moved pin).
         step++;
         if (there && !refresh(c)) {
-          if (!behind.has(c.tool)) continue;
+          if (!behind.has(c.tool)) { step--; continue; }
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
-          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); continue; }
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); step--; continue; }
           tail.length = 0;
           // Same masking as a plain step: the undo's argv and its own output can carry the home path and the user name.
           const undoBuf = [];
@@ -1099,7 +1102,7 @@ async function install(o) {
             : c.tool === 'lean-update' || c.tool === 'setup-doctor' ? `! ${c.tool} skill failed to install; it is retried on the next --update.`
               : c.tool === 'bun' || c.tool === 'bun-path' ? '! Bun install failed; Context Mode will run on Node.'
                 : `! ${c.desc} failed; the rest of the install stands and --update retries it.`);
-          optionalFailed.add(c.tool); ran.pop(); save(); continue;
+          optionalFailed.add(c.tool); ran.pop(); save(); step--; continue;
         }
         if (!ok) failed++;
         rec.ok = ok;

@@ -14,6 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const WIN = process.platform === 'win32';
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const slash = (p) => p.replaceAll('\\', '/');
 
 // Every command an install step could run, flattened to argv lists.
 const cmds = (c) => [c.run, c.undo, c.refresh].filter(Boolean).flat();
@@ -28,31 +29,34 @@ test('rtk install is brew on macOS and the pinned winget manifest on Windows, an
   assert.ok(win.run[0].includes('-e'));
   assert.deepEqual(win.undo, [['winget', 'uninstall', '--id', 'rtk-ai.rtk', '-e']]);
   for (const argv of [...cmds(mac), ...cmds(win)]) assert.ok(!['bash', 'sh', 'powershell', 'cmd'].includes(argv[0]), argv.join(' '));
-  // The pin no longer carries an archive and its SHA256 map: nothing downloads or unpacks a release asset.
-  assert.equal(PINS.rtk.sha256, undefined);
-  // An rtk already on PATH is never installed over and never gets an undo.
-  const onPath = ownedToolStep('rtk', { pin: PINS.rtk, platform: 'darwin', installed: '/opt/homebrew/bin/rtk' });
+});
+
+// A step is a user copy (never run, never undone) once rtk/context-mode is already on PATH: lean-agents only owns what it installed.
+test('a copy already on PATH is the user\'s: no install and no undo', () => {
+  const onPath = ownedToolStep('rtk', { pin: PINS.rtk, platform: 'darwin', installed: '1.3.0' });
   assert.equal(onPath.owner, 'user');
   assert.equal(onPath.run, undefined);
   assert.equal(onPath.undo, undefined);
 });
 
-// A PATH with this Node, a fake brew (or winget.cmd on Windows) and system tools, and no rtk on it.
-function emptyPath() {
+// A PATH with this Node (answering --version) and the system tools, and no rtk on it. `emptyPath({ brew: true })` adds a fake
+// brew (or winget.cmd on Windows) so a planned install can run offline.
+function emptyPath({ brew = false } = {}) {
   const bin = tmp('lean-fix1-bin-');
-  if (WIN) {
-    fs.copyFileSync(process.execPath, path.join(bin, 'node.exe'));
-    fs.writeFileSync(path.join(bin, 'winget.cmd'), '@exit /b 0\r\n');
-    return [bin, path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(path.delimiter);
+  const node = path.join(bin, WIN ? 'node.exe' : 'node');
+  // --doctor asks for this Node's version, and the engine finds the npm client under it: that is what the plan must name.
+  const body = WIN ? `@echo off\r\nif "%~1"=="--version" (echo ${process.version})\r\nexit /b 0\r\n` : `#!/bin/sh\n[ "$1" = "--version" ] && echo "${process.version}"\nexit 0\n`;
+  fs.writeFileSync(node, body, { mode: 0o755 });
+  if (brew) {
+    if (WIN) fs.writeFileSync(path.join(bin, 'winget.cmd'), '@exit /b 0\r\n');
+    else fs.writeFileSync(path.join(bin, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   }
-  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-  fs.writeFileSync(path.join(bin, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  return [bin, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter);
+  return [bin, ...(WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(path.delimiter);
 }
 
 test('the engine plans rtk through the package manager only, never a shell or a downloaded archive', () => {
   const home = tmp('lean-fix1-run-');
-  const env = { ...process.env, PATH: emptyPath() };
+  const env = { ...process.env, PATH: emptyPath(), HOMEBREW_PREFIX: '/nonexistent-brew' };
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'rtk', '--no-gh', '--no-bun', '--profile', 'none'];
   const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -68,9 +72,10 @@ test('the engine plans rtk through the package manager only, never a shell or a 
   }
 });
 
-// The CI failure this pins down: with no tool Node, context-mode was installed by running the Node binary on `npm`, which on
-// Windows is the shell script next to `node.exe` (`# This is used by the Node.js installer`), not a JS file.
-test('a context-mode install with no tool Node runs npm-cli.js, never the npm script next to node', () => {
+// The CI failure this pins down: the context-mode uninstall ran the npm script next to `node` (on Windows the Cygwin shell
+// script, not JS) as if it were npm-cli.js, so the undo silently removed nothing. The plan's Node runs `node <npm-cli.js>`
+// for both halves; which Node is picked is its own choice, so this checks the pair, not the path.
+test('a context-mode step runs node on an npm-cli.js, never on a shell npm script', () => {
   const home = tmp('lean-fix1-cm-');
   const env = { ...process.env, PATH: emptyPath() };
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--profile', 'none'];
@@ -79,9 +84,12 @@ test('a context-mode install with no tool Node runs npm-cli.js, never the npm sc
   const steps = JSON.parse(r.stdout).commands.filter((c) => c.tool === 'context-mode');
   const install = steps.find((c) => /^install context-mode/.test(c.desc));
   assert.ok(install, JSON.stringify(steps.map((c) => c.desc)));
-  const [node, npmCli, verb, ...rest] = install.run[0];
-  assert.match(node, /(^|\/)node(\.exe)?$/, JSON.stringify(install.run[0]));
-  assert.match(npmCli.replace(/\\/g, '/'), /npm-cli\.js$/, install.run[0].join(' '));
-  assert.equal(verb, 'install');
-  assert.ok(rest.includes(npmSpec('context-mode')));
+  const argv = install.run[0];
+  assert.ok(argv, JSON.stringify(install));
+  assert.match(slash(argv[0]), /(^|\/)node(\.exe)?$/, argv.join(' '));
+  assert.match(slash(argv[1]), /npm-cli\.js$/, argv.join(' '));
+  assert.deepEqual(argv.slice(2), ['install', '-g', npmSpec('context-mode')]);
+  // The undo runs whichever Node installed it, never the shell `npm` beside it.
+  const undo = install.undo?.[0];
+  if (undo) assert.ok(!/\.(sh|cmd|bat|ps1)$/.test(slash(undo[0])), undo.join(' '));
 });

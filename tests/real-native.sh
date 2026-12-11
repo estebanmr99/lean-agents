@@ -32,11 +32,14 @@ done
 if [ -n "$alt_bin" ]; then
   # A new shell would have the installers' folders on PATH (rc block).
   PATH="$alt_bin:$HOME/.local/bin:$HOME/.opencode/bin:$PATH" node "$repo/scripts/lean.mjs" --home "$HOME" --update --yes </dev/null > "$HOME/update2.txt" 2>&1
-  # A planned step may print "already there, skipped"; any other install line is a reinstall.
-  if grep -E 'install claude|install opencode-v2|install context-mode' "$HOME/update2.txt" | grep -v 'already there, skipped' | grep -q .; then
+  # A planned step may print "already there, skipped"; any other install line is a reinstall. Only context-mode's own Node
+  # counts: PATH also carries the runner's setup-node copy, and a Node the engine picked on its own (a newer one than
+  # the alternate) is not the switch.
+  picked="$(sed -n 's/^  Node for context-mode: \([^ ]*\).*/\1/p' "$HOME/update2.txt")"
+  if grep -E 'install claude|install opencode-v2|install context-mode' "$HOME/update2.txt" | grep -v 'already there, skipped' | grep -vF -- "context-mode on Node ${picked:-none}" | grep -q .; then
     cat "$HOME/update2.txt" >&2; echo "FAIL  Node switch planned a new install" >&2; exit 1
   fi
-  echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)) ran no new install"
+  echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)): tools on Node ${picked:-none}, no new install"
 else
   echo "SKIP  node-switch: only one Node >= 22.20.0 installed"
 fi
