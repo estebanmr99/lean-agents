@@ -82,13 +82,27 @@ export const whereFirst = (bin, env, { win = isWin, all = whereAll, realpath } =
   return whereFirstIn(found[0] ?? null, full, win, realpath);
 };
 
-// Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
-// the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates
-// args with `shell: true` because it only concatenates them (DEP0190, #475). A batch file re-parses its %*,
-// so every argument is escaped twice: once for this cmd.exe line, once for the shim's own line.
+// Windows batch files (npm, npx, Orca's orca.cmd) run through cmd.exe /d /s /c, the way cross-spawn (MIT) does it, so cmd never
+// sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates args with `shell: true` because it only concatenates them
+// (DEP0190, #475). A batch file re-parses what it forwards, and the two kinds need different escapes:
+// - An npm cmd-shim forwards its own `"%dp0%\node.exe" "%dp0%\<tool>" %*`: that line is parsed a third time, so every metacharacter
+//   is ^-escaped twice (cross-spawn's escapes, for the shim and for the tool).
+// - Any other batch file is parsed twice at most. A second ^ layer stays literal there (#842: `^"skills"` reached orca.cmd, whose
+//   `if "%~1"` then saw an unbalanced quote), so its arguments are ^-escaped once, for this line only.
 const META = /([()\][%!^"`<>&|;, *?])/g;
-const cmdArg = (a) => `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META, '^$1').replace(META, '^$1');
-export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll) {
+const META_RE = new RegExp(META.source, 'g');
+const cmdArg = (a) => `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META_RE, '^$1');
+const shimArg = (a) => cmdArg(a).replace(META_RE, '^$1');
+// cross-spawn's isCmdShim: the shim sits in a node_modules/.bin folder, or npm.cmd/npx.cmd sits next to this node.exe.
+const isShim = (file) => {
+  const inBin = /[\\/]node_modules[\\/]\.bin[\\/]/i.test(file);
+  const NODE = path.win32.dirname(process.execPath);
+  const nextToNode = /^(npm|npx)\.cmd$/i.test(path.win32.basename(file)) && path.win32.dirname(file).toLowerCase() === NODE.toLowerCase();
+  return inBin || nextToNode;
+};
+// cmd.exe would end the line at a newline and cut an argument at NUL (#842: reject rather than pass half an argument).
+const CMD_BREAKS = /[\r\n\0]/;
+export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll, shim = isShim) {
   const direct = { file: bin, args, opts: {} };
   const absolute = path.win32.isAbsolute(bin);
   if (platform !== 'win32' || (absolute && /\.exe$/i.test(bin))) return direct;
@@ -97,8 +111,11 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
   if (!full) return absolute ? direct : { file: bin, args, opts: {}, missing: true };
   // libuv searches the cwd before PATH for a bare name (#630), so hand it the absolute .exe `where` found.
   if (/\.exe$/i.test(full)) return { file: full, args, opts: {} };
+  const bad = args.find((a) => CMD_BREAKS.test(String(a)));
+  if (bad !== undefined) throw new Error(`a .cmd argument cannot hold a line break or NUL (cmd.exe would split the line): ${JSON.stringify(bad)}`);
   // The file in plain quotes (a Windows path cannot hold `"`): a ^-escaped path breaks the shim's own %~dp0.
-  const line = [`"${full}"`, ...args.map(cmdArg)].join(' ');
+  const escape = shim(full) ? shimArg : cmdArg;
+  const line = [`"${full}"`, ...args.map(escape)].join(' ');
   return { file: comspec(), args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
