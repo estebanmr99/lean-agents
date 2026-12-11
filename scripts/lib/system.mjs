@@ -233,8 +233,6 @@ export function prereqFor(tool, pm) {
   const brew = (f) => (pm === 'brew' ? [['brew', 'install', f]] : null);
   const winget = (id) => (pm === 'winget' ? [['winget', 'install', '--id', id, '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']] : null);
   switch (tool) {
-    case 'rtk':
-      return { bin: 'rtk', install: brew('rtk') ?? winget('rtk-ai.rtk'), manual: 'https://github.com/rtk-ai/rtk#installation' };
     case 'context-mode':
       return { bin: 'context-mode', install: [['npm', 'install', '-g', npmSpec('context-mode')]] };
     case 'serena':

@@ -86,7 +86,9 @@ test('only rtk and context-mode prereqs carry the OpenCode flag', () => {
   // Simulate Node 24 so context-mode is not skipped on a Node 22 test runner.
   const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--dry-run', '--json'], isolatedEnv());
   for (const tool of ['rtk', 'context-mode']) {
-    const c = out.commands.find((c) => c.tool === tool || c.desc === `install ${tool}`);
+    // rtk's prereq step is its pinned release archive since #839 (a `bash -c` run), left out of a dry run because its
+    // owner record is written only when it really runs; its plugin step carries the flag. context-mode keeps `install <tool>`.
+    const c = out.commands.find((c) => c.tool === tool && c.desc.startsWith(`install ${tool}`)) ?? out.commands.find((c) => c.tool === tool);
     assert.ok(c, `${tool} prereq install is planned`);
     assert.equal(c.opencode, true, `${tool} is loaded by a running OpenCode`);
     assert.equal(c.tool, tool);

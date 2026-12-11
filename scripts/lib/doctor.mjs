@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
 import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
+import { ownsBin, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
-import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
+import { version, versionProbe, quiet, which, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
 import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
@@ -518,6 +519,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     }
     checkEgm({ home, o, platform, fsx }, add);
     if (o.agents.includes('vscode-copilot')) add('Copilot extension', 'skipped', 'managed by VS Code, not lean-agents: install and update it from the Extensions view');
+    // #839: said once, for the tools lean-agents installs but does not own.
+    if (['rtk', 'context-mode'].some((t) => o.tools.includes(t))) add('other tools', 'note', UNOWNED_NOTE);
     if (exec) {
       for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
         const needed = o.tools.includes(tool);
@@ -535,7 +538,12 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         const p = versionProbe(at, undefined, childEnv(network));
         const v = p.version;
         if (bin === 'rtk' && rtkTooOld(v)) { add('rtk on PATH', 'error', `${v}, older than ${rtkPin().min} (lean-agents min): update it and make it first on PATH`); continue; }
-        add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, v ? 'ok' : 'error', v ?? 'not found');
+        // #839: below the pin is a warn, with the fix: lean-agents reinstalls its own copy, anyone else's stays theirs.
+        const behind = v && compare(v, PINS[tool].version) < 0 ? PINS[tool].version : null;
+        const at2 = which(bin);
+        const mine = behind && at2 && ownsBin(state, at2);
+        const detail = behind && (mine ? `${v} is below the ${behind} pin: run --update to reinstall the pinned ${tool}` : `${v} is below the ${behind} pin and lean-agents does not own this copy, so it stays: update it yourself`);
+        add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, detail ? 'warn' : v ? 'ok' : 'error', detail ?? v ?? 'not found');
       }
       for (const [bins, agent] of [[['cursor-agent'], 'cursor']]) {
         if (!o.agents.includes(agent)) continue;
@@ -582,7 +590,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'NODE_USE_SYSTEM_CA']) if (!netRows.some((l) => l.startsWith(`${name}=`))) netRows.push(`${name}=not set`);
   for (const line of netRows) add('network env', 'ok', line);
   for (const row of trustRows({ home, env, platform, fsx, probes })) add(row.item, row.status, row.detail);
-  const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing');
+  // #839: a tool below the pin (rtk, context-mode) is a warning, so a run with one is not a clean run.
+  const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing' || r.status === 'warn');
   const behind = state ? behindPins(state) : [];
   if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows }, null, 2)}\n`);
   else if (collect) collect.push(...rows);
