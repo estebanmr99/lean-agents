@@ -122,7 +122,7 @@ try {
 
   Invoke-Lean '--yes', '--agents', 'cursor,claude', '--no-tools', '--terminal', 'orca', '--privacy', 'standard', '--lang', 'en'
   $out = Join-Path $appdir 'update.out'
-  node "$repo\scripts\lean.mjs" --home $dir --update --install-terminal orca --yes *> $out
+  node "$repo\scripts\lean.mjs" --update --install-terminal orca --yes *> $out
   $code = $LASTEXITCODE
   Get-Content $out
   Assert-Eq '#842: the Orca skills step ends ok' $code 0
