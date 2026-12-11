@@ -39,19 +39,26 @@ test('a copy already on PATH is the user\'s: no install and no undo', () => {
   assert.equal(onPath.undo, undefined);
 });
 
-// A PATH with this Node (answering --version) and the system tools, and no rtk on it. `emptyPath({ brew: true })` adds a fake
-// brew (or winget.cmd on Windows) so a planned install can run offline.
-function emptyPath({ brew = false } = {}) {
-  const bin = tmp('lean-fix1-bin-');
+// A temp bin holding only this Node's binary (a symlink; a copy on Windows, where a link needs a privilege): the host's own
+// Node folder, with whatever global tools sit beside it, never reaches PATH.
+function nodeBin(prefix) {
+  const bin = tmp(prefix);
   const node = path.join(bin, WIN ? 'node.exe' : 'node');
-  // --doctor asks for this Node's version, and the engine finds the npm client under it: that is what the plan must name.
-  const body = WIN ? `@echo off\r\nif "%~1"=="--version" (echo ${process.version})\r\nexit /b 0\r\n` : `#!/bin/sh\n[ "$1" = "--version" ] && echo "${process.version}"\nexit 0\n`;
-  fs.writeFileSync(node, body, { mode: 0o755 });
+  if (WIN) fs.copyFileSync(process.execPath, node);
+  else fs.symlinkSync(fs.realpathSync(process.execPath), node);
+  return bin;
+}
+const sysPath = () => (WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin']);
+
+// A PATH with this Node and the system tools, and no rtk on it. `emptyPath({ brew: true })` adds a fake brew (or winget.cmd on
+// Windows) so a planned install can run offline.
+function emptyPath({ brew = false } = {}) {
+  const bin = nodeBin('lean-fix1-bin-');
   if (brew) {
     if (WIN) fs.writeFileSync(path.join(bin, 'winget.cmd'), '@exit /b 0\r\n');
     else fs.writeFileSync(path.join(bin, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   }
-  return [bin, ...(WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(path.delimiter);
+  return [bin, ...sysPath()].join(path.delimiter);
 }
 
 test('the engine plans rtk through the package manager only, never a shell or a downloaded archive', () => {
@@ -74,11 +81,11 @@ test('the engine plans rtk through the package manager only, never a shell or a 
 
 // With the active Node above context-mode's floor there is no tool Node: the step is `npm install -g` at the pin
 // through the `npm` on PATH. Hermetic: a temp HOME with its own NVM_DIR, the Node the engine plans for
-// pinned by LEAN_AGENTS_NODE, this Node's folder on PATH (no fake node) and no copy of context-mode or rtk anywhere on it.
+// pinned by LEAN_AGENTS_NODE, a temp bin with only this Node's binary on PATH and no copy of context-mode or rtk anywhere on it.
 test('a context-mode step is npm install -g at the pin when the active Node needs no tool Node', () => {
   const home = tmp('lean-fix1-cm-');
-  const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin'];
-  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: [path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
+  const prefix = path.join(home, '.npm-global');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: [nodeBin('lean-fix1-node-'), ...sysPath()].join(path.delimiter), NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), npm_config_prefix: prefix, NPM_CONFIG_PREFIX: prefix, npm_config_cache: path.join(home, '.npm'), LEAN_AGENTS_NODE: TOOL_NODE };
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--profile', 'none'];
   const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, String(r.stderr));

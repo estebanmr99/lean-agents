@@ -571,7 +571,7 @@ function prereqCommands(o, behind = new Set()) {
       if (step.manual) { out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...(loadedByOpenCode && oc && { opencode: true }) }); continue; }
       // The reinstall at a moved pin takes the place of the record it follows: one lean-owned copy per tool.
       const replaces = prior.find((r) => r.ok && ownsTool({ commands: [r] }, t));
-      out.push({ ...plain, bin: t, ...(loadedByOpenCode && oc && { opencode: true }), ...(replaces && { replaces }) });
+      out.push({ ...plain, ...(!plain.skipIfExists && { bin: t }), ...(loadedByOpenCode && oc && { opencode: true }), ...(replaces && { replaces }) });
       continue;
     }
     const p = prereqFor(t, pm);
@@ -1002,7 +1002,7 @@ async function install(o) {
         if (there && !refresh(c)) {
           if (!behind.has(c.tool)) { step--; continue; }
           // Only a copy an earlier run installed is replaced; one the user put there stays theirs.
-          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); step--; continue; }
+          if (!previous?.commands?.some((r) => r.ok && isSameStep(r.desc, c.desc, there) && (!OWNED.has(c.tool) || ownsTool({ commands: [r] }, c.tool)))) { console.log(`  - ${c.desc}: left as it is; lean-agents did not install it.`); kept.add(c.tool); step--; continue; }
           tail.length = 0;
           // Same masking as a plain step: the undo's argv and its own output can carry the home path and the user name.
           const undoBuf = [];
@@ -1025,8 +1025,8 @@ async function install(o) {
         // copy's undo: that copy is gone, and running its undo at --uninstall would delete the file the user has now.
         // The old copy's bookkeeping (`removeCmdDesc`, its `env`, whether OpenCode loaded it) rides the record a replacement writes.
         const prior = c.replaces;
-        const undoMain = prior?.undo?.length ? prior.undo : c.undo;
-        const rec = { desc: c.desc, ok: false, undo: undoMain, ...owns, ...(c.tool && { tool: c.tool }), ...(c.replaces && { replaces: c.replaces.desc }), ...(prior?.opencode && { opencode: true }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...((prior?.env ?? c.env) && { env: prior?.env ?? c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...((prior?.removeCmdDesc ?? c.removeCmdDesc) && { removeCmdDesc: prior?.removeCmdDesc ?? c.removeCmdDesc }) };
+        const undoMain = c.undo?.length ? c.undo : (prior?.undo ?? c.undo);
+        const rec = { desc: c.desc, ok: false, undo: undoMain, ...owns, ...(c.tool && { tool: c.tool }), ...(c.replaces && { replaces: c.replaces.desc }), ...(prior?.opencode && { opencode: true }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...((c.env ?? prior?.env) && { env: c.env ?? prior?.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...((prior?.removeCmdDesc ?? c.removeCmdDesc) && { removeCmdDesc: prior?.removeCmdDesc ?? c.removeCmdDesc }) };
         ran.push(rec);
         save();
         const codes = [];
