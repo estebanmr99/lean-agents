@@ -34,9 +34,7 @@ function makeFakeNvm(home, versions) {
     fs.mkdirSync(binDir, { recursive: true });
     fs.mkdirSync(path.join(modules, 'npm', 'bin'), { recursive: true });
     const nodeBin = path.join(binDir, win ? 'node.exe' : 'node');
-    // A real stub: the engine runs `node --version`, and an empty file answers nothing.
-    fs.writeFileSync(nodeBin, win ? `@echo v${v}\r\n` : `#!/bin/sh\necho "v${v}"\n`);
-    fs.chmodSync(nodeBin, 0o755);
+    fs.writeFileSync(nodeBin, '');
     fs.writeFileSync(path.join(modules, 'npm', 'bin', 'npm-cli.js'), '');
     nodes[v] = { dir, binDir, modules, node: nodeBin };
   }
@@ -52,13 +50,10 @@ function runLean(home, args, extraEnv = {}) {
     USERPROFILE: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     NVM_DIR: '',
-    DBG6: `${home}-dbg6.json`,
     PATH: `${emptyBin}${path.delimiter}${path.dirname(process.execPath)}`,
     ...extraEnv,
   };
-  const r = spawnSync(process.execPath, [LEAN, '--home', home, ...args], { cwd: ROOT, encoding: 'utf8', env });
-  if (env.DBG12) fs.writeFileSync(env.DBG12, String(r.stdout) + '\n--E--\n' + String(r.stderr));
-  return r;
+  return spawnSync(process.execPath, [LEAN, '--home', home, ...args], { cwd: ROOT, encoding: 'utf8', env });
 }
 
 test('item 3: --help documents --node and --node validates missing or too-old versions', { skip: process.platform === 'win32' ? 'fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)' : false }, () => {
@@ -101,7 +96,6 @@ test('item 3: --node <version> moves leanNode and plans removal of old Node tool
       files: [],
       commands: [{
         tool: 'context-mode',
-        owner: 'lean',
         desc: 'install context-mode on Node 24.11.0',
         ok: true,
         undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
@@ -210,7 +204,6 @@ test('fix 3: after --node move, no install context-mode on Node <old> record rem
       files: [],
       commands: [{
         tool: 'context-mode',
-        owner: 'lean',
         desc: 'install context-mode on Node 24.11.0',
         ok: true,
         undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
@@ -254,7 +247,6 @@ test('round2 fix 4: --node keeps old Node copy when new install fails', { skip: 
       files: [],
       commands: [{
         tool: 'context-mode',
-        owner: 'lean',
         desc: 'install context-mode on Node 24.11.0',
         ok: true,
         undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']],
@@ -290,7 +282,6 @@ test('round2 fix 5: recorded leanNode 24.11.0 is not reused when context-mode ne
     }));
 
     const res = runLean(home, ['--update', '--dry-run', '--json', '--yes'], {
-      DBG12: '/private/var/folders/35/krtpldk90g92p30_n_mwtvrm0000gq/T/opencode/rm5out.txt',
       NVM_DIR: nvmDir,
       LEAN_AGENTS_NODE: '22.20.0',
     });
