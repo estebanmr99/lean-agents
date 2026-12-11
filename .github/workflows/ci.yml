@@ -95,8 +95,11 @@ jobs:
         run: |
           H="$(mktemp -d)"
           NODE_BIN="$(dirname "$(command -v node)")"
+          # pwsh sits outside /usr/bin on macOS; without it the tests that need it skip even though CI requires them.
+          PWSH_BIN=""
+          if command -v pwsh >/dev/null 2>&1; then PWSH_BIN=":$(dirname "$(command -v pwsh)")"; fi
           echo "Node $(node -v); HOME=$H"
-          env -i PATH="$NODE_BIN:/usr/bin:/bin" HOME="$H" NVM_DIR="$H/.nvm" npm test
+          env -i PATH="$NODE_BIN:/usr/bin:/bin$PWSH_BIN" HOME="$H" NVM_DIR="$H/.nvm" CI=true npm test
       - if: matrix.os == 'windows-latest'
         run: npm test
 
