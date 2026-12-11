@@ -48,7 +48,7 @@ test('a user lean-update.md without the mark is kept and doctor says missing', (
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('the plan installs the pinned skill once per Skills CLI agent, optional, with a global undo', async () => {
+test('the plan installs the pinned skill once per Skills CLI agent, optional, with a per-agent undo', async () => {
   const { leanUpdateCommands } = await import('../scripts/lib/lean-update.mjs');
   const cmds = leanUpdateCommands(['claude', 'opencode-v2', 'vscode-copilot', 'antigravity', 'claude']);
   assert.deepEqual(cmds.map((c) => c.run[0][c.run[0].indexOf('-a') + 1]), ['claude-code', 'opencode', 'github-copilot', 'antigravity-cli']);
@@ -56,7 +56,7 @@ test('the plan installs the pinned skill once per Skills CLI agent, optional, wi
     assert.equal(c.optional, true);
     assert.equal(c.filesOnly, true);
     assert.match(c.run[0][4], /^estebanmr99\/lean-agents#v\d+\.\d+\.\d+$/);
-    assert.deepEqual(c.undo[0].slice(3), ['remove', 'lean-update', '-g', '-y']);
+    assert.deepEqual(c.undo[0].slice(3), ['remove', 'lean-update', '-a', c.run[0][c.run[0].indexOf('-a') + 1], '-g', '-y']);
   }
 });
 
