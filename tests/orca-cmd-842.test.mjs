@@ -26,7 +26,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   const r = quiet([cmd, ...TRICKY]);
-  console.error('DIAG', r.out, r.stderr, spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).args[3]);
+  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(fs.readFileSync(cmd, 'utf8')), JSON.stringify(TRICKY));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
