@@ -220,7 +220,7 @@ test('rules say when to use each installed tool', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'playwright', '--lang', 'en', '--privacy', 'standard']);
   const rules = fs.readFileSync(path.join(home, '.config', 'lean-agents', 'AGENTS.md'), 'utf8');
-  for (const text of ['ctx_batch_execute', 'ctx_fetch_and_index', 'Playwright', 'ToolSearch']) assert.ok(rules.includes(text), text);
+  for (const text of ['ctx_batch', 'ctx_execute', 'ctx_index', 'ctx_search', 'Playwright', 'ToolSearch']) assert.ok(rules.includes(text), text);
   assert.doesNotMatch(rules, /Serena|\{\{/);
 });
 
@@ -1190,15 +1190,19 @@ test('~/.bunfig.toml: telemetry block at the top only with telemetry off, user c
   assert.ok(!fs.existsSync(path.join(fresh, '.bunfig.toml')));
 });
 
-test('playwright-extension alone adds no Playwright rule lines for a Claude-only install', () => {
+test('#843 playwright-extension rules: Claude Code gets playwright-cli attach, other agents also get the MCP tools line', () => {
   const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--tools', 'playwright-extension'];
   const rules = (agents) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
     lean(home, [...args, '--agents', agents]);
     return fs.readFileSync(path.join(home, '.config', 'lean-agents', 'AGENTS.md'), 'utf8');
   };
-  assert.doesNotMatch(rules('claude'), /Playwright/);
-  assert.match(rules('opencode-v2'), /Playwright/);
+  const claude = rules('claude');
+  assert.match(claude, /playwright-cli attach --extension=chrome/);
+  assert.doesNotMatch(claude, /Playwright MCP tools/);
+  const oc = rules('opencode-v2');
+  assert.match(oc, /Playwright MCP tools/);
+  assert.match(oc, /playwright-cli attach --extension=chrome/);
 });
 
 test('terminals: nothing detected means no integration; --terminal adds Warp and Orca and uninstall undoes it', () => {
@@ -1438,6 +1442,21 @@ test('core/pins.json: every pin has version, date and a CI job that exists; no p
   for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*)\b/, line);
 });
 
+test('#777 the installed rules name playwright-cli and its skill, and name the MCP only for playwright-mcp', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
+  const rule = (agents, tools, lang) => {
+    lean(home, ['--yes', '--no-exec', '--agents', agents, '--tools', tools, '--lang', lang, '--profile', 'none']);
+    return fs.readFileSync(path.join(home, '.config', 'lean-agents', 'AGENTS.md'), 'utf8').split(/\r?\n/).find((l) => /playwright/i.test(l)) ?? '';
+  };
+  for (const lang of ['en', 'es']) {
+    const cli = rule('opencode-v2', 'playwright', lang);
+    assert.match(cli, /`playwright-cli`/, `${lang}: the CLI is named`);
+    assert.match(cli, /skill/, `${lang}: so is its skill`);
+    assert.doesNotMatch(cli, /playwright-mcp/, `${lang}: no MCP mention for a CLI-only install`);
+    assert.match(rule('vscode-copilot', 'playwright-mcp', lang), /`playwright-mcp`/, `${lang}: the MCP tool gets the line`);
+  }
+});
+
 test('--doctor reports no pin drift after install and a changed row when a recorded pin differs', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'caveman', '--lang', 'en', '--profile', 'none']);
@@ -1567,7 +1586,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);
-    assert.deepEqual(leanTeamCommands(['claude'])[0].undo[0].slice(3), ['remove', 'lean-team', '-g', '-y']);
+    assert.deepEqual(leanTeamCommands(['claude'])[0].undo[0].slice(3), ['remove', 'lean-team', '-a', 'claude-code', '-g', '-y']);
     assert.ok(plan.files.some((f) => f.path.replace(/\\/g, '/').endsWith('/.config/lean-agents/team.json')));
   } finally { cleanTeamHome(home); }
 });

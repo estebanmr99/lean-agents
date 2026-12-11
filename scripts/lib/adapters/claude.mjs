@@ -4,15 +4,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'jsonc-parser';
 import { OWNED_MARK, isLegacy } from '../fsops.mjs';
+import { quiet } from '../system.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { privacyOf, updaterMode } from '../network.mjs';
-import { marketplaceSource, skillSource, skillsCli } from '../pins.mjs';
+import { marketplaceSource, skillSource, skillsCli, npmSpec } from '../pins.mjs';
+import { skillCommand, cliTool } from '../playwright-cli.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { mcpServers } from '../inventory.mjs';
 import { redactCustomMcp } from '../custom-mcp.mjs';
 
 // Also the key of its record in state.json: removing the entry replaces that record (empty undo), so --uninstall does not remove it twice.
 const CTX_MCP = 'Context Mode MCP server (user scope)';
+// #777: the record --update looks for before it removes the MCP server the CLI + skill replace.
+const PW_MCP = 'playwright MCP server (user scope)';
+const KEPT_CLAUDE_MCP = 'Kept your existing Playwright MCP server in Claude Code: lean-agents did not add it and will not remove it. `claude mcp remove --scope user playwright` if you want the CLI + skill alone.';
+// The opt-in `playwright-mcp` tool writes the same server Claude Code knows as `playwright`.
+const serverName = (tool) => (tool === 'playwright-mcp' ? 'playwright' : tool);
 const TOOLS = {
   'read-only': 'Read, Grep, Glob',
   'git-read': 'Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*)',
@@ -169,17 +176,26 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     // i-have-adhd's hooks only test that the flag exists; the mark lets the engine take it back when always-on is turned off.
     if (opts.adhdAlways) actions.push({ kind: 'file', tool: 'i-have-adhd', path: path.join(dir, '.i-have-adhd-always'), content: `# ${OWNED_MARK}\n` });
   }
-  for (const name of ['serena', 'playwright']) {
-    if (!tools.includes(name)) continue;
-    const server = core.mcp[name];
-    const cmd = [...server.command];
-    if (name === 'serena') cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', server.context['claude-code']);
+  if (tools.includes('playwright-mcp')) {
+    const server = core.mcp.playwright;
     commands.push({
-      tool: name,
-      desc: `${name} MCP server (user scope)`,
-      run: [['claude', 'mcp', 'add', '--scope', 'user', name, '--', ...cmd]],
-      undo: [['claude', 'mcp', 'remove', '--scope', 'user', name]],
-      skipIfOutput: { cmd: ['claude', 'mcp', 'get', name], ok: true },
+      tool: 'playwright-mcp',
+      desc: `${serverName('playwright-mcp')} MCP server (user scope)`,
+      run: [['claude', 'mcp', 'add', '--scope', 'user', serverName('playwright-mcp'), '--', ...server.command]],
+      undo: [['claude', 'mcp', 'remove', '--scope', 'user', serverName('playwright-mcp')]],
+      skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('playwright-mcp')], ok: true },
+    });
+  }
+  if (tools.includes('serena')) {
+    const server = core.mcp.serena;
+    const cmd = [...server.command];
+    cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', server.context['claude-code']);
+    commands.push({
+      tool: 'serena',
+      desc: `${serverName('serena')} MCP server (user scope)`,
+      run: [['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd]],
+      undo: [['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')]],
+      skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true },
     });
   }
   // #730: Claude Code keeps user-scope MCP servers in ~/.claude.json, which holds auth and is never edited directly, so a
@@ -209,6 +225,30 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       filesOnly: true, // #546: the add and its remove only copy skill files; no running OpenCode to wait for
       undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-a', 'claude-code', '-g', '-y']],
     });
+  }
+  // #777: the CLI + skill replace the MCP server, so a `playwright` server an earlier run added is removed on --update, before
+  // the skill step. The removal runs only while it still holds lean's command (`onlyIfOutput`); any other `playwright` server is
+  // the user's and stays (lean never edits ~/.claude.json directly). Its undo is empty: the server was lean's, and --uninstall
+  // must not touch a user's or re-add one lean removed. `opts.before` runs it ahead of every command.
+  const prior = (opts.prior ?? []).find((c) => c.desc === PW_MCP && c.undo?.length);
+  if (tools.includes('playwright') && !tools.includes('playwright-mcp') && prior) {
+    opts.before.push({
+      tool: 'playwright',
+      desc: PW_MCP,
+      run: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']],
+      undo: [],
+      onlyIfOutput: { cmd: ['claude', 'mcp', 'get', 'playwright'], test: (out) => out.split(/\r?\n/).some((l) => l.trim().startsWith('Args:') && l.includes(npmSpec('playwright-mcp'))) },
+      kept: KEPT_CLAUDE_MCP,
+    });
+  }
+  // A `playwright` server lean never added is the user's: reported so the CLI + skill is not silently doubled. Nothing runs
+  // while planning (--dry-run, --no-exec): a dry run asks Claude Code nothing.
+  if (tools.includes('playwright') && !opts.prior?.length && opts.exec && !opts.dryRun && quiet(['claude', 'mcp', 'get', 'playwright']).ok) console.log(KEPT_CLAUDE_MCP);
+  // #843: `playwright-extension` attaches through the same CLI + skill (`playwright-cli attach --extension=chrome`).
+  const pwTool = cliTool(tools, ['claude']);
+  if (pwTool) {
+    const skill = skillCommand({ agent: 'claude', home, prior: opts.prior ?? [], tool: pwTool });
+    if (skill) commands.push(skill);
   }
   if (opts.terminals?.includes('warp')) {
     const repo = marketplaceSource('warp-claude-plugin');

@@ -15,8 +15,9 @@ function pin(key) {
 
 export const npmSpec = (key) => `${pin(key).source}@${pin(key).version}`;
 // owner/repo#ref: `skills add` ignores a trailing @tag (installs HEAD) but honors #tag and #<commit sha> (verified skills 1.5.18 and 1.7.4).
-// A pin without `sha` (lean-update until its tag exists) falls back to the tag.
-export const skillSource = (key) => `${pin(key).source}#${pin(key).sha ?? pin(key).version}`;
+// A pin without `sha` (lean-update until its tag exists) falls back to the tag. `repo` is for an npm package whose skill ships in
+// its GitHub repo instead (@playwright/cli -> microsoft/playwright-cli).
+export const skillSource = (key) => `${pin(key).repo ?? pin(key).source}#${pin(key).sha ?? pin(key).version}`;
 // Tag-pinned marketplaces use version; tagless repos with ref: 'commit' pin by commit SHA (verified Claude Code 2.1.339, 2026-12-07).
 // shortcut: Claude Code 2.1.322 clones `#ref` as a branch (a SHA fails), so a commit pin adds its branch; verify-pins and
 // --update still check the SHA. Use the SHA here once the claude-code pin is 2.1.339+ (where `#<sha>` worked, 2026-12-08).
@@ -32,11 +33,12 @@ export const rtkPin = () => pin('rtk');
 // An rtk older than the pinned min lacks flags the rtk steps use (0.42 has no `--agent antigravity`, #467).
 export const rtkTooOld = (v) => Boolean(v) && compare(v, pin('rtk').min) < 0;
 export const skillsCli = () => npmSpec('skills-cli');
-// `download` pins (Bun) are verified by SHA256 at install time; `tool` (rtk, uv, gh) and `cask` (Antigravity) pins are
-// package-manager installs we cannot pin, so they are a minimum and a known-good version, not something state.json records.
+// `download` pins (Bun) are verified by SHA256 at install time; `tool` (uv, gh) and `cask` (Antigravity) pins are
+// package-manager installs we cannot pin, so they are a minimum and a known-good version, not something state.json
+// records. `release` pins (rtk) are recorded and tracked since 3.0: lean-agents owns the copy it installs (#839).
 const tracked = (p) => !p.ciOnly && !['download', 'tool', 'cask'].includes(p.kind);
 // [{ key, source, via, version, min }] for the tools the update plan reports against: rtk, uv, gh, the Antigravity cask and Bun.
-export const toolPins = () => Object.entries(PINS).filter(([, p]) => ['tool', 'cask'].includes(p.kind) || p.tagPrefix)
+export const toolPins = () => Object.entries(PINS).filter(([, p]) => ['tool', 'cask', 'release'].includes(p.kind) || p.tagPrefix)
   .map(([key, p]) => ({ key, source: p.source, via: p.via ?? p.kind, version: p.version, min: p.min ?? null }));
 // The advice for an old rtk, by where the resolved binary lives (not by package manager): winget or brew only when it came from them.
 export function rtkUpdateAdvice(bin, { localAppData, brewPrefixes = ['/opt/homebrew', '/usr/local/Cellar'] } = {}) {
@@ -50,18 +52,21 @@ export function rtkUpdateAdvice(bin, { localAppData, brewPrefixes = ['/opt/homeb
 
 // A step recorded under another Node version is the same step: `install context-mode on Node 22.20.0` matches a Node 24 run.
 // A step recorded under another Node counts as ours only while this Node does not already have the tool (#702).
+// #839: an rtk step names the version it installs, so a pin move makes it a new step (2.6.0's `install rtk` stays recorded).
 export const isSameStep = (recorded, desc, installedHere = false) => {
   const m = /^(.*on Node )/.exec(desc);
-  return recorded === desc || (!installedHere && Boolean(m) && recorded.startsWith(m[1]));
+  const pinned = /^install (rtk) v\d/.exec(desc);
+  return recorded === desc || (!installedHere && Boolean(m) && recorded.startsWith(m[1]))
+    || (Boolean(pinned) && installedHere && recorded.replace(/ v\d[\d.]*$/, '') === pinned[0].replace(/ v\d.*$/, ''));
 };
 
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));
 
 // Pin keys that differ from the tool name lean-agents saves in state.json options.tools.
-const PIN_TOOL = { 'playwright-mcp': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
+const PIN_TOOL = { 'playwright-mcp': 'playwright-mcp', 'playwright-cli': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
 export const pinTool = (key) => PIN_TOOL[key] ?? key;
-// True when the saved options use this pin; the Skills CLI and the lean-update and setup-doctor skills ride along with every install.
-export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update' || key === 'setup-doctor'
+// True when the saved options use this pin; the Skills CLI and the lean-update, setup-doctor and clean-slate skills ride along with every install.
+export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update' || key === 'setup-doctor' || key === 'clean-slate'
   || (key === 'orca-cli' ? (options.terminals ?? []).includes('orca')
     : key === 'warp-opencode' ? (options.terminals ?? []).includes('warp')
       : key === 'warp-claude-plugin' ? (options.terminals ?? []).includes('warp') && (options.agents ?? []).includes('claude')

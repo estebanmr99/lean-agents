@@ -87,7 +87,21 @@ jobs:
           package-manager-cache: false
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # Hermetic on Node 22 (#811): only PATH, a fresh HOME and NVM_DIR reach the run, so a host tool or config can never
+      # decide the result. Windows stays as it was: `env -i` drops PATHEXT and COMSPEC there (follow-up issue).
+      - name: Hermetic test run (Node 22)
+        if: matrix.os != 'windows-latest'
+        shell: bash
+        run: |
+          H="$(mktemp -d)"
+          NODE_BIN="$(dirname "$(command -v node)")"
+          # pwsh sits outside /usr/bin on macOS; without it the tests that need it skip even though CI requires them.
+          PWSH_BIN=""
+          if command -v pwsh >/dev/null 2>&1; then PWSH_BIN=":$(dirname "$(command -v pwsh)")"; fi
+          echo "Node $(node -v); HOME=$H"
+          env -i PATH="$NODE_BIN:/usr/bin:/bin$PWSH_BIN" HOME="$H" NVM_DIR="$H/.nvm" CI=true npm test
+      - if: matrix.os == 'windows-latest'
+        run: npm test
 
   release-build:
     name: release-build
@@ -159,6 +173,9 @@ jobs:
       - name: Real lean-update skill, DCP and Ponytail on OpenCode 2
         if: matrix.group == 'restored'
         run: bash tests/real-restored.sh
+      - name: Real Playwright CLI and skill (#777)
+        if: matrix.group == 'restored'
+        run: bash tests/real-playwright-cli.sh
       - name: Real native Claude Code, OpenCode 2 zip and Node switch
         if: matrix.group == 'native'
         run: bash tests/real-native.sh

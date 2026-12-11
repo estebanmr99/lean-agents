@@ -1,0 +1,106 @@
+// #777: Playwright for terminal coding agents is the pinned `playwright-cli` binary plus the `playwright-cli` skill, not the MCP
+// server (spike #494 section 1, owner direction 2026-12-11). The MCP stays for VS Code Copilot and Cursor, and as the opt-in
+// `playwright-mcp` tool. `playwright-extension` is the same CLI + skill for Claude Code and Antigravity (#843).
+import fs from 'node:fs';
+import path from 'node:path';
+import { classifyToolEdits, revertToolEdits } from './fsops.mjs';
+import { PINS, npmSpec, skillSource, skillsCli } from './pins.mjs';
+import { SKILLS_AGENT } from './lean-team.mjs';
+import { isPlaywrightMcpEntry, mcpEditOwner } from './remove-edits.mjs';
+
+export const CLI_TOOL = 'playwright-cli';
+export const SKILL = 'playwright-cli';
+// The agents whose browser tool is the CLI + skill. The MCP clients (vscode-copilot, cursor) keep the server for `playwright`.
+export const CLI_AGENTS = ['claude', 'opencode-v2', 'antigravity'];
+// #843: Claude Code and Antigravity reach the signed-in Chrome with the same CLI + skill (`playwright-cli attach --extension=chrome`).
+// The records carry `playwright` when it is selected, else `playwright-extension`, so each tool removes only what it installed.
+export const EXT_AGENTS = ['claude', 'antigravity'];
+export const cliTool = (tools, agents) => (tools.includes('playwright') ? 'playwright' : tools.includes('playwright-extension') && agents.some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null);
+// #777: the npm package the CLI pin installs; --remove-tools uninstalls it by this name.
+export const PACKAGE = PINS[SKILL].source;
+// The folder the Skills CLI writes for each agent's `-a <id> -g`: `skills 1.10.1 add ... -g` in a throwaway HOME (2026-12-11).
+// OpenCode marks its copy `always` and so writes the shared `~/.agents/skills`, the folder its V1 and V2 read
+// (docs/compatibility.md); Claude Code and Antigravity get their own.
+const skillDir = (agent) => ({ claude: ['.claude'], 'opencode-v2': ['.agents'], antigravity: ['.gemini', 'config'] }[agent]);
+const skillRoot = (home, agent) => path.join(home, ...skillDir(agent));
+
+// The first `x.y.z[-pre]` an output prints, or null: what a `--version` row shows (system.mjs probeVersion reads the same shape).
+export const regexVersion = (out) => /\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?/.exec(out ?? '')?.[0] ?? null;
+
+// Where the skill file lands: --doctor reads it, and an existing copy decides whether the folder is the user's.
+export const skillFile = (home, agent) => path.join(skillRoot(home, agent), 'skills', SKILL, 'SKILL.md');
+
+// #148/#777: the skill folder is ours only if an earlier run recorded it or it was not there before; a folder of the user's own
+// with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
+// time (`-a`), so the undo names that agent only, as lean-team's does (#832). --uninstall and --remove-tools drop the `-a`, and so the
+// shared `~/.agents/skills` copy OpenCode reads, only while no other agent keeps a copy (lean.mjs undoAll).
+export function skillCommand({ agent, home, prior = [], tool = 'playwright' }) {
+  const desc = `${SKILL} skill for ${SKILLS_AGENT[agent]}`;
+  const mine = prior.some((c) => c.desc === desc && c.undo?.some((u) => u.includes(SKILL)));
+  if (!mine && fs.existsSync(skillFile(home, agent))) {
+    console.log(`Kept your existing ${SKILL} skill for ${agent}: lean-agents did not install it and will not remove it.`);
+    return null;
+  }
+  return {
+    tool,
+    agent,
+    desc,
+    // The Skills CLI writes the agent's own `-g` folder from any cwd, so no `cd` step is needed (and none can be spawned).
+    run: [['npx', '-y', skillsCli(), 'add', skillSource(SKILL), '--skill', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
+    filesOnly: true, // #546: the add and its remove only copy skill files; no running OpenCode to wait for
+    undo: [['npx', '-y', skillsCli(), 'remove', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
+  };
+}
+
+// Global npm install at the pin, planned before the agent steps, with its undo from the start (the same shape as context-mode's).
+// A copy the user upgraded since still uninstalls the package they only got from lean. `installed` (recorded in state.json) says
+// lean ran it, so --remove-tools takes it out only once no agent that uses it is left.
+// Every agent shares one global CLI. `undo` is set only for the run that installs it, so a copy that was already there (the step
+// runs without one) is never uninstalled by lean. `source` is the package npm installs; `installed` marks whose record it is,
+// and --remove-tools takes it out once no agent that uses it is left.
+// `prefix` is the global npm prefix the install uses, so the undo uninstalls from it even after `nvm use` or a prefix change.
+export const cliCommands = (agents, { present = false, prefix = null, tool = 'playwright' } = {}) => (agents.some((a) => CLI_AGENTS.includes(a))
+  ? [{ tool, source: PACKAGE, bin: CLI_TOOL, desc: `install ${CLI_TOOL} ${PINS[SKILL].version}`, installed: true, run: [['npm', 'install', '-g', npmSpec(SKILL)]], ...(present ? {} : { undo: [['npm', 'uninstall', '-g', ...(prefix ? ['--prefix', prefix] : []), PACKAGE]] }) }]
+  : []);
+
+// #777 migration, step 1: the `playwright` MCP entries an earlier release recorded in a JSON config, when they still hold
+// lean's value (fsops.editChanged, through classifyToolEdits). One the user changed stays and is reported. Never a user entry, and
+// never the `playwright-mcp` opt-in entry, which is tagged with its own tool. 2.6.0 recorded the edit without a `tool` tag, so its
+// owner is read from the path (remove-edits.mjs mcpEditOwner). State keeps no `agent` on a file record, so the caller names the
+// CLI agents' config files; VS Code chat and Cursor keep the server for `playwright` and are never among them.
+export const CLI_CONFIG = [/[\\/]opencode[\\/]opencode\.jsonc$/, /[\\/]\.gemini[\\/]config[\\/]mcp_config\.json$/];
+export function legacyPlaywrightEdits(files, classify) {
+  const out = [];
+  const seen = new Set();
+  for (const f of files.filter((x) => x.kind === 'json')) {
+    for (const edit of f.applied ?? []) {
+      if (!isPlaywrightMcpEntry(edit) || !classify.get(f.path)?.revert.has(edit)) continue;
+      const key = JSON.stringify([f.path, edit.path]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ file: f.path, path: edit.path });
+    }
+  }
+  return out;
+}
+
+// #777 migration, step 2 (--update): take those entries out of the CLI agents' config files, with the same revert --remove-tools
+// uses. Returns the state's file records as the run leaves them, the files changed and the kept message for each file whose entry
+// is the user's. A dry run only reads: it reverts into the returned records, never the disk.
+export function migratePlaywrightMcp({ files, read, revert, dryRun = false }) {
+  const chains = new Map();
+  for (const f of files.filter((x) => x.kind === 'json' && CLI_CONFIG.some((re) => re.test(x.path)))) chains.set(f.path, [...(chains.get(f.path) ?? []), f]);
+  if (!chains.size) return { files, gone: [], kept: [] };
+  const classify = new Map([...chains].map(([fp, chain]) => [fp, classifyToolEdits(chain, read(fp), ['playwright-mcp'], { toolOf: mcpEditOwner })]));
+  const legacy = legacyPlaywrightEdits([...chains.values()].flat(), classify);
+  let next = files;
+  for (const fp of new Set(legacy.map((e) => e.file))) {
+    const r = revert(next, fp);
+    next = r.entries.filter((f) => !(f.kind === 'json' && !(f.applied ?? []).length));
+  }
+  const gone = [...new Set(legacy.map((e) => e.file))];
+  const kept = [...classify].filter(([, c]) => c.keptTools.has('playwright-mcp')).map(([fp]) => fp);
+  // An entry the user changed stays theirs: --uninstall keeps it while it differs from lean's value (fsops keepIfChanged).
+  const keep = (f) => (kept.includes(f.path) ? { ...f, applied: f.applied?.map((e) => (isPlaywrightMcpEntry(e) && !e.tool ? { ...e, keepIfChanged: true } : e)) } : f);
+  return { files: next.map(keep), gone, kept };
+}

@@ -60,7 +60,7 @@ lean_run() {
 opencode service stop >/dev/null 2>&1 || true
 
 lean_run --yes --no-exec --agents opencode-v2 \
-  --tools serena,playwright,playwright-extension,rtk --privacy strict --profile github-copilot
+  --tools serena,playwright-mcp,playwright-extension,rtk --privacy strict --profile github-copilot
 # A real --update with one already-installed tool: it runs the adapter and must stop the service.
 lean_run --update --yes --tools rtk
 # #592: --doctor's probe starts the OpenCode 2 service; lean_run fails if one is left that was not running before. Exit code not asserted.

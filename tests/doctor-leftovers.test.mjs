@@ -18,7 +18,7 @@ const put = (home, rel, text = 'x\n') => {
 const run = (home) => {
   const rows = [];
   const ok = doctor({ home, state: null, exec: false, env: { PATH: '' }, collect: rows });
-  return { ok, rows: rows.filter((r) => /^(leftover (GSD|Graphify)|oh-my-openagent)$/.test(r.item)) };
+  return { ok, rows: rows.filter((r) => /^(leftover (open-gsd-core|Graphify)|oh-my-openagent)$/.test(r.item)) };
 };
 const oc = path.join('.config', 'opencode');
 const cache = path.join('.cache', 'opencode');
@@ -45,14 +45,14 @@ test('one row per tool, paths shortened to ~, nothing deleted or edited', () => 
   const before = files.map((f) => fs.readFileSync(f, 'utf8'));
 
   const { rows } = run(home);
-  assert.deepEqual(rows.map((r) => [r.item, r.status]).sort(), [['leftover GSD', 'note'], ['leftover Graphify', 'note'], ['oh-my-openagent', 'note']]);
+  assert.deepEqual(rows.map((r) => [r.item, r.status]).sort((a, b) => a[0].localeCompare(b[0])), [['leftover Graphify', 'note'], ['leftover open-gsd-core', 'note'], ['oh-my-openagent', 'note']]);
   const detail = (item) => rows.find((r) => r.item === item).detail;
   const shown = (...p) => homeRel(path.join(home, ...p), home);
   for (const p of [
     shown('.claude', 'agents', 'gsd-planner.md'), `${shown('.claude', 'skills', 'gsd-*')} (2)`, shown('.claude', 'gsd-core'),
     shown('.cursor', 'hooks', 'gsd-cursor-stop.js'), shown(oc, 'commands', 'gsd-quick.md'), shown(oc, 'plugins', 'package.json'),
     shown('.gsd'), shown(cache, 'packages', '@opengsd', 'gsd-core@latest'),
-  ]) assert.ok(detail('leftover GSD').includes(p), p);
+  ]) assert.ok(detail('leftover open-gsd-core').includes(p), p);
   assert.ok(detail('oh-my-openagent').includes(shown(cache, 'packages', 'oh-my-openagent@latest')));
   assert.ok(detail('oh-my-openagent').includes(shown(cache, 'npm', 'oh-my-openagent@3.0.0')));
   assert.ok(detail('leftover Graphify').includes(shown('.claude', 'skills', 'graphify')));
@@ -75,7 +75,7 @@ test('plugins/gsd-core.js is an error: it stops OpenCode from starting', () => {
   assert.equal(rows[0].status, 'error');
   assert.match(rows[0].detail, /stops OpenCode from starting/);
   assert.ok(fs.existsSync(plugin));
-  assert.deepEqual(staleLeftovers({ home }), [{ tool: 'GSD', path: plugin, breaks: true }]);
+  assert.deepEqual(staleLeftovers({ home }), [{ tool: 'open-gsd-core', path: plugin, breaks: true }]);
   fs.rmSync(home, { recursive: true, force: true });
 });
 

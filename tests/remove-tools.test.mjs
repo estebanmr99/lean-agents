@@ -66,13 +66,17 @@ test('--remove-tools copilot-usage: plan shows its undo, apply reverts it, other
   assert.ok(!fs.existsSync(stateFile(home)), 'uninstall archived the state');
 });
 
-test('--remove-tools rtk: core tool refused, exit 2, nothing changed', () => {
+test('--remove-tools rtk: a copy the user installed stays, dropped from the saved tools (#839)', () => {
   const home = setup();
-  const before = fs.readFileSync(stateFile(home), 'utf8');
+  const before = readState(home);
   const r = run(home, ['--remove-tools', 'rtk', '--yes']);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /rtk is a core tool; use --uninstall to remove everything, or --no-core on a fresh install/);
-  assert.equal(fs.readFileSync(stateFile(home), 'utf8'), before);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.doesNotMatch(r.stderr, /core tool/);
+  const after = readState(home);
+  assert.ok(!after.options.tools.includes('rtk'), 'dropped from the saved tools');
+  // This machine has an rtk that lean-agents did not install: its record stays exactly as saved.
+  assert.deepEqual(before.commands.filter((c) => c.tool === 'rtk'), after.commands.filter((c) => c.tool === 'rtk'));
+  assert.deepEqual(before.files.filter((f) => f.tool === 'rtk'), after.files.filter((f) => f.tool === 'rtk'));
 });
 
 test('--remove-tools nope: unknown tool lists valid names, exit 2', () => {

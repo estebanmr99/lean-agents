@@ -13,6 +13,7 @@ import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { winAppData } from '../trust.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
+import { skillCommand } from '../playwright-cli.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -239,10 +240,13 @@ function existingConfig(dir) {
   try { return parse(fs.readFileSync(configPath(dir), 'utf8'), [], { allowTrailingComma: true }) ?? null; } catch { return null; }
 }
 
-export function mcpEdit(keyPath, shape, command, legacy, enabledLegacy = false) {
+// `tool`: the tool the edit is recorded for when it differs from the core server key. It defaults to the key's core id (serena,
+// playwright-extension); #777 writes the core `playwright` entry for the `playwright-mcp` tool and passes that name.
+export function mcpEdit(keyPath, shape, command, legacy, enabledLegacy = false, core = null, tool = core?.mcp?.[keyPath.at(-1)] ? keyPath.at(-1) : undefined) {
   const value = shape(command);
   const old = legacy?.flatMap((c) => (enabledLegacy ? [shape(c), { ...shape(c), enabled: true }] : [shape(c)]));
-  return legacy ? { path: keyPath, value, mode: 'upgradeIf', legacy: old, restorePrevious: true } : { path: keyPath, value, mode: 'setIfAbsent' };
+  // #840: the edit carries its tool, so --remove-tools finds the edit and reverts only that entry.
+  return legacy ? { path: keyPath, value, mode: 'upgradeIf', legacy: old, restorePrevious: true, tool } : { path: keyPath, value, mode: 'setIfAbsent', tool };
 }
 
 // #730: one edit per team server. setIfAbsent keeps an entry the user made by hand; the edit's applied value is recorded,
@@ -317,7 +321,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     const source = fs.readFileSync(fileURLToPath(new URL('../../../core/copilot-usage-tui.js', import.meta.url)), 'utf8');
     actions.push({ kind: 'file', tool: 'copilot-usage', path: file, content: `// ${OWNED_MARK}\n${source}` });
     for (const hit of copilotMeterEntries(dir, { home })) {
-      actions.push({ kind: 'json', tool: 'copilot-usage', path: hit.config, edits: [{ path: [hit.key], value: hit.entry, mode: 'arrayRemove', label: 'hand-made copilot-usage', why: 'replaced by the managed tool' }] });
+      actions.push({ kind: 'json', tool: 'copilot-usage', path: hit.config, edits: [{ path: [hit.key], value: hit.entry, mode: 'arrayRemove', label: 'hand-made copilot-usage', why: 'replaced by the managed tool', tool: 'copilot-usage' }] });
     }
   }
   for (const agent of core.agents) {
@@ -360,6 +364,10 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
       undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-g', '-y']],
     });
   }
+  // #777: the browser tool is the CLI + skill, not the MCP server (tests/engine rows keep the order). The Skills CLI writes
+  // OpenCode's `-g` copy into `~/.agents/skills` from any folder, so the step needs no cwd (a `cd` argv cannot be spawned).
+  const playwrightSkill = tools.includes('playwright') ? skillCommand({ agent: 'opencode-v2', home, prior: opts.prior ?? [] }) : null;
+  if (playwrightSkill) commands.push(playwrightSkill);
 
   const existing = existingConfig(dir);
   const dupRules = instructionDuplicates(existing, rulesPath, opts.platform ?? process.platform);
@@ -374,8 +382,13 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   const shell = shellEdit(opts);
   if (shell) edits.push(shell);
 
-  for (const name of ['context-mode', 'serena', 'playwright', 'playwright-extension']) {
-    if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
+  // #777: `playwright` is the CLI + skill; the opt-in `playwright-mcp` writes the server this list used to carry for `playwright`.
+  for (const name of ['context-mode', 'serena', 'playwright-mcp', 'playwright-extension']) {
+    if (!tools.includes(name)) continue;
+    const cmd = name === 'playwright-mcp' ? [...core.mcp.playwright.command] : localServer(core, name, 'opencode').command;
+    // #777: the `playwright-mcp` tool writes the core `playwright` server under its own tool name and with its own command.
+    const owner = name === 'playwright-mcp' ? 'playwright-mcp' : (core.mcp[name] ? name : undefined);
+    edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, core.mcp[name === 'playwright-mcp' ? 'playwright' : name].legacy, true, undefined, owner));
   }
   // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.
   edits.push(...customMcpEdits(['mcp', 'servers'], opts.customMcp, (s) => {

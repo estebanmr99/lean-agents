@@ -47,7 +47,7 @@ Most paths are under your home folder; opt-in harness installs can also use pack
 | `~/.gemini/config/rules/lean-agents.md`, `agents/*.md`, `mcp_config.json` | Antigravity CLI |
 | `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows) | Ponytail |
 | `~/.config/lean-agents/notes/<item>.md` | only if you paste docs or IT notes for an undocumented setting; never applied automatically |
-| `~/.claude/skills/`, `~/.agents/skills/` | Caveman, i-have-adhd, lean-update, setup-doctor and lean-team skills (written by the Skills CLI) |
+| `~/.claude/skills/`, `~/.agents/skills/` | Caveman, i-have-adhd, lean-update, setup-doctor, clean-slate and lean-team skills (written by the Skills CLI) |
 
 Third-party tools also write their own files when lean-agents runs them (for example `rtk init` adds a hook or plugin, `claude plugin install` fills `~/.claude/plugins/`).
 
@@ -65,7 +65,7 @@ Only after you approve the plan, and never with admin rights. `--dry-run` prints
 | `rtk init -g …` (per agent) | RTK hook or plugin |
 | `claude plugin marketplace add …`, `claude plugin install …`, `claude mcp add --scope user …` | Claude Code plugins and MCP servers |
 | `claude plugin marketplace add google/elephant-goldfish-model#v0.2.0`, `claude plugin install egm@egm` | EGM is experimental and opt-in; Antigravity shows a manual note because its source cannot be pinned. Claude plugin uninstall and marketplace removal are **VERIFY**. |
-| `npx -y skills@<pin> add owner/repo#<tag> …` / `skills@<pin> remove …` | Caveman, i-have-adhd, orca-cli, lean-update, setup-doctor and lean-team skills |
+| `npx -y skills@<pin> add owner/repo#<tag> …` / `skills@<pin> remove …` | Caveman, i-have-adhd, orca-cli, lean-update, setup-doctor, clean-slate and lean-team skills |
 | `git clone --depth 1 --branch <tag> https://github.com/ayghri/i-have-adhd …` | i-have-adhd for OpenCode |
 | `node scripts/adhd-skill.mjs …` | local edit of the installed i-have-adhd skill |
 
@@ -78,9 +78,10 @@ Separate from the install-time commands above: code the agents download every ti
 | Fetch | Pin key in `core/pins.json` | Not pinned |
 | --- | --- | --- |
 | `npx -y @playwright/mcp@<pin>` (also `--extension`) | `playwright-mcp` | |
+| `npm install -g @playwright/cli@<pin>` and `npx -y skills@<pin> add microsoft/playwright-cli#<sha> --skill playwright-cli` (#777: the CLI + skill that replace the MCP server for Claude Code, OpenCode 2 and Antigravity; undone by `npm uninstall -g` and `skills remove`) | `playwright-cli` | the skill is pinned by 40-hex commit SHA (`core/pins.json`, checked by `scripts/verify-pins.mjs`); the npm package by version and integrity |
 | `npx -y context-mode@<pin>`, the Context Mode Claude plugin (tag and commit) | `context-mode`, `context-mode-plugin` | |
 | `npx -y codeburn@<pin>`, `@tarquinen/opencode-dcp@<pin>` (OpenCode 2 `plugins` entry in `opencode.jsonc`) | `codeburn`, `opencode-dcp` | |
-| `npx -y skills@<pin>` and the skill sources `owner/repo#<commit>` (the tag while a commit is not recorded) | `skills-cli`, `caveman`, `i-have-adhd`, `lean-update`, `setup-doctor`, `lean-team`, `orca-cli` | |
+| `npx -y skills@<pin>` and the skill sources `owner/repo#<commit>` (the tag while a commit is not recorded) | `skills-cli`, `caveman`, `i-have-adhd`, `lean-update`, `setup-doctor`, `clean-slate`, `lean-team`, `orca-cli` | |
 | `curl` for the terminal app installers | `orca-app`, `warp-app` | |
 | `@dietrichgebert/ponytail@<pin>` (npm) and the Ponytail plugin (tag), `warp-opencode` | `ponytail`, `ponytail-plugin`, `warp-opencode` | |
 | Warp Claude Code plugin marketplace (`warpdotdev/claude-code-warp#<commit>`) | `warp-claude-plugin` | |

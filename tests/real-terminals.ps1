@@ -20,6 +20,9 @@ foreach ($n in $names) { $saved[$n] = Get-UserEnv $n }
 $machineNoProxy = [Environment]::GetEnvironmentVariable('NO_PROXY', 'Machine')
 $saveProfile = $env:USERPROFILE
 $saveLocalAppData = $env:LOCALAPPDATA
+$savePath = $env:Path
+$saveXdg = $env:XDG_CONFIG_HOME
+$saveCopilotHome = $env:COPILOT_HOME
 $appdir = $null
 
 function Get-OrcaVersion {
@@ -40,6 +43,9 @@ try {
   $env:HOME = $dir
   $env:APPDATA = "$dir\AppData\Roaming"
   $env:Path = "$dir\stub;$env:Path"
+  # Only what the runner's PATH has is offered: install.ps1 bought OpenCode 2 for the 'install' group, not this one. The fake
+  # agent CLIs promise OpenCode 2, so the Orca skills step (claude, opencode2, antigravity, copilot) is in the plan (#842).
+  foreach ($a in 'claude', 'agy', 'code') { Set-Content "$dir\stub\$a.cmd" '@echo 2.0.0' -Encoding ascii }
   # Only the engine's process sees the proxy; the stubbed npx never touches the network.
   $env:HTTPS_PROXY = 'http://proxy.invalid:8080'
 
@@ -86,6 +92,8 @@ try {
   $env:USERPROFILE = $appdir
   $env:HOME = $appdir
   $env:APPDATA = "$appdir\AppData\Roaming"
+  $env:XDG_CONFIG_HOME = "$appdir\.config"
+  $env:COPILOT_HOME = "$appdir\.copilot"
   $env:LOCALAPPDATA = "$appdir\AppData\Local"
   $orcaPin = (Get-Content "$repo\core\pins.json" -Raw | ConvertFrom-Json).pins.'orca-app'.version
   # One release behind the pin: enough for --update to move it.
@@ -98,7 +106,28 @@ try {
   # The installer may start Orca, and --update refuses while it runs.
   Get-Process -Name Orca -ErrorAction SilentlyContinue | Stop-Process -Force
 
-  Invoke-Lean '--yes', '--agents', 'cursor', '--no-tools', '--terminal', 'orca', '--privacy', 'standard', '--lang', 'en'
+  # #842: as Orca's "Install CLI & Skills" does, put its resources\bin on the PATH: now `orca` is orca.cmd, whose `if /I`
+  # a cmd.exe re-parse broke. The printed plan must run the orca.exe beside it and the step must end ok for two or more agents.
+  $orcaBin = "$env:LOCALAPPDATA\Programs\orca\resources\bin"
+  if (-not (Test-Path "$orcaBin\orca.cmd")) { throw "orca.cmd was not found in $orcaBin" }
+  $env:Path = "$orcaBin;$env:Path"
+  $dry = node "$repo\scripts\lean.mjs" --home "$dir\dry" --dry-run --json --yes --agents cursor,claude --terminal orca --lang en
+  if ($LASTEXITCODE -ne 0) { throw '#842: the --dry-run --json plan failed' }
+  $skills = ($dry -join "`n" | ConvertFrom-Json).commands | Where-Object { @($_.run | Where-Object { $_ -contains 'skills' }).Count -gt 0 } | Select-Object -First 1
+  if (-not $skills) { throw '#842: the plan has no Orca skills step' }
+  $line = $skills.run[0]
+  Assert-Eq '#842: the Orca skills step runs orca.exe' (Split-Path $line[0] -Leaf) 'orca.exe'
+  $a = [Array]::IndexOf($line, '--agent') + 1
+  $n = ($line[$a] -split ',' | Where-Object { $_ }).Count
+  if ($n -lt 2) { throw "#842: the Orca skills step names $n agent(s): $($line[$a])" }
+
+  Invoke-Lean '--yes', '--agents', 'cursor,claude', '--no-tools', '--terminal', 'orca', '--privacy', 'standard', '--lang', 'en'
+  $out = Join-Path $appdir 'update.out'
+  node "$repo\scripts\lean.mjs" --update --install-terminal orca --yes *> $out
+  $code = $LASTEXITCODE
+  Get-Content $out
+  Assert-Eq '#842: the Orca skills step ends ok' $code 0
+  $env:Path = $savePath
   Invoke-Lean '--update', '--install-terminal', 'orca', '--yes'
   Assert-Eq 'Orca after --update' (Get-OrcaVersion) $orcaPin
   Invoke-Lean '--uninstall', '--yes'
@@ -113,6 +142,9 @@ try {
       for ($i = 0; $i -lt 60 -and (Test-Path $uninstallOrca); $i++) { Start-Sleep 2 }
     }
   }
+  $env:Path = $savePath
+  $env:XDG_CONFIG_HOME = $saveXdg
+  $env:COPILOT_HOME = $saveCopilotHome
   foreach ($n in $names) { Write-UserEnv $n $saved[$n] }
   $env:USERPROFILE = $saveProfile
   $env:LOCALAPPDATA = $saveLocalAppData

@@ -6,6 +6,7 @@ import { tierFor, modelFor } from '../render.mjs';
 import { localServer, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
+import { skillCommand, cliTool } from '../playwright-cli.mjs';
 
 const TOOLS = {
   'read-only': ['view_file', 'grep_search', 'find_by_name'],
@@ -71,9 +72,11 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   if (opts.network?.outbound === 'off') {
     perms.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
   }
-  for (const name of ['serena', 'playwright'].filter((t) => tools.includes(t))) {
+  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no server; `playwright-mcp` writes the
+  // core `playwright` server. [server in the file, lean tool that writes it], filtered on the tool, as Cursor does.
+  for (const [name, owner] of [['serena', 'serena'], ['playwright', 'playwright-mcp']].filter(([, owner]) => tools.includes(owner))) {
     const [command, ...args] = localServer(core, name).command;
-    edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent' });
+    edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent', tool: owner });
   }
   // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
   edits.push(...customMcpEdits(['mcpServers'], opts.customMcp, (s) => {
@@ -90,6 +93,11 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   if (tools.includes('context-mode')) {
     // Context Mode 2.2.11 has no antigravity id in AGENT_IDS and dropped its Antigravity plugin (2.1.4).
     console.log('Context Mode has no Antigravity agent id in v2.2.11 and no v2 Antigravity setup: MCP entry skipped, not guessed. Check `context-mode setup --list` for support.');
+  }
+  const pwTool = cliTool(tools, ['antigravity']); // #843: playwright-extension uses the same CLI + skill
+  if (pwTool) {
+    const c = skillCommand({ agent: 'antigravity', home, prior: opts.prior ?? [], tool: pwTool });
+    if (c) commands.push(c);
   }
   if (tools.includes('caveman')) {
     const c = skills(home, opts.prior ?? [], 'caveman', 'Caveman skills for Antigravity', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']);

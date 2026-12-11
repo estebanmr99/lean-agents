@@ -24,6 +24,14 @@ function sandbox() {
   // Drop only the -y npx takes; the recorded line then reads like `skills@<pin> add <source> --skill <name> ...`.
   fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\n[ "\${1:-}" = "-y" ] && shift\nprintf '%s\\n' "$*" >> '${log}'\nexit 0\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'npx.cmd'), `@echo off\r\necho %*>>"${path.win32.join(home, 'npx.log')}"\r\nexit /b 0\r\n`);
+  // rtk is a default tool, so its prereq step always runs; a fake rtk keeps the real run off whatever rtk the host has (#811).
+  fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0"\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'rtk.cmd'), '@if "%~1"=="--version" echo rtk 1.3.0\r\nexit /b 0\r\n');
+  // agy and gh are stubbed too: a hermetic runner has neither, and a missing antigravity CLI is a failing (not optional) step (#811).
+  fs.writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\necho "agy 1.5.9"\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'agy.cmd'), '@echo agy 1.5.9\r\nexit /b 0\r\n');
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "gh version 2.63.0"\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh.cmd'), '@if "%~1"=="--version" echo gh version 2.63.0\r\nexit /b 0\r\n');
   return { home, bin, log: path.join(home, 'npx.log') };
 }
 // LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
@@ -87,7 +95,7 @@ test('--no-exec plans one setup-doctor skill step per agent at the release tag',
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 
-test('the real run installs and --uninstall removes one setup-doctor entry per agent', (t) => {
+test('the real run installs one setup-doctor entry per agent and --uninstall removes them in one go', (t) => {
   if (process.platform === 'win32') return t.skip('POSIX-only stub');
   const s = sandbox();
   try {
@@ -105,8 +113,10 @@ test('the real run installs and --uninstall removes one setup-doctor entry per a
 
     const u = uninstall(s);
     assert.equal(u.status, 0, u.stdout + u.stderr);
+    // #832: every agent goes, so one agent-less remove runs once for all of them (it also drops the shared folder).
     const removed = npxCalls(s).filter((a) => /skills@\S+ remove setup-doctor -g -y/i.test(a));
-    assert.equal(removed.length, 1, 'the shared global undo runs once');
+    assert.equal(removed.length, 1, `one agent-less remove: ${npxCalls(s).join('\n')}`);
+    assert.ok(!npxCalls(s).some((a) => /skills@\S+ remove setup-doctor -a \S+/i.test(a)), 'a per-agent remove leaves the shared skills folder behind');
     // --uninstall drops the whole record once nothing is left to undo.
     assert.ok(!fs.existsSync(stateFile) || !fs.readFileSync(stateFile, 'utf8').includes('setup-doctor'), 'state.json still lists setup-doctor');
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
