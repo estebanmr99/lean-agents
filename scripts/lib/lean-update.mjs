@@ -1,4 +1,4 @@
-// The skills that ship in this repo (skills/lean-update, skills/setup-doctor), installed for every selected agent through the Skills CLI.
+// The skills that ship in this repo (skills/lean-update, skills/setup-doctor, skills/clean-slate), installed for every selected agent through the Skills CLI.
 import { skillSource, skillsCli } from './pins.mjs';
 
 // Skills CLI `-a` name per lean-agents agent.
@@ -25,3 +25,6 @@ export const leanUpdateCommands = (agents, skills = ['lean-update']) => [...new 
   })));
 
 export const setupDoctorCommands = (agents) => leanUpdateCommands(agents, ['setup-doctor']);
+
+// #734: the clean-slate skill ships with setup-doctor, from the same pin.
+export const cleanSlateCommands = (agents) => leanUpdateCommands(agents, ['clean-slate']);

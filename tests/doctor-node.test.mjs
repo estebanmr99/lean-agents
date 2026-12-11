@@ -211,7 +211,7 @@ test('context-mode on Node is checked using findNvm, not on PATH', () => {
   const ok = r.rows.find((x) => x.item === 'context-mode on Node 24.15.0');
   assert.ok(ok, 'found the nvm node check');
   assert.equal(ok.status, 'ok');
-  assert.equal(ok.detail, cli);
+  assert.equal(ok.detail, `~${cli.slice(h.length)}`); // --doctor --json prints the home as ~ (#734)
   assert.equal(r.rows.find((x) => x.item === 'context-mode on PATH'), undefined, 'did not fall back to PATH check');
 });
 
