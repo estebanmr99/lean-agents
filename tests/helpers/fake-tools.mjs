@@ -31,3 +31,17 @@ export function hermeticPath({ rtk = PINS.rtk.version } = {}) {
     : [path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   return [...new Set([dir, ...sys])].join(path.delimiter);
 }
+
+// The package manager lean-agents plans rtk through (brew, or winget on Windows), as a stub in `dir`: `install` writes an rtk
+// that prints the pinned version into `rtkBin`, `uninstall` deletes it. `rtkBin` stays off PATH (or empty) until then, so no
+// rtk is visible beforehand and nothing real is installed.
+export function rtkInstaller(dir, rtkBin, version = PINS.rtk.version) {
+  fs.mkdirSync(rtkBin, { recursive: true });
+  if (WIN) {
+    const rtk = path.join(rtkBin, 'rtk.cmd');
+    fs.writeFileSync(path.join(dir, 'winget.cmd'), `@echo off\r\nif "%~1"=="install" > "${rtk}" echo @echo rtk ${version}\r\nif "%~1"=="uninstall" del /q "${rtk}" 2>nul\r\nexit /b 0\r\n`);
+  } else {
+    const rtk = path.join(rtkBin, 'rtk');
+    fs.writeFileSync(path.join(dir, 'brew'), `#!/bin/sh\nif [ "$1" = install ]; then printf '#!/bin/sh\\necho "rtk ${version}"\\n' > '${rtk}' && chmod +x '${rtk}'; fi\nif [ "$1" = uninstall ]; then rm -f '${rtk}'; fi\nexit 0\n`, { mode: 0o755 });
+  }
+}

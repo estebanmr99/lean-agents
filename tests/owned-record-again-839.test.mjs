@@ -7,26 +7,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PINS } from '../scripts/lib/pins.mjs';
+import { rtkInstaller } from './helpers/fake-tools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const WIN = process.platform === 'win32';
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
-// A sandbox PATH: a fake brew that creates an rtk stub, a fake `ps` that lists no OpenCode process, this Node.
+// A sandbox PATH: a fake package manager (brew, winget on Windows) that creates an rtk stub, a fake `ps` that lists no OpenCode process, this Node.
 function sandbox() {
   const home = tmp('lean-839-again-');
   const bin = tmp('lean-839-again-bin-');
   // The installed copy lands here, off PATH: the engine adds it after `brew install`, and an rtk already on PATH would
   // read as the user's.
   const rtkBin = tmp('lean-839-again-rtk-');
-  const body = WIN
-    ? '@echo off\r\nexit /b 0\r\n'
-    : `#!/bin/sh\nif [ "$1" = "install" ]; then printf '#!/bin/sh\\necho "rtk ${PINS.rtk.version}"\\n' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'; fi\nexit 0\n`;
-  for (const n of WIN ? ['brew.cmd', 'ps.cmd', 'claude.cmd'] : ['brew', 'ps', 'claude']) {
+  rtkInstaller(bin, rtkBin);
+  for (const n of WIN ? ['ps.cmd', 'claude.cmd'] : ['ps', 'claude']) {
     fs.writeFileSync(path.join(bin, n), n.startsWith('ps') ? (WIN ? '@echo off\r\nexit /b 0\r\n' : '#!/bin/sh\nexit 0\n')
-      : n.startsWith('claude') ? (WIN ? '@echo 2.1.332 (Claude Code)\r\n' : '#!/bin/sh\necho "2.1.332 (Claude Code)"\n') : body, { mode: 0o755 });
+      : (WIN ? '@echo 2.1.332 (Claude Code)\r\n' : '#!/bin/sh\necho "2.1.332 (Claude Code)"\n'), { mode: 0o755 });
   }
   const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   const env = { ...process.env, PATH: [bin, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), OPENCODE: '' };
