@@ -32,6 +32,6 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   // The child re-parses %*, so it gets the line as cmd.exe sees it, run by a real cmd.exe and this node on PATH.
   const s = spawnArgs(cmd, [...ARGV, ...TRICKY], 'win32', () => { throw new Error('not called'); });
   const r = spawnSync(s.file, s.args, { ...s.opts, encoding: 'utf8', env: { ...process.env, PATH: `${path.dirname(process.execPath)};${process.env.PATH}` } });
-  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.equal(r.status, 0, `ARGS=${JSON.stringify(s.args[3].slice(1, -1))}\nOUT=${JSON.stringify(r.stdout)}\nERR=${JSON.stringify(r.stderr)}`);
   assert.deepEqual(JSON.parse(r.stdout.trim().split(/\r?\n/).pop()), [...ARGV, ...TRICKY]);
 });
