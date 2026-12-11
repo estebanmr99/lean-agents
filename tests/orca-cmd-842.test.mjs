@@ -25,8 +25,9 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   // A temp folder with no space, and a stub that prints its argv instead of starting node.exe under it.
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
-  const r = quiet([cmd, ...TRICKY]);
-  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(fs.readFileSync(cmd, 'utf8')), JSON.stringify(TRICKY));
-  assert.equal(r.ok, true, r.out);
-  assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
+  const W = process.env.LEAN_DEBUG ? ['a b', 'x"y', 'p|q'] : TRICKY;
+  const r = quiet([cmd, ...W]);
+  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(fs.readFileSync(cmd, 'utf8')), JSON.stringify(W), JSON.stringify(r.out));
+  assert.equal(r.status, 0, r.out);
+  if (!process.env.LEAN_DEBUG) assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
