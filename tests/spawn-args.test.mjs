@@ -39,7 +39,7 @@ test('#475: tricky arguments reach the child unchanged (a .cmd shim on Windows, 
   if (process.platform === 'win32') {
     // An npm cmd-shim's shape, node.exe from PATH: the untrusted strings go after it, never into the batch file's own line.
     bin = path.join(dir, 'echo.cmd');
-    fs.writeFileSync(bin, ['@ECHO off', 'CALL :find_dp0', 'SET "_prog=node"', 'endLocal & goto start 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%echo.js" %*', ':start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ''].join('\r\n'));
+    fs.writeFileSync(bin, ['@ECHO off', 'SETLOCAL', 'CALL :find_dp0', 'endLocal & goto start 2>NUL || title %COMSPEC% & node "%dp0%echo.js" %*', ':start', 'exit /b %ERRORLEVEL%', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ''].join('\r\n'));
   } else { bin = path.join(dir, 'echo'); fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 }); }
   const r = quiet([bin, ...TRICKY]);
   assert.equal(r.ok, true, r.out);
