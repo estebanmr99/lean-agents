@@ -84,7 +84,9 @@ function withJobDetails(checks) {
     } catch {
       detail = null;
     }
-    if (!job || job.status !== 0 || !detail) return { ...c, runner_name: null, steps: null };
+    // Only a job object with a steps list carries runner facts; [] or {} from gh does not.
+    const isJob = detail && typeof detail === 'object' && !Array.isArray(detail) && Array.isArray(detail.steps);
+    if (!job || job.status !== 0 || !isJob) return { ...c, runner_name: null, steps: null };
     return { ...c, runner_name: detail.runner_name ?? '', steps: Array.isArray(detail.steps) ? detail.steps : [] };
   });
 }
