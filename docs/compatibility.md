@@ -24,6 +24,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 | `lean-team` (`--tools lean-team`) | Skills CLI | Skills CLI + owned `/lean-team` command | Skills CLI |
 | `lean-update` (default skill) | Skills CLI, default, release tag | Skills CLI, default, release tag + owned `/lean-update` command | Skills CLI, default, release tag |
 | `setup-doctor` (default skill, #781) | Skills CLI, default, release tag | Skills CLI, default, release tag | Skills CLI, default, release tag |
+| `clean-slate` (default skill, #734) | Skills CLI, default, release tag (same pin as `setup-doctor`) | Skills CLI, default, release tag | Skills CLI, default, release tag |
 
 `setup-doctor` (2026-12-08, #781) installs for every selected agent like `lean-update`: through the Skills CLI at the release tag (`estebanmr99/lean-agents#<tag>`), undone by `--uninstall`, with `scripts/release.mjs` refusing a release whose pin is not `v<version>`. It reads `npx -y lean-agents@<version> --doctor --json` and explains the statuses the doctor prints (`ok`, `error`, `missing`, `changed`, `note`, `skipped`). **VERIFY**: `tests/real-restored.sh` installs it from the checkout; the published tag is not exercised yet.
 
