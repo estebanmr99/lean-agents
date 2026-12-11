@@ -239,10 +239,12 @@ function existingConfig(dir) {
   try { return parse(fs.readFileSync(configPath(dir), 'utf8'), [], { allowTrailingComma: true }) ?? null; } catch { return null; }
 }
 
-export function mcpEdit(keyPath, shape, command, legacy, enabledLegacy = false) {
+export function mcpEdit(keyPath, shape, command, legacy, enabledLegacy = false, core = null) {
   const value = shape(command);
   const old = legacy?.flatMap((c) => (enabledLegacy ? [shape(c), { ...shape(c), enabled: true }] : [shape(c)]));
-  return legacy ? { path: keyPath, value, mode: 'upgradeIf', legacy: old, restorePrevious: true } : { path: keyPath, value, mode: 'setIfAbsent' };
+  // #840: the server key names the tool it comes from, so --remove-tools finds the edit and reverts only that entry.
+  const tool = core?.mcp?.[keyPath.at(-1)] ? keyPath.at(-1) : undefined;
+  return legacy ? { path: keyPath, value, mode: 'upgradeIf', legacy: old, restorePrevious: true, tool } : { path: keyPath, value, mode: 'setIfAbsent', tool };
 }
 
 // #730: one edit per team server. setIfAbsent keeps an entry the user made by hand; the edit's applied value is recorded,
@@ -317,7 +319,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     const source = fs.readFileSync(fileURLToPath(new URL('../../../core/copilot-usage-tui.js', import.meta.url)), 'utf8');
     actions.push({ kind: 'file', tool: 'copilot-usage', path: file, content: `// ${OWNED_MARK}\n${source}` });
     for (const hit of copilotMeterEntries(dir, { home })) {
-      actions.push({ kind: 'json', tool: 'copilot-usage', path: hit.config, edits: [{ path: [hit.key], value: hit.entry, mode: 'arrayRemove', label: 'hand-made copilot-usage', why: 'replaced by the managed tool' }] });
+      actions.push({ kind: 'json', tool: 'copilot-usage', path: hit.config, edits: [{ path: [hit.key], value: hit.entry, mode: 'arrayRemove', label: 'hand-made copilot-usage', why: 'replaced by the managed tool', tool: 'copilot-usage' }] });
     }
   }
   for (const agent of core.agents) {
@@ -375,7 +377,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   if (shell) edits.push(shell);
 
   for (const name of ['context-mode', 'serena', 'playwright', 'playwright-extension']) {
-    if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true));
+    if (tools.includes(name)) edits.push(mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command }), localServer(core, name, 'opencode').command, core.mcp[name].legacy, true, core));
   }
   // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.
   edits.push(...customMcpEdits(['mcp', 'servers'], opts.customMcp, (s) => {

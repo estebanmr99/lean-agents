@@ -81,7 +81,7 @@ Every ✅ in the "Supported agents" table of `README.md` and `README.es.md` has 
 | Subagents | `~/.copilot/agents/*.agent.md` | `~/.cursor/agents/*.md` (`model: inherit`, `readonly`) | `.github/agents/*.agent.md`, `.cursor/agents/*.md` |
 | MCP | user `mcp.json` (`servers`, `type: stdio`) next to `settings.json` for the Local harness, and, for the Copilot harness, `mcp-config.json` (`mcpServers`, `${VAR}`) under `~/.copilot` (or `$COPILOT_HOME`) | `~/.cursor/mcp.json` (`mcpServers`) | `.vscode/mcp.json`, `.mcp.json` (`mcpServers` for the Copilot harness), `.cursor/mcp.json` |
 | Context Mode | MCP (`--agent vscode`) verified against 2.1.7 | ➖ skipped: no Cursor id in Context Mode 2.1.7 `AGENT_IDS` (reported) | MCP (`--agent vscode`) verified against 2.1.7; Cursor skipped (no id) |
-| RTK | shares the Copilot CLI hook (`rtk init -g --copilot`) only when copilot-cli is installed | `rtk init -g --agent cursor` | ➖ per user |
+| RTK | ➖ not wired: the shared `--copilot` hook went with the removed Copilot CLI adapter (2.0.0) | `rtk init -g --agent cursor` | ➖ per user |
 | Skills | `npx skills add … -a github-copilot -g` | `npx skills add … -a cursor -g` | ➖ per user |
 | i-have-adhd | `npx skills add … -a github-copilot -g` | `npx skills add … -a cursor -g` | ➖ per user |
 | Strict privacy | `telemetry.telemetryLevel: off`, `update.mode: none` | Privacy Mode is an account setting, printed as a reminder | ➖ |
@@ -912,7 +912,7 @@ Historical, no action (recorded 2026-11-18): `--upgrade-agent` is gone, so its u
 
 Agent binary install/upgrade tooling was removed in v2.0.0 (#663); kept as historical notes.
 
-`--update` runs, after the one confirm, one command per plan row with action `update` for an agent lean-agents installed (`agents.json`): Claude Code `claude-installer.sh <pin>`, OpenCode 2 `opencode-installer.sh --version <pin> --no-modify-path`, Copilot CLI `npm install -g [--prefix] @github/copilot@<pin>`. The installer scripts are the same sha256-pinned ones as `--install-agent`. `state.json` keeps `from` and `reinstall` (the same command at the previous version) next to each command; `--uninstall` does not run it. Never moved: OpenCode 1.x, another major, an agent you installed, the VS Code Copilot extension, Cursor (its installer takes no version) and Antigravity (no pin). Proof: `tests/agent-upgrade.test.mjs` (synthetic rows, temp HOME, no binaries).
+`--update` runs, after the one confirm, one command per plan row with action `update` for an agent lean-agents installed (`agents.json`): Claude Code `claude-installer.sh <pin>`, OpenCode 2 `opencode-installer.sh --version <pin> --no-modify-path`. The installer scripts are the same sha256-pinned ones as `--install-agent`. `state.json` keeps `from` and `reinstall` (the same command at the previous version) next to each command; `--uninstall` does not run it. Never moved: OpenCode 1.x, another major, an agent you installed, the VS Code Copilot extension, Cursor (its installer takes no version) and Antigravity (no pin). Proof: `tests/agent-upgrade.test.mjs` (synthetic rows, temp HOME, no binaries).
 
 `--update --undo` (#278, 2026-11-18, engine tests with stubs only) reinstalls, per agent, the oldest saved `from` with the same installer argv at that version (a pre-release tag is kept as printed by `--version`); the downloaded installer script is removed by a final step even when an earlier step failed. `--uninstall` does not undo agent upgrades.
 

@@ -2,7 +2,7 @@
   "name": "vertex-gemini",
   "description": "OpenCode with Gemini models on Google Vertex AI (good fit for Google Cloud credits).",
   "verified_on": "2026-10-26",
-  "agents": ["opencode-v2", "opencode-v1"],
+  "agents": ["opencode-v2"],
   "provider": "google-vertex",
   "tiers": {
     "fast": { "model": "google-vertex/gemini-3.5-flash-lite" },
