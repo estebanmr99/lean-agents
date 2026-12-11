@@ -595,7 +595,25 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   // #839: a tool below the pin (rtk, context-mode) is a warning, so a run with one is not a clean run.
   const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing' || r.status === 'warn');
   const behind = state ? behindPins(state) : [];
-  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows }, null, 2)}\n`);
+  // #734: what lean owns, with the undo each command carries, so the clean-slate skill can plan a removal without
+  // reading state.json. A path kinds as its latest record, like the file rows above: an upgrade can leave an older one.
+  const latestFiles = state ? [...new Map(state.files.map((f) => [f.path, f])).values()] : [];
+  const owned = !state ? { rows: [], files: [], edits: [], commands: [] } : {
+    // Every row as `lean` (--uninstall undoes it) or `yours`, so the skill can group what it may remove.
+    rows: rows.map((r) => ({ ...r, owner: latestFiles.some((f) => homeRel(f.path, home, platform) === r.item) || state.commands?.some((c) => c.desc === r.item) ? 'lean' : 'yours' })),
+    files: latestFiles.filter((f) => f.kind === 'file').map(({ path: p }) => ({ path: homeRel(p, home, platform), kind: 'file' })),
+    edits: latestFiles.filter((f) => f.kind !== 'file').map(({ path: p, kind }) => ({ path: homeRel(p, home, platform), kind })),
+    commands: (state.commands ?? []).map((c) => ({
+      desc: redactText(c.desc ?? '', { home, env }) || null, tool: c.tool ?? null, agent: c.agent ?? null, ok: Boolean(c.ok),
+      run: redactText((c.run ?? []).map((argv) => argv.join(' ')).join(' && '), { home, env }),
+      undo: (c.undo ?? []).map((argv) => redactText(argv.join(' '), { home, env })),
+    })),
+  };
+  // One pass over everything emitted: rows, details, owned.*, nodes, skills and harnesses can all name a home path or an
+  // env value. `owner` above was computed from the raw values.
+  const scrub = (v) => (typeof v === 'string' ? redactText(v, { home, env }) : Array.isArray(v) ? v.map(scrub)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)])) : v);
+  if (json) process.stdout.write(`${JSON.stringify(scrub({ ok, behind, nodes, skills, harnesses, rows, owned }), null, 2)}\n`);
   else if (collect) collect.push(...rows);
   else print(rows);
   return ok;

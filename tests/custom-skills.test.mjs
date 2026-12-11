@@ -143,7 +143,7 @@ test('#816 rejects a bad skill name, an unknown key, a duplicate and a built-in 
     assert.throws(() => loadCustomMcp({ home: h }), /built-in/, name);
   }
   // Every name lean-agents installs itself: the skills in this repo, the ones pinned from upstream, and Orca's.
-  assert.deepEqual(BUILTIN_SKILL_NAMES, ['lean-team', 'lean-update', 'setup-doctor', 'caveman', 'caveman-compress', 'caveman-stats', 'i-have-adhd', 'orca-cli', 'orchestration', 'orca-computer-use']);
+  assert.deepEqual(BUILTIN_SKILL_NAMES, ['lean-team', 'lean-update', 'setup-doctor', 'clean-slate', 'caveman', 'caveman-compress', 'caveman-stats', 'i-have-adhd', 'orca-cli', 'orchestration', 'orca-computer-use']);
   const { ORCA_SKILLS } = await import('../scripts/lib/terminals.mjs');
   for (const name of ORCA_SKILLS) assert.ok(BUILTIN_SKILL_NAMES.includes(name), `${name} is installed by lean-agents`);
   // A key that is not an array is an error, and a file with neither array is still an error.

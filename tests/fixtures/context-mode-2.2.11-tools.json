@@ -1,0 +1,5 @@
+{
+  "source": "npm pack context-mode@2.2.11 (package/run.mjs:8, TOOL_ORDER)",
+  "verified": "2026-12-11",
+  "tools": ["ctx_execute", "ctx_batch", "ctx_index", "ctx_search", "ctx_resume", "ctx_stats", "ctx_doctor", "ctx_upgrade", "ctx_purge"]
+}

@@ -30,7 +30,7 @@ import { canUseMenus, menuPrompter, menuProgress } from './lib/ui.mjs';
 import { CATEGORIES, preset, onOff, fromPrivacy, privacyOf, childEnv, shareProxy, proxyReport } from './lib/network.mjs';
 import { detectTerminals, installedAppPath, TERMINALS, parseTerminal, terminalCommands, installedAppVersions, appUpdateTarget, appRunning, terminalPrivacyNotes, orcaEnvSet, orcaPlannedChanges, ORCA_SKILLS, parseOrcaPlan, gitBashActions, stillNeeded, shellNotice } from './lib/terminals.mjs';
 import { appUpdateRows, appRowLine, appAdoptQuestion, appAdoptHint, appAdoptAction } from './lib/update-plan.mjs';
-import { leanUpdateCommands, setupDoctorCommands } from './lib/lean-update.mjs';
+import { leanUpdateCommands, setupDoctorCommands, cleanSlateCommands } from './lib/lean-update.mjs';
 import { INSTALLABLE_HARNESSES, detectHarnesses, planHarnesses } from './lib/harness.mjs';
 import { leanTeamCommands, leanTeamRosterAction, SKILLS_AGENT } from './lib/lean-team.mjs';
 import { egmCommands } from './lib/egm.mjs';
@@ -517,7 +517,7 @@ function buildPlan(o) {
   // #816: custom skills ride the same file as the team servers, one Skills CLI step per selected agent. The command
   // carries its own `customSkill` marker and `agent`, so state.json keeps them for --uninstall, --remove-agents and --doctor.
   commands.push(...customSkillCommands(o.agents, o.customSkills));
-  commands.push(...leanUpdateCommands(o.agents), ...setupDoctorCommands(o.agents));
+  commands.push(...leanUpdateCommands(o.agents), ...setupDoctorCommands(o.agents), ...cleanSlateCommands(o.agents));
   if (o.tools.includes('lean-team')) {
     actions.push(leanTeamRosterAction(o.home));
     commands.push(...leanTeamCommands(o.agents));
@@ -1145,10 +1145,10 @@ function summaryPage(o) {
   if (canOpen({ json: o.json, dryRun: o.dryRun, tty: process.stdin.isTTY && process.stdout.isTTY })) quiet(openArgv(process.platform, file), 15000);
 }
 
-// #832: lean-team, lean-update and setup-doctor undo per agent, which leaves ~/.agents/skills behind while another skill
+// #832: lean-team, lean-update, setup-doctor and clean-slate undo per agent, which leaves ~/.agents/skills behind while another skill
 // agent's folder exists. --uninstall removes every agent, so it drops -a once per skill (`remove <name> -g -y`, the 2.6.0
 // shape); the shared -g key then runs one command for all agents. Every other record (a custom skill) keeps its undo.
-const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor']);
+const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-slate']);
 function undoAll(c) {
   if (!LEAN_SKILLS.has(c.tool)) return c;
   const undo = c.undo.map((argv) => {
