@@ -220,7 +220,7 @@ test('rules say when to use each installed tool', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'playwright', '--lang', 'en', '--privacy', 'standard']);
   const rules = fs.readFileSync(path.join(home, '.config', 'lean-agents', 'AGENTS.md'), 'utf8');
-  for (const text of ['ctx_batch_execute', 'ctx_fetch_and_index', 'Playwright', 'ToolSearch']) assert.ok(rules.includes(text), text);
+  for (const text of ['ctx_batch', 'ctx_execute', 'ctx_index', 'ctx_search', 'Playwright', 'ToolSearch']) assert.ok(rules.includes(text), text);
   assert.doesNotMatch(rules, /Serena|\{\{/);
 });
 

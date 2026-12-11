@@ -123,6 +123,7 @@ flowchart LR
   - **RTK:** compresses noisy shell output (`git`, test runners, `ls`, build logs) before it reaches the model.
   - **Context Mode:** keeps large logs, docs and command output in an indexed sandbox outside the context window. On Windows, OpenCode 2 registers direct `node.exe` + `cli.mjs` with `--agent opencode` instead of a bare `.cmd` shim.
 - **The `lean-update` and `setup-doctor` skills:** ship with every install for each selected agent, pinned to the release tag. `setup-doctor` reads `--doctor --json` and proposes exact fixes; `--uninstall` removes both.
+- **The `clean-slate` skill:** a guided reset, shipped with `setup-doctor`. It inventories what lean owns and what you own (`--doctor --json`), asks for a yes per group, backs up the config files, removes lean's items with `--uninstall` and shows the diff; it never touches sessions, logins or project files. See [skills/clean-slate](skills/clean-slate/SKILL.md).
 - **Optional tools (`--tools` / `--all-tools`):** `serena` (symbol-level code navigation), `playwright` (the Playwright CLI + its skill for Claude Code, OpenCode 2 and Antigravity) / `playwright-mcp` (the MCP server, for VS Code chat and Cursor) / `playwright-extension` ([browser automation](docs/browser-extension.md)), `caveman` (terse replies), `copilot-usage` (Copilot credit meter in the OpenCode 2 TUI), `dcp` (prune stale tool output), `codeburn` (local token-spend dashboard, `npx codeburn`), `lean-team` (orchestration skill), plus experimental `ponytail`, `i-have-adhd` and `egm`. Every tool, its default and its known limits: [All flags](#all-flags).
 - **Terminal integrations:** `--terminal warp|orca|both|none` wires Orca and Warp when you already have them; `--install-terminal` also installs the app (experimental).
 - **Parallel sessions:** `scripts/parallel.mjs` runs one agent per task in isolated git worktrees ([docs/parallel-sessions.md](docs/parallel-sessions.md)).
@@ -275,6 +276,8 @@ To keep `lean-agents` small, predictable, and reliable, the following are intent
   - `claude plugin`: `~/.claude/plugins/` (and plugin entries in `~/.claude/settings.json`)
   - `claude mcp add`: `~/.claude.json`
 - Never overwrites your `AGENTS.md` or `CLAUDE.md` — appends a marked block or `@` import.
+- **Owns what it installs:** `rtk` and `context-mode` are installed at their pins (`rtk` with `brew install rtk` on macOS, where Homebrew cannot select a version, or `winget install` of the `rtk-ai.rtk` package at the pinned version on Windows). `--uninstall` and `--remove-tools` remove only a copy `lean-agents` installed itself in that run and still records as its own; an `rtk` already on `PATH` (Homebrew, winget, your own build) is left in place. `--doctor` warns when either is behind its pin, with the fix.
+- **Installed if missing, never removed:** `gh`, `git`, `uv`, `bun` and the tool Node (nvm, only when your Node is too old) are installed only when missing, their version is not enforced, and `--uninstall` never removes them.
 - Never asks for, reads, or stores API keys or tokens.
 
 </details>

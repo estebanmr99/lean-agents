@@ -41,9 +41,10 @@ export const toolEditName = (e) => (isMcpEntry(e) ? 'playwright-mcp' : editTool(
 export const mcpEditOwner = (e) => (mcpServer(e?.path) === 'playwright' ? toolEditName(e) : null);
 // #777: a `playwright` MCP server slot (`mcp.servers.playwright`, `mcpServers.playwright`), tagged or not (2.6.0 tagged nothing).
 export const isPlaywrightMcpEntry = (e) => mcpServer(e?.path) === 'playwright';
-// The tool a request for `t` acts on too: asking for either half of the split takes the whole thing out, so no server is
-// orphaned. The core entry stays `playwright` for MCP clients and the pins.
-export const splitTools = (t) => ({ playwright: ['playwright', 'playwright-mcp'], 'playwright-mcp': ['playwright', 'playwright-mcp'] }[t] ?? [t]);
+// #777: the edit owners (toolEditName) a request for `t` takes out. `playwright-mcp` takes its own entries only, never the CLI
+// + skill. `playwright` takes the CLI + skill, and the MCP entries VS Code and Cursor got for it only while `playwright-mcp` is
+// not saved: with both saved those entries belong to `playwright-mcp`. `saved` is the tools the state keeps.
+export const removalEdits = (t, saved = []) => (t === 'playwright' && !saved.includes('playwright-mcp') ? ['playwright', 'playwright-mcp'] : [t]);
 
 // `doc` is the file as it is now, or null when it is gone. Every edit (tagged or not) counts only while the file still holds
 // the value lean wrote it as (fsops.editChanged); one the user replaced is theirs, in a 2.6.0 file under another tool's key

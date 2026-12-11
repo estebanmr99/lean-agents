@@ -33,8 +33,10 @@ export async function verify(pins, get) {
           const got = (await get(`https://api.github.com/repos/${gh}/commits/${p.sha}`))?.sha;
           if (got !== p.sha) bad.push(`${key}: commit ${p.sha} resolved to ${got}`);
         } else {
-          const got = await tagSha(gh, p.version, get);
-          if (got !== p.sha) bad.push(`${key}: ${p.version} is ${got}, pinned ${p.sha}`);
+          // `tag` when the upstream tag is not the bare npm version (playwright-cli: npm 0.1.26, tag v0.1.26).
+          const tag = p.tag ?? p.version;
+          const got = await tagSha(gh, tag, get);
+          if (got !== p.sha) bad.push(`${key}: ${tag} is ${got}, pinned ${p.sha}`);
         }
       }
     } catch (e) { bad.push(`${key}: ${e.message}`); }

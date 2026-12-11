@@ -9,6 +9,8 @@
 set -euo pipefail
 
 tmp="$(mktemp -d)"
+# Every HOME this script makes lives under $tmp (mktemp honours TMPDIR), so the one trap below removes them all.
+export TMPDIR="$tmp"
 HOME="$(mktemp -d)"
 export HOME
 # A macOS worker's TMPDIR is long, and the Playwright socket path cap is about 103 bytes: give it a short folder of its own.
@@ -66,4 +68,6 @@ fresh_home
 lean --yes --agents claude,opencode-v2 --tools playwright --privacy standard --lang en
 lean --uninstall
 ! test -f "$HOME/.claude/skills/playwright-cli/SKILL.md" || { echo "skill left after --uninstall" >&2; exit 1; }
+! test -f "$HOME/.agents/skills/playwright-cli/SKILL.md" || { echo "OpenCode skill left after --uninstall" >&2; exit 1; }
+! command -v playwright-cli >/dev/null || { echo "CLI left after --uninstall" >&2; exit 1; }
 echo "real-playwright-cli: OK"

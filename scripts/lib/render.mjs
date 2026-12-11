@@ -53,7 +53,7 @@ const TEXT = {
   en: {
     lang: 'Always reply in English.',
     serena: ', Serena symbol tools',
-    contextMode: '- Output that may pass 20 lines or that you will filter (logs, test runs, CI, API responses): use Context Mode (`ctx_batch_execute`, `ctx_execute`) and print only the answer you derive. RTK compression does not replace this.\n- Web pages: `ctx_fetch_and_index`, then `ctx_search`.\n- Short output you only read, and commands that change state (git, installs): plain shell.\n',
+    contextMode: '- Output that may pass 20 lines or that you will filter (logs, test runs, CI, API responses): use Context Mode (`ctx_batch`, `ctx_execute`) and print only the answer you derive. RTK compression does not replace this.\n- Web pages: `ctx_index`, then `ctx_search`.\n- Short output you only read, and commands that change state (git, installs): plain shell.\n',
     playwright: '- Real browser actions (clicks, forms, screenshots): the Playwright CLI, `playwright-cli` (its `playwright-cli` skill has the commands), not the `playwright` MCP server; `playwright-cli --help` lists the rest.\n',
     playwrightMcp: '- Real browser actions (clicks, forms, screenshots): the Playwright MCP tools, `playwright-mcp`.\n',
     load: '- If one of these tools is deferred or not loaded, load it first (Claude Code: `ToolSearch`). Do not fall back to the shell for that reason.\n',
@@ -61,7 +61,7 @@ const TEXT = {
   es: {
     lang: 'Responde siempre en español.',
     serena: ', símbolos con Serena',
-    contextMode: '- Salidas que puedan pasar de 20 líneas o que vayas a filtrar (logs, tests, CI, respuestas de API): usa Context Mode (`ctx_batch_execute`, `ctx_execute`) e imprime solo la respuesta derivada. La compresión de RTK no reemplaza esto.\n- Páginas web: `ctx_fetch_and_index`, luego `ctx_search`.\n- Salidas cortas que solo vas a leer y comandos que cambian estado (git, instalaciones): shell normal.\n',
+    contextMode: '- Salidas que puedan pasar de 20 líneas o que vayas a filtrar (logs, tests, CI, respuestas de API): usa Context Mode (`ctx_batch`, `ctx_execute`) e imprime solo la respuesta derivada. La compresión de RTK no reemplaza esto.\n- Páginas web: `ctx_index`, luego `ctx_search`.\n- Salidas cortas que solo vas a leer y comandos que cambian estado (git, instalaciones): shell normal.\n',
     playwright: '- Acciones reales en el navegador (clics, formularios, capturas): la CLI de Playwright, `playwright-cli` (su skill `playwright-cli` tiene los comandos), no el servidor MCP `playwright`; `playwright-cli --help` lista el resto.\n',
     playwrightMcp: '- Acciones reales en el navegador (clics, formularios, capturas): las herramientas MCP de Playwright, `playwright-mcp`.\n',
     load: '- Si una de estas herramientas está diferida o sin cargar, cárgala primero (Claude Code: `ToolSearch`). No vuelvas al shell por esa razón.\n',

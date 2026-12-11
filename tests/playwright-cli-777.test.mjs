@@ -52,10 +52,10 @@ const stubState = (home) => {
   fs.mkdirSync(path.dirname(stateFile(home)), { recursive: true });
   writeState(home, s);
 };
-// A PATH of stubs ahead of this machine's, so the plan matches the real discovery while `npx` (and on Windows `npx.cmd`)
-// records `cwd|argv` of each call and succeeds, `npm` records its package and installs a fake `playwright-cli`, and `claude`,
-// `opencode` and `agy` exit 0 with `claude mcp get` printing `$CLAUDE_MCP_GET` (empty = the server is not there). No real
-// install or global prefix is touched.
+// A PATH of stubs and nothing else: `npx` (and on Windows `npx.cmd`) records `cwd|argv` of each call and succeeds, `npm` records
+// its package and installs a fake `playwright-cli` into the temp prefix, and `claude`, `opencode`, `agy`, `rtk`, `brew` and `git`
+// exit 0 with `claude mcp get` printing the answer the test set (empty = the server is not there). The stubs call system tools by
+// absolute path, so no host Node, nvm, Homebrew or global prefix is on PATH: nothing this file runs can reach a real install.
 function stubBin(home, { get = '' } = {}) {
   const bin = path.join(home, '.stub-bin');
   fs.mkdirSync(bin, { recursive: true });
@@ -63,26 +63,41 @@ function stubBin(home, { get = '' } = {}) {
   const cmd = (name, body) => fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\n${body}\r\n`);
   sh('npx', 'printf \'%s|%s\\n\' "$PWD" "$*" >> "$HOME/npx.log"');
   cmd('npx', 'echo %CD%^|%*>> "%HOME%\\npx.log"');
-  sh('npm', 'printf \'%s|%s|%s\\n\' "$PWD" "$*" "$NPM_CONFIG_PREFIX" >> "$HOME/npm.log"\ncase " $* " in *" install "*) mkdir -p "$NPM_CONFIG_PREFIX/bin"; printf \'#!/bin/sh\\necho 0.0.0\\n\' > "$NPM_CONFIG_PREFIX/bin/playwright-cli"; chmod +x "$NPM_CONFIG_PREFIX/bin/playwright-cli";; esac');
+  sh('npm', 'printf \'%s|%s|%s\\n\' "$PWD" "$*" "$NPM_CONFIG_PREFIX" >> "$HOME/npm.log"\ncase " $* " in *" install "*) /bin/mkdir -p "$NPM_CONFIG_PREFIX/bin"; printf \'#!/bin/sh\\necho 0.0.0\\n\' > "$NPM_CONFIG_PREFIX/bin/playwright-cli"; /bin/chmod +x "$NPM_CONFIG_PREFIX/bin/playwright-cli";; esac');
   cmd('npm', 'echo %CD%^|%*^|%NPM_CONFIG_PREFIX%>> "%HOME%\\npm.log"');
-  const agent = (name, extra = '') => { sh(name, `printf '%s|%s\\n' "$PWD" "$*" >> "$HOME/${name}.log"\n${extra}exit 0`); cmd(name, `echo %CD%^|%*>> "%HOME%\\${name}.log"\r\n${extra ? 'echo %CLAUDE_MCP_GET%\r\n' : ''}exit /b 0`); };
-  // A `claude mcp get <server>` prints nothing by default: an empty answer is "the server is not there".
-  for (const c of ['claude', 'opencode', 'agy']) agent(c, c === 'claude' ? 'if [ "$1 $2" = "mcp get" ] && [ -n "$CLAUDE_MCP_GET" ]; then printf "%s\\n" "$CLAUDE_MCP_GET"; fi\n' : '');
-  return { bin, env: { PATH: [bin, ...process.env.PATH.split(path.delimiter).filter((p) => p && path.resolve(p) !== path.resolve(bin))].join(path.delimiter), NPM_CONFIG_PREFIX: path.join(home, '.npm-prefix'), CLAUDE_MCP_GET: get } };
+  const agent = (name, extra = '') => { sh(name, `printf '%s|%s\\n' "$PWD" "$*" >> "$HOME/${name}.log"\n${extra}exit 0`); cmd(name, `echo %CD%^|%*>> "%HOME%\\${name}.log"\r\n${extra ? 'if exist "%HOME%\\claude-mcp-get.txt" type "%HOME%\\claude-mcp-get.txt"\r\n' : ''}exit /b 0`); };
+  // A `claude mcp get <server>` prints the file `claude-mcp-get.txt` of the sandbox (the engine passes a child only a short list
+  // of variables, so the answer cannot ride in the environment); empty = "the server is not there".
+  const answer = path.join(home, 'claude-mcp-get.txt');
+  fs.writeFileSync(answer, get);
+  for (const c of ['claude', 'opencode', 'agy', 'rtk', 'brew', 'git']) agent(c, c === 'claude' ? 'if [ "$1 $2" = "mcp get" ] && [ -s "$HOME/claude-mcp-get.txt" ]; then /bin/cat "$HOME/claude-mcp-get.txt"; fi\n' : '');
+  return { bin, env: isolated(home, bin) };
 }
+// Everything an exec run may reach: PATH is the stub folder (plus the OS folder Windows needs for cmd.exe), and HOME, nvm and
+// npm's prefix and cache are inside the sandbox. OPENCODE=0 says the runs are not inside a session, whose --update would defer
+// the OpenCode files (opencode-service.mjs).
+const isolated = (home, bin) => ({
+  PATH: [bin, ...(process.platform === 'win32' ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : [])].join(path.delimiter),
+  HOME: home, USERPROFILE: home, NVM_DIR: path.join(home, 'no-nvm'),
+  NPM_CONFIG_PREFIX: path.join(home, '.npm-prefix'), npm_config_prefix: path.join(home, '.npm-prefix'),
+  NPM_CONFIG_CACHE: path.join(home, '.npm-cache'), npm_config_cache: path.join(home, '.npm-cache'),
+  LEAN_AGENTS_NODE: TOOL_NODE, LEAN_AGENTS_APP_VERSIONS: '{}', OPENCODE: '0',
+  ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT }),
+});
 const lines = (home, name) => (fs.existsSync(path.join(home, name)) ? fs.readFileSync(path.join(home, name), 'utf8').split(/\r?\n/).filter(Boolean) : []);
-// The engine discovers tools on PATH (node, npm, claude, opencode, agy, uvx, ...). PATH stays real, HOME does not. OPENCODE=0
-// says the runs are not inside a session, whose --update would defer the OpenCode files (opencode-service.mjs).
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE, LEAN_AGENTS_APP_VERSIONS: '{}', OPENCODE: '0' };
 const sandbox = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-777-'));
-// A spawn failure is reported as its error instead of throwing, so an assertion shows what the engine printed; the no-op undos
-// the state carries keep every real command (npm, npx, a client CLI) from starting. `stub: false` is for a --no-exec run that
-// only plans: it reads the state's own undo. `real` checks that the run actually started one of the stub commands.
-const run = (home, args, { stub = true, real = false, env: extra = {}, args: flags = [] } = {}) => {
+// A spawn failure is reported as its error instead of throwing, so an assertion shows what the engine printed. A run plans only
+// (--no-exec) unless the test needs the stub commands to start (`exec: true`, or `real`, which checks one did): then PATH is the
+// stub folder alone (stubBin) and the state's no-op undos keep every other command from starting. `stub: false` leaves the
+// state's own undo. `env` is passed through on top of the sandbox's.
+const run = (home, args, { stub = true, real = false, exec = real, env: extra = {}, args: flags = [] } = {}) => {
   setHome(home);
   if (stub) stubState(home);
-  const stubs = stubBin(home);
-  const r = childProcess.spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', ...args, ...flags], { encoding: 'utf8', env: { ...env, ...stubs.env, HOME: home, NVM_DIR: path.join(home, 'no-nvm'), LEAN_AGENTS_APP_VERSIONS: '{}' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const stubs = stubBin(home, { get: extra.CLAUDE_MCP_GET ?? '' });
+  const noExec = exec || flags.includes('--no-exec') ? [] : ['--no-exec'];
+  // No terminal app is wired: whether Orca or Warp is installed here must not change what a run does.
+  const terminal = args.includes('--terminal') || flags.includes('--terminal') ? [] : ['--terminal', 'none'];
+  const r = childProcess.spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', ...noExec, ...terminal, ...args, ...flags], { encoding: 'utf8', env: { ...stubs.env, ...extra, CLAUDE_MCP_GET: undefined }, stdio: ['ignore', 'pipe', 'pipe'] });
   if (real) assert.ok(fs.existsSync(path.join(home, 'npx.log')) || fs.existsSync(path.join(home, 'npm.log')) || (fs.existsSync(path.join(home, 'claude.log'))), `the run started no stub command\n${r.stdout}${r.stderr}`);
   return r.error ? { status: 1, stdout: '', stderr: String(r.error) } : r;
 };
@@ -95,8 +110,8 @@ const DRY = { env: { OPENCODE: '0' }, args: ['--dry-run'] };
 // with no terminal to wait on, Antigravity, keeps its step this way).
 const PLAN = { env: { OPENCODE: '0' }, args: ['--dry-run', '--no-exec'] };
 
-const base = (home, agents = 'opencode-v2') => {
-  const r = run(home, ['--agents', agents, '--tools', 'rtk,context-mode']);
+const base = (home, agents = 'opencode-v2', { exec = false } = {}) => {
+  const r = run(home, ['--agents', agents, '--tools', 'rtk,context-mode'], { exec });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 };
 
@@ -219,10 +234,10 @@ test('#777 --uninstall undoes each skill and the CLI lean installed, as the reco
     seedPlaywright(home, 'claude,opencode-v2');
     // The seed is lean's own record, with lean's undo; the run replaces it with the no-op's.
     assert.deepEqual(cmds(home, (c) => c.desc === `install ${CLI} ${PINS[CLI].version}`)[0].undo, [['npm', 'uninstall', '-g', '@playwright/cli']], 'lean\'s own record uninstalls the package it installed');
-    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode']);
+    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode'], { exec: true });
     assert.equal(r0.status, 0, r0.stdout + r0.stderr);
     // --uninstall plans its undos and runs them, so a dry run prints the plan and the stubbed no-ops run.
-    const dry = run(home, ['--uninstall', '--dry-run']);
+    const dry = run(home, ['--uninstall', '--dry-run'], { exec: true });
     assert.equal(dry.status, 0, dry.stdout + dry.stderr);
     assert.match(dry.stdout, /undo: install playwright-cli/);
     assert.match(dry.stdout, /undo: playwright-cli skill for claude-code/);
@@ -236,9 +251,9 @@ test('#777 --remove-tools playwright takes the skill of each agent and the share
   try {
     base(home, 'claude,opencode-v2');
     seedPlaywright(home, 'claude,opencode-v2');
-    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode']);
+    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode'], { exec: true });
     assert.equal(r0.status, 0, r0.stdout + r0.stderr);
-    const r = run(home, ['--remove-tools', 'playwright']);
+    const r = run(home, ['--remove-tools', 'playwright'], { exec: true });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /Removed: playwright(\.| )/, 'the tool goes');
     // A removal prints the tool and each undo line, the CLI's among them (the last agent that uses it takes the shared install).
@@ -441,7 +456,7 @@ test('#777 a lean-installed CLI is upgraded when the pin moves, a copy from PATH
     // The pin lean installed earlier: behind the pin in core/pins.json.
     s.pins = { 'playwright-cli': '0.0.1' };
     writeState(home, { ...s, commands: (s.commands ?? []).map((c) => (c.tool === 'playwright' ? { ...c, ok: true } : c)) });
-    const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], UPDATE);
+    const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], { ...UPDATE, exec: true });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, new RegExp(`\\$ npm install -g @playwright/cli@${PINS[CLI].version.replace(/\./g, '\\.')}`), `npm installs the pin again\n${r.stdout}`);
     assert.ok(lines(home, 'npm.log').some((l) => /\|install -g @playwright\/cli@/.test(l)), `and the run starts it\n${lines(home, 'npm.log')}`);
@@ -452,7 +467,7 @@ test('#777 --remove-tools playwright never uninstalls a CLI that was already on 
   const home = sandbox();
   setHome(home);
   try {
-    base(home, 'claude');
+    base(home, 'claude', { exec: true });
     // The record a run makes when `playwright-cli` was already on PATH: no undo, the user's copy.
     const s = readState(home);
     s.options.tools.push('playwright');
@@ -471,7 +486,7 @@ test('#777 --remove-tools playwright takes a VS Code/Cursor MCP entry it owns an
     const home = sandbox();
     setHome(home);
     try {
-      base(home, agent);
+      base(home, agent, { exec: true });
       // A client installed with `playwright` (its entry is the playwright-mcp tool's) and one with `playwright-mcp` directly.
       const s = readState(home);
       s.options.tools = ['rtk', 'context-mode', own ? 'playwright' : 'playwright-mcp'];
@@ -519,6 +534,8 @@ test('#777 the real Playwright check keeps its socket folder short and its npm p
   assert.match(script, /^NPM_CONFIG_PREFIX="\$tmp\/npm-prefix"/m, 'the prefix lives in the temp folder the trap removes, not the user npm prefix');
   assert.match(script, /^export NPM_CONFIG_PREFIX npm_config_cache$/m, 'exported for npm');
   assert.match(script, /trap .*EXIT/, 'and everything is removed on exit');
+  // #777 round 3: the first HOME is made under the trapped folder (TMPDIR is $tmp before `mktemp -d`), so it is not leaked.
+  assert.ok(script.indexOf('export TMPDIR="$tmp"') > 0 && script.indexOf('export TMPDIR="$tmp"') < script.indexOf('HOME="$(mktemp -d)"'), 'HOME is created inside $tmp');
   assert.match(script, /playwright-cli --version/, 'the CLI itself is run');
 });
 
@@ -527,4 +544,145 @@ test('#777 the dependency pins keep one SHA for the pinned tag, and the skill is
   assert.match(PINS[CLI].sha ?? '', /^[0-9a-f]{40}$/, 'playwright-cli carries the commit its tag points at');
   assert.equal(skillSource(CLI), `microsoft/playwright-cli#${PINS[CLI].sha}`);
   assert.ok(!/playwright/.test(skillSource(CLI).split('#')[1]), 'not a tag: the tag can move');
+});
+
+// ---- Round 3 (#862) ------------------------------------------------------------------------------------------------------
+
+// What `claude mcp get playwright` prints for a server whose launch command is `command`.
+const getOutput = (command) => ['playwright:', '  Scope: User', '  Command: npx', `  Args: -y ${command}`, '  Type: stdio'].join('\n');
+const MCP_PIN = `@playwright/mcp@${PINS['playwright-mcp'].version}`;
+const claudeLines = (home, needle) => lines(home, 'claude.log').filter((l) => l.includes(needle));
+
+test('#777 --update (really run) never removes a Claude Code `playwright` server the user customized, and removes lean\'s own', () => {
+  for (const [label, command, removed] of [['unchanged', MCP_PIN, 1], ['customized', 'my-own-playwright', 0]]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, 'claude');
+      const s = readState(home);
+      s.options.tools.push('playwright');
+      // The record lean 2.6.0 saved for the server it added with `claude mcp add`.
+      s.commands.push({ tool: 'playwright', desc: 'playwright MCP server (user scope)', undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']], ok: true });
+      writeState(home, s);
+      const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], { exec: true, env: { OPENCODE: '0', CLAUDE_MCP_GET: getOutput(command) } });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.ok(claudeLines(home, '|mcp get playwright').length > 0, `${label}: the run asked Claude Code which server it has\n${r.stdout}`);
+      assert.equal(claudeLines(home, '|mcp remove').length, removed, `${label}: \`claude mcp remove\` runs only for lean's own server\n${claudeLines(home, '|mcp ')}\n${r.stdout}`);
+      if (!removed) {
+        assert.match(r.stdout, /Kept your existing Playwright MCP server in Claude Code/, 'and the kept server is reported');
+        assert.doesNotMatch(r.stdout, /\] playwright MCP server \(user scope\)/, `the removal is not a step of the run\n${r.stdout}`);
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#777 a Claude Code dry run asks `claude mcp get` nothing, even with no earlier record', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    const r = run(home, ['--agents', 'claude', '--tools', 'playwright', '--dry-run'], { exec: true, env: { OPENCODE: '0', CLAUDE_MCP_GET: getOutput('my-own-playwright') } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(claudeLines(home, '|mcp '), [], `a dry run runs no \`claude mcp\` command\n${r.stdout}`);
+    assert.doesNotMatch(r.stdout, /Kept your existing Playwright MCP server/, 'and reports nothing it did not check');
+    // The same run without --dry-run does look, and reports the user's server (the control: this test can fail).
+    const real = run(home, ['--agents', 'claude', '--tools', 'playwright'], { exec: true, env: { OPENCODE: '0', CLAUDE_MCP_GET: getOutput('my-own-playwright') } });
+    assert.equal(real.status, 0, real.stdout + real.stderr);
+    assert.ok(claudeLines(home, '|mcp get playwright').length > 0, 'a real run asks which server Claude Code has');
+    assert.match(real.stdout, /Kept your existing Playwright MCP server in Claude Code/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// A VS Code chat MCP file as lean wrote it: `entries` are the servers it holds (tagged or not, as 2.6.0 left them), `changed` the
+// ones the user has rewritten since. Returns the file and the state with its record.
+function seedVsCodeMcp(home, s, entries, changed = []) {
+  const file = path.join(home, '.copilot', 'mcp-config.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const seed = JSON.stringify({ servers: { server: { command: ['other'] } } }, null, 2);
+  const applied = entries.map((name) => ({ path: ['servers', name], value: leanServers()[name], mode: 'setIfAbsent', previous: undefined, createdParents: [] }));
+  s.files.push({ path: file, kind: 'json', created: false, backup: null, dirs: [], hash: sha(seed), applied });
+  fs.writeFileSync(file, JSON.stringify({ servers: { server: { command: ['other'] }, ...Object.fromEntries(entries.map((n) => [n, changed.includes(n) ? { command: ['mine'] } : leanServers()[n]])) } }, null, 2));
+  return file;
+}
+const seedBothPlaywright = (home) => {
+  const s = readState(home);
+  s.options.tools = ['rtk', 'context-mode', 'playwright', 'playwright-mcp'];
+  s.pins = { [CLI]: PINS[CLI].version };
+  s.commands.push({ ...cliCommands(['claude'])[0], ok: true }, { ...skillCommand({ agent: 'claude', home }), ok: true });
+  return s;
+};
+
+test('#777 with playwright and playwright-mcp both installed, --remove-tools playwright leaves the MCP entry and the tool playwright-mcp', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'vscode-copilot', { exec: true });
+    const s = seedBothPlaywright(home);
+    const file = seedVsCodeMcp(home, s, ['playwright']);
+    writeState(home, s);
+    const r = run(home, ['--remove-tools', 'playwright'], { exec: true });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /undo: install playwright-cli/, 'the CLI goes');
+    assert.match(r.stdout, /undo: playwright-cli skill for claude-code/, 'and its skill');
+    assert.ok(open(file).servers.playwright, `the playwright-mcp entry stays\n${r.stdout}`);
+    const after = readState(home);
+    assert.deepEqual(after.options.tools.filter((t) => t.startsWith('playwright')), ['playwright-mcp'], 'only playwright-mcp is still a saved tool');
+    assert.ok(JSON.stringify(after.files).includes('"servers","playwright"'), 'and its record stays');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 with playwright and playwright-mcp both installed, --remove-tools playwright-mcp leaves the CLI and the skill', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'vscode-copilot', { exec: true });
+    const s = seedBothPlaywright(home);
+    const file = seedVsCodeMcp(home, s, ['playwright']);
+    writeState(home, s);
+    const r = run(home, ['--remove-tools', 'playwright-mcp'], { exec: true });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /undo: install playwright-cli|undo: playwright-cli skill/, `the CLI and its skill are not undone\n${r.stdout}`);
+    assert.equal(open(file).servers.playwright, undefined, `the MCP entry goes\n${r.stdout}`);
+    const after = readState(home);
+    assert.deepEqual(after.options.tools.filter((t) => t.startsWith('playwright')), ['playwright'], 'only playwright is still a saved tool');
+    assert.ok(after.commands.some((c) => c.installed && c.tool === 'playwright'), 'its CLI record stays');
+    assert.ok(after.commands.some((c) => c.desc === `${CLI} skill for claude-code`), 'and its skill record');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 an MCP edit the user changed keeps its own tool only: playwright-mcp still goes beside it', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'vscode-copilot', { exec: true });
+    const s = readState(home);
+    s.options.tools = ['rtk', 'context-mode', 'serena', 'playwright-mcp'];
+    const file = seedVsCodeMcp(home, s, ['serena', 'playwright'], ['serena']);
+    writeState(home, s);
+    const r = run(home, ['--remove-tools', 'serena,playwright-mcp'], { exec: true });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const servers = open(file).servers;
+    assert.deepEqual(servers.serena, { command: ['mine'] }, 'the user\'s serena entry stays');
+    assert.equal(servers.playwright, undefined, 'the unchanged playwright-mcp entry goes');
+    const tools = readState(home).options.tools;
+    assert.ok(!tools.includes('playwright-mcp'), `playwright-mcp is no longer a saved tool: one kept edit of serena must not block it\n${r.stdout}`);
+    assert.ok(tools.includes('serena'), 'serena stays saved until its own edit is restored');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 --doctor with --tools playwright-mcp checks the OpenCode `playwright` server', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'opencode-v2');
+    run(home, ['--agents', 'opencode-v2', '--tools', 'playwright-mcp']);
+    const st = readState(home);
+    assert.ok(st.options.tools.includes('playwright-mcp') && !st.options.tools.includes('playwright'), 'the install is playwright-mcp alone');
+    const row = (servers) => {
+      const rows = [];
+      doctor({ home, state: st, exec: true, collect: rows, run: (argv) => (argv[0] === 'opencode' && argv[1] === 'debug' ? { ok: true, out: JSON.stringify({ mcp: { servers } }) } : { ok: true, out: '' }) });
+      return rows.find((r) => r.item === 'opencode mcp playwright');
+    };
+    assert.equal(row({ playwright: { type: 'local' } })?.status, 'ok', 'the entry is found in the resolved config');
+    assert.equal(row({})?.status, 'error', 'a missing entry is an error');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

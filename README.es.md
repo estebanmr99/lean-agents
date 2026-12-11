@@ -123,6 +123,7 @@ flowchart LR
   - **RTK:** comprime la salida ruidosa del shell (`git`, test runners, `ls`, logs de build) antes de que llegue al modelo.
   - **Context Mode:** mantiene logs, docs y salidas de comandos grandes en un sandbox indexado fuera de la ventana de contexto. En Windows, OpenCode 2 registra `node.exe` + `cli.mjs` directos con `--agent opencode` en lugar de un shim `.cmd`.
 - **Los skills `lean-update` y `setup-doctor`:** se instalan con cada instalación para cada agente elegido, fijados a la etiqueta del lanzamiento. `setup-doctor` lee `--doctor --json` y propone arreglos exactos; `--uninstall` elimina ambos.
+- **El skill `clean-slate`:** un reinicio guiado que se instala con `setup-doctor`. Inventaria lo que es de lean-agents y lo que es tuyo (`--doctor --json`), pide un sí por grupo, hace copia de los archivos de configuración, elimina lo de lean con `--uninstall` y muestra el diff; nunca toca sesiones, logins ni archivos del proyecto. Ver [skills/clean-slate](skills/clean-slate/SKILL.md).
 - **Herramientas opcionales (`--tools` / `--all-tools`):** `serena` (navegación por símbolos), `playwright` (la CLI de Playwright y su skill para Claude Code, OpenCode 2 y Antigravity) / `playwright-mcp` (el servidor MCP, para el chat de VS Code y Cursor) / `playwright-extension` ([automatización de navegador](docs/browser-extension.md)), `caveman` (respuestas breves), `copilot-usage` (medidor de créditos Copilot en la TUI de OpenCode 2), `dcp` (poda salida vieja), `codeburn` (panel local de gasto, `npx codeburn`), `lean-team` (skill de orquestación), y las experimentales `ponytail`, `i-have-adhd` y `egm`. Cada herramienta, su valor por defecto y sus límites: [Todas las opciones](#todas-las-opciones).
 - **Integraciones de terminal:** `--terminal warp|orca|both|none` conecta Orca y Warp si ya las tienes; `--install-terminal` además instala la app (experimental).
 - **Sesiones en paralelo:** `scripts/parallel.mjs` ejecuta un agente por tarea en worktrees de git aislados ([docs/parallel-sessions.md](docs/parallel-sessions.md)).
@@ -275,6 +276,8 @@ Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está f
   - `claude plugin`: `~/.claude/plugins/` (y entradas de plugin en `~/.claude/settings.json`)
   - `claude mcp add`: `~/.claude.json`
 - Nunca sobrescribe tu `AGENTS.md` ni tu `CLAUDE.md` — agrega un bloque marcado o un import `@`.
+- **Es dueño de lo que instala:** `rtk` y `context-mode` se instalan en sus versiones fijadas (`rtk` con `brew install rtk` en macOS, donde Homebrew no permite elegir versión, o `winget install` del paquete `rtk-ai.rtk` en la versión fijada en Windows). `--uninstall` y `--remove-tools` quitan solo la copia que instaló `lean-agents` en esa ejecución y que aún registra como suya; un `rtk` que ya estaba en el `PATH` (Homebrew, winget, tu propia compilación) se deja como está. `--doctor` avisa cuando alguno va por detrás de su versión fijada, con la solución.
+- **Se instalan si faltan, nunca se quitan:** `gh`, `git`, `uv`, `bun` y el Node de herramientas (nvm, solo si tu Node es demasiado viejo) se instalan solo si faltan, su versión no se impone y `--uninstall` nunca los quita.
 - Nunca pide, lee ni guarda claves de API ni tokens.
 
 </details>

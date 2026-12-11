@@ -242,8 +242,8 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     });
   }
   // A `playwright` server lean never added is the user's: reported so the CLI + skill is not silently doubled. Nothing runs
-  // while planning (--dry-run, --no-exec).
-  if (tools.includes('playwright') && !opts.prior?.length && opts.exec && quiet(['claude', 'mcp', 'get', 'playwright']).ok) console.log(KEPT_CLAUDE_MCP);
+  // while planning (--dry-run, --no-exec): a dry run asks Claude Code nothing.
+  if (tools.includes('playwright') && !opts.prior?.length && opts.exec && !opts.dryRun && quiet(['claude', 'mcp', 'get', 'playwright']).ok) console.log(KEPT_CLAUDE_MCP);
   if (tools.includes('playwright')) {
     const skill = skillCommand({ agent: 'claude', home, prior: opts.prior ?? [] });
     if (skill) commands.push(skill);

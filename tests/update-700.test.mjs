@@ -139,7 +139,7 @@ test('#7 doctor warns when the installed context-mode is behind its pin, and say
     };
     fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: '0.0.1' }));
     const behind = rows(state());
-    assert.ok(behind.some((r) => r.status === 'changed' && r.detail?.includes(`context-mode 0.0.1 behind pin ${pin}`)), JSON.stringify(behind));
+    assert.ok(behind.some((r) => r.status === 'warn' && r.detail?.includes(`context-mode 0.0.1 behind pin ${pin}`)), JSON.stringify(behind));
     assert.ok(!behind.some((r) => r.item === 'pinned versions'));
 
     fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: pin }));
