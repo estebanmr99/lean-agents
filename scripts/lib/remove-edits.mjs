@@ -3,7 +3,10 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { editChanged, editSlotKey } from './fsops.mjs';
+import * as fsops from './fsops.mjs';
+// #846: fsops imports keptEdits back (a cycle), so the bindings are read at call time, after both modules have loaded.
+const editChanged = (...a) => fsops.editChanged(...a);
+const editSlotKey = (...a) => fsops.editSlotKey(...a);
 
 // OpenCode 2 and the Copilot harness: `mcp.servers.<id>`. Antigravity, Copilot and Cursor: `mcpServers.<id>`. VS Code: `servers.<id>`.
 const MCP_PARENTS = [['mcp', 'servers'], ['mcpServers'], ['servers']];
@@ -39,10 +42,17 @@ export function editsToRevert(e, tools, doc) {
 export function keptEdits(chain, doc) {
   if (doc === null) return [];
   const slots = new Map();
-  for (const entry of chain) for (const e of entry.applied ?? []) slots.set(editSlotKey(e), [...(slots.get(editSlotKey(e)) ?? []), e]);
+  // A record with edits is the later say on a slot than an edit-less header of the same file (--update copies one).
+  const said = [...chain].sort((a, b) => (a.applied?.length ? 0 : 1) - (b.applied?.length ? 0 : 1));
+  for (const entry of said) for (const e of entry.applied ?? []) slots.set(editSlotKey(e), [...(slots.get(editSlotKey(e)) ?? []), e]);
   return [...slots.values()].flatMap((list) => {
     const e = list.at(-1);
     const bump = e.mode === 'arrayAdd' && !!e.legacy && Array.isArray(e.previous) && e.previous.includes(e.value);
-    return editChanged(doc, e) && !bump ? [e] : [];
+    // #846: an entry the user replaced after lean wrote it stays, whatever lean filled; only a key lean rewrote over an old
+    // one (the tool's own section) is lean's to take out.
+    if (!editChanged(doc, e) || bump || e.skeleton) return [];
+    // Only the latest record of a superseded slot decides, and the record kept is it alone: an older record of the same slot
+    // must never come back as the newest (install at v1, --update to v2, the user restores v2 -> the v1 record stays out, #846).
+    return [e];
   });
 }

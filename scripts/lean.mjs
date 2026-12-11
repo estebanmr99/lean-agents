@@ -1186,7 +1186,9 @@ async function uninstall(o) {
     const backups = path.join(dir, 'backups');
     if (fs.existsSync(backups)) console.log(redactText(`Backups are kept in ${tilde(backups, o.home)}.`, { home: o.home }));
     console.log('Uninstalled.');
-    for (const e of changed) console.log(`Kept: an entry in ${tilde(e.path, o.home)} (changed after lean wrote it; run --uninstall again once lean's value is back).`);
+    // One line per file, not one per kept record: two kept entries in one file are one kept line (#846).
+    const keptPaths = [...new Set(changed.map((e) => e.path))];
+    for (const p of keptPaths) console.log(`Kept: an entry in ${tilde(p, o.home)} (changed after lean wrote it; run --uninstall again once lean's value is back).`);
     return;
   }
   fs.renameSync(path.join(dir, 'state.json'), path.join(dir, `state.uninstalled-${stamp}.json`));
