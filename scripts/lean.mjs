@@ -559,10 +559,17 @@ function prereqCommands(o, behind = new Set()) {
   for (const t of [...o.tools, ...(o.gh ? ['gh'] : [])]) {
     // #839: an owned tool is installed at its pin unless a copy that lean-agents does not own is already on PATH; its
     // record carries the owner mark, and the undo runs only while state.json still says lean installed it. No tool node
-    // needed (Node above the floor) still owns context-mode: its npm install is the same step, run from the active Node.
+    // needed (Node above the floor) still owns context-mode: the plan is the same step, from the active Node, but a copy
+    // lean-agents did not install on the saved leanNode is reused (`installed`), so a Node switch plans no reinstall.
     if (OWNED.has(t)) {
       const onPath = which(t);
-      const runner = tn ?? { node: process.execPath, npmCli: path.join(path.dirname(process.execPath), 'npm'), dir: null, version: process.versions.node };
+      // With no tool Node, run the npm client this Node ships: the `npm` beside `node` is the Cygwin shell script on
+      // Windows, not a JS file (#839 CI). Falls back to that `npm` only if neither client is found.
+      const runner = tn ?? (() => {
+        const dirs = [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin'), path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin')];
+        const cli = dirs.map((d) => path.join(d, 'npm-cli.js')).find((f) => fs.existsSync(f));
+        return { node: process.execPath, npmCli: cli ?? path.join(path.dirname(process.execPath), 'npm'), dir: null, version: process.versions.node };
+      })();
       const step = t === 'rtk'
         ? ownedToolStep('rtk', { pin: rtkPin(), installed: onPath && !mine(t) ? onPath : null })
         : ownedToolStep('context-mode', { pin: PINS['context-mode'], installed: onPath && !mine(t) ? onPath : null, ...(tn && { run: [[tn.node, tn.npmCli, 'install', '-g', '--prefix', tn.dir, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', '--prefix', tn.dir, 'context-mode']], env: toolEnv(tn) }) });

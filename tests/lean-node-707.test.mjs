@@ -113,38 +113,38 @@ test('item 3: --node <version> moves leanNode and plans removal of old Node tool
   });
 });
 
-test('item 4: state with leanNode 24.11.0 + context-mode installed there, active Node 24.15.0 -> --update --dry-run --no-exec plans no install', () => {
+test('fix 5: --update on another Node keeps a context-mode copy lean-agents does not own (#839)', () => {
   withTempHome((home) => {
     const emptyBin = path.join(home, 'empty-bin');
     fs.mkdirSync(emptyBin, { recursive: true });
     fs.writeFileSync(path.join(emptyBin, 'ps'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     fs.writeFileSync(path.join(emptyBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(emptyBin, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const { nvmDir, nodes } = makeFakeNvm(home, ['24.11.0', '24.15.0']);
     const ctxCli = path.join(nodes['24.11.0'].modules, 'context-mode', 'cli.mjs');
     fs.mkdirSync(path.dirname(ctxCli), { recursive: true });
     fs.writeFileSync(path.join(nodes['24.11.0'].modules, 'context-mode', 'package.json'), JSON.stringify({ version: '2.1.7' }));
     fs.writeFileSync(ctxCli, '');
-
     const stateDir = path.join(home, '.config', 'lean-agents');
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, 'state.json'), JSON.stringify({
-      version: '2.2.0',
-      installedAt: '2026-12-05T00:00:00.000Z',
-      updatedAt: '2026-12-05T00:00:00.000Z',
-      leanNode: { version: '24.11.0', path: nodes['24.11.0'].node },
+      version: '2.2.0', leanNode: { version: '24.11.0', path: nodes['24.11.0'].node },
       pins: { 'context-mode': '2.1.7' },
       options: { agents: ['opencode-v2'], tools: ['rtk', 'context-mode'], privacy: 'standard', network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' }, terminals: [] },
       files: [],
+      // A 2.6.0 record installed nothing lean-agents can take back: the copy on the old Node is the user's.
       commands: [{ tool: 'context-mode', desc: 'install context-mode on Node 24.11.0', ok: true, undo: [] }],
     }));
 
-    const res = runLean(home, ['--update', '--dry-run', '--no-exec', '--json', '--yes'], {
-      NVM_DIR: nvmDir,
-      LEAN_AGENTS_NODE: TOOL_NODE,
-    });
+    const res = runLean(home, ['--update', '--dry-run', '--json', '--yes'], { NVM_DIR: nvmDir, LEAN_AGENTS_NODE: TOOL_NODE });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const plan = JSON.parse(res.stdout);
-    assert.ok(!plan.commands.some((c) => /install context-mode/.test(c.desc)), 'no context-mode install planned');
+    // The active Node has no context-mode yet, so the plan installs one there (lean-agents owns it); it must not replace or
+    // remove the copy on the old Node, which a 2.6.0 record cannot prove lean-agents installed.
+    const install = plan.commands.find((c) => /^install context-mode/.test(c.desc));
+    assert.ok(install, JSON.stringify(plan.commands.map((c) => c.desc)));
+    assert.ok(!install.run.some((a) => a.includes('v24.11.0')), JSON.stringify(install.run));
+    assert.ok(!plan.commands.some((c) => /remove context-mode/.test(c.desc)), JSON.stringify(plan.commands.map((c) => c.desc)));
   });
 });
 

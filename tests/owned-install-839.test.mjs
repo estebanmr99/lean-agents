@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PINS } from '../scripts/lib/pins.mjs';
+import { PINS, npmSpec } from '../scripts/lib/pins.mjs';
 import { ownedToolStep } from '../scripts/lib/owned-tools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,4 +66,22 @@ test('the engine plans rtk through the package manager only, never a shell or a 
     assert.ok(!['bash', 'sh'].includes(a[0]), `${c.desc}: ${a.join(' ')}`);
     assert.ok(!/rtk-aarch64|rtk-x86_64|\.tar\.gz|releases\/download/.test(a.join(' ')), `${c.desc}: ${a.join(' ')}`);
   }
+});
+
+// The CI failure this pins down: with no tool Node, context-mode was installed by running the Node binary on `npm`, which on
+// Windows is the shell script next to `node.exe` (`# This is used by the Node.js installer`), not a JS file.
+test('a context-mode install with no tool Node runs npm-cli.js, never the npm script next to node', () => {
+  const home = tmp('lean-fix1-cm-');
+  const env = { ...process.env, PATH: emptyPath() };
+  const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--profile', 'none'];
+  const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const steps = JSON.parse(r.stdout).commands.filter((c) => c.tool === 'context-mode');
+  const install = steps.find((c) => /^install context-mode/.test(c.desc));
+  assert.ok(install, JSON.stringify(steps.map((c) => c.desc)));
+  const [node, npmCli, verb, ...rest] = install.run[0];
+  assert.match(node, /(^|\/)node(\.exe)?$/, JSON.stringify(install.run[0]));
+  assert.match(npmCli.replace(/\\/g, '/'), /npm-cli\.js$/, install.run[0].join(' '));
+  assert.equal(verb, 'install');
+  assert.ok(rest.includes(npmSpec('context-mode')));
 });
