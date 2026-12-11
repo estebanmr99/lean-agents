@@ -21,6 +21,7 @@ $machineNoProxy = [Environment]::GetEnvironmentVariable('NO_PROXY', 'Machine')
 $saveProfile = $env:USERPROFILE
 $saveLocalAppData = $env:LOCALAPPDATA
 $savePath = $env:Path
+$saveXdg = $env:XDG_CONFIG_HOME
 $appdir = $null
 
 function Get-OrcaVersion {
@@ -90,6 +91,7 @@ try {
   $env:USERPROFILE = $appdir
   $env:HOME = $appdir
   $env:APPDATA = "$appdir\AppData\Roaming"
+  $env:XDG_CONFIG_HOME = "$appdir\.config"
   $env:LOCALAPPDATA = "$appdir\AppData\Local"
   $orcaPin = (Get-Content "$repo\core\pins.json" -Raw | ConvertFrom-Json).pins.'orca-app'.version
   # One release behind the pin: enough for --update to move it.
@@ -139,6 +141,7 @@ try {
     }
   }
   $env:Path = $savePath
+  $env:XDG_CONFIG_HOME = $saveXdg
   foreach ($n in $names) { Write-UserEnv $n $saved[$n] }
   $env:USERPROFILE = $saveProfile
   $env:LOCALAPPDATA = $saveLocalAppData
