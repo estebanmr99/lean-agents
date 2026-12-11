@@ -36,9 +36,10 @@ test('#475: tricky arguments reach the child unchanged (a .cmd shim on Windows, 
   fs.writeFileSync(js, 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   let bin;
   if (process.platform === 'win32') {
-    // The temp folder name is spliced in: there is no %~dp0 to keep, a batch file re-parses the line either way.
+    // The folder names are spliced in: a batch file re-parses the line either way, and cmd.exe cannot start a program under a
+    // folder with a space. No `%~dp0` expansion then: no `@`, which a cmd.exe script arg would read as a parameter list.
     bin = path.join(dir, 'echo.cmd');
-    fs.writeFileSync(bin, `@"${process.execPath}" "${js}" %*\r\n`);
+    fs.writeFileSync(bin, `"${process.execPath}" "${js}" %*\r\n`);
   } else { bin = path.join(dir, 'echo'); fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 }); }
   const r = quiet([bin, ...TRICKY]);
   assert.equal(r.ok, true, r.out);
