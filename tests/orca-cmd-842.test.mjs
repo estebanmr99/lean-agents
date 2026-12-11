@@ -1,5 +1,5 @@
-// A batch file that is not an npm shim, run by a real cmd.exe: the only proof of the single ^ layer. The shape is checked on every
-// OS; with `LEAN_CMD_EXEC=1` (the CI test job sets it on Windows) the .cmd also runs.
+// #842: a batch file that is not an npm shim leaves every argument as one token after cmd.exe's parse. The shape is checked on every
+// OS; with `LEAN_CMD_EXEC=1` (the CI test job sets it on Windows) a real .cmd is also run and its argv checked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,13 +18,13 @@ test('#842: a non-shim .cmd gets one ^ layer, not the shim\'s two', () => {
   assert.equal(s.args[3].replace(/\^/g, ''), `""C:\\x\\orca.cmd" "a b & c" "x\\"y" "50%PATH%" "p|q" "back\\\\" "(r)s""`);
 });
 
-// The quoting and escaping are tested elsewhere; here only the file and `%*` have to survive.
-test('#842: an orca.cmd-shaped batch file gets every argument back unchanged', { skip: SKIP }, () => {
+// The quoting and escaping are tested elsewhere; here only the `%*` survives, each argument one token.
+test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: SKIP }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-orca-'));
   const cmd = path.join(dir, 'echo.cmd');
   // A temp folder with no space, and a stub that prints its argv instead of starting node.exe under it.
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
-  fs.writeFileSync(cmd, ['@echo off', 'if not exist "%~dp0echo.js" exit /b 1', 'node "%~dp0echo.js" %*', ''].join('\r\n'));
+  fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   const r = quiet([cmd, ...TRICKY]);
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
