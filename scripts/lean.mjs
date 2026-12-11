@@ -1383,10 +1383,11 @@ async function removeTools(o) {
   // other record keeps the undo it saved and a failed lean-skill undo stays as saved.
   // #777: the `playwright` CLI is one global install shared by every agent: removing the tool removes it, `playwright-mcp` never does.
   // A record with no undo (the CLI that was already on PATH) runs nothing: lean did not install it, so it stays on the machine.
-  // #843: removing `playwright` while `playwright-extension` stays keeps the CLI and the Claude Code/Antigravity skills the
-  // extension attaches with; their records pass to `playwright-extension`, so removing it later takes them out.
-  const handover = removable.includes('playwright') && !removable.includes('playwright-extension') && saved.includes('playwright-extension') && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a))
-    ? (S.commands ?? []).filter((c) => c.tool === 'playwright' && (c.source === PACKAGE || EXT_AGENTS.includes(c.agent))) : [];
+  // #843: the CLI + skill serve `playwright` and, for Claude Code and Antigravity, `playwright-extension`. Removing one while the
+  // other stays keeps them and retags the records to the one that stays, whichever tag an earlier run left on them.
+  const pwKeep = removable.includes('playwright-extension') && !removable.includes('playwright') && saved.includes('playwright') ? 'playwright'
+    : removable.includes('playwright') && !removable.includes('playwright-extension') && saved.includes('playwright-extension') && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null;
+  const handover = pwKeep ? (S.commands ?? []).filter((c) => c.tool === (pwKeep === 'playwright' ? 'playwright-extension' : 'playwright') && (c.source === PACKAGE || EXT_AGENTS.includes(c.agent))) : [];
   const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S) && !handover.includes(c));
   const cmds = owned.map(undoAll(o.home));
   // A CLI install with no undo (copied from PATH) goes as a record only, with the tool that recorded it (#843: playwright-extension too).
@@ -1468,7 +1469,7 @@ async function removeTools(o) {
     options: { ...S.options, tools: saved.filter((t) => !removed.has(t) && !userCopy.includes(t)) },
     files: [...nextFiles, ...keptFiles],
     // #777: a CLI install with no undo (copied from PATH) is dropped with the tool: nothing leaned on its package.
-    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c) && !(cliCopied && !handover.includes(c) && c.source && !c.undo?.length && (removable.includes('playwright') || c.tool === 'playwright-extension'))).map((c) => (handover.includes(c) ? { ...c, tool: 'playwright-extension' } : c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c) && !(cliCopied && !handover.includes(c) && c.source && !c.undo?.length && (c.tool ? removable.includes(c.tool) : removable.includes('playwright')))).map((c) => (handover.includes(c) ? { ...c, tool: pwKeep } : c)), ...keepCmds],
   };
   writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
   if (failed) {
