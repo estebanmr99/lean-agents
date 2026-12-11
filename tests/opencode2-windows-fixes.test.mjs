@@ -130,6 +130,6 @@ test('doctor flags invalid --agent id, Windows bare npx, leftover 1.x plugins on
   assert.ok(rows.some((r) => r.item === 'leftover plugin orca-status-tui-shim.js' && r.status === 'changed'), 'leftover orca shim on disk flagged');
   assert.ok(rows.some((r) => r.item === 'OpenCode rtk.ts' && r.status === 'error'), '1.x-only rtk.ts flagged');
   assert.ok(rows.some((r) => r.item === 'OpenCode subagent models' && r.status === 'changed' && /explore/.test(r.detail)), 'missing subagent model flagged');
-  assert.ok(rows.some((r) => r.item === 'OpenCode leftover gsd agents' && r.status === 'changed' && /1 gsd-\*\.md/.test(r.detail)), 'leftover gsd agents flagged');
+  assert.ok(rows.some((r) => r.item === 'OpenCode leftover open-gsd-core agents' && r.status === 'changed' && /1 gsd-\*\.md/.test(r.detail)), 'leftover gsd agents flagged');
   fs.rmSync(home, { recursive: true, force: true });
 });
