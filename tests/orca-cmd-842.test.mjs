@@ -25,9 +25,9 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   // A temp folder with no space, and a stub that prints its argv instead of starting node.exe under it.
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
-  const W = process.env.LEAN_DEBUG ? ['a b', 'x"y', 'p|q'] : TRICKY;
+  const W = process.env.LEAN_DEBUG ? [...TRICKY, "50%PATH%", "back\\"] : TRICKY;
   const r = quiet([cmd, ...W]);
-  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(fs.readFileSync(cmd, 'utf8')), JSON.stringify(W), JSON.stringify(r.out), JSON.stringify(Object.keys(process.env).filter((k) => /^(PATH|PATHEXT|ComSpec|COMSPEC)$/i.test(k)).map((k) => [k, process.env[k]])));
+  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(W), JSON.stringify(r.out), JSON.stringify(Object.keys(process.env).filter((k) => /^(PATHEXT|ComSpec)$/i.test(k)).map((k) => [k, process.env[k]])));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
