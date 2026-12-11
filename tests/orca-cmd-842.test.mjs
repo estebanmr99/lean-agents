@@ -29,11 +29,13 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
   const base = { PATH: process.env.PATH };
   const r = quiet([cmd, ...TRICKY], 30000, base);
-  const same = quiet([cmd, ...TRICKY], 30000, base);
-  const plain = (argv) => ({ encoding: 'utf8', env: { ...process.env }, windowsVerbatimArguments: true, timeout: 30000 });
-  const direct = spawnSync(spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).file, spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).args, plain());
-  const one = quiet([cmd, 'p|q'], 30000, base);
-  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(same.status), JSON.stringify(one.status), JSON.stringify(one.out), JSON.stringify(direct.status), JSON.stringify(String(direct.stdout) + String(direct.stderr)).slice(0, 400));
+  const pairs = [];
+  for (let i = 0; i < TRICKY.length; i++) for (let j = 0; j < TRICKY.length; j++) if (i !== j) pairs.push([i, j, quiet([cmd, TRICKY[i], TRICKY[j]], 30000, base).status]);
+  const three = [];
+  for (let i = 0; i < TRICKY.length; i++) for (let j = 0; j < TRICKY.length; j++) for (let k = 0; k < TRICKY.length; k++) {
+    if (new Set([i, j, k]).size === 3) three.push([i, j, k, quiet([cmd, TRICKY[i], TRICKY[j], TRICKY[k]], 30000, base).status]);
+  }
+  console.error('DIAG', JSON.stringify(pairs.filter((x) => x[2] !== 0)), JSON.stringify(three.filter((x) => x[3] !== 0).slice(0, 40)), JSON.stringify(r.status));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
