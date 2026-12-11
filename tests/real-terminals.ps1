@@ -92,6 +92,7 @@ try {
   $env:HOME = $appdir
   $env:APPDATA = "$appdir\AppData\Roaming"
   $env:XDG_CONFIG_HOME = "$appdir\.config"
+  $env:COPILOT_HOME = "$appdir\.copilot"
   $env:LOCALAPPDATA = "$appdir\AppData\Local"
   $orcaPin = (Get-Content "$repo\core\pins.json" -Raw | ConvertFrom-Json).pins.'orca-app'.version
   # One release behind the pin: enough for --update to move it.
