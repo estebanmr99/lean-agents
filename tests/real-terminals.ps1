@@ -22,6 +22,7 @@ $saveProfile = $env:USERPROFILE
 $saveLocalAppData = $env:LOCALAPPDATA
 $savePath = $env:Path
 $saveXdg = $env:XDG_CONFIG_HOME
+$saveCopilotHome = $env:COPILOT_HOME
 $appdir = $null
 
 function Get-OrcaVersion {
@@ -143,6 +144,7 @@ try {
   }
   $env:Path = $savePath
   $env:XDG_CONFIG_HOME = $saveXdg
+  $env:COPILOT_HOME = $saveCopilotHome
   foreach ($n in $names) { Write-UserEnv $n $saved[$n] }
   $env:USERPROFILE = $saveProfile
   $env:LOCALAPPDATA = $saveLocalAppData
