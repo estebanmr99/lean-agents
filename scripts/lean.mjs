@@ -560,23 +560,18 @@ function prereqCommands(o, behind = new Set()) {
     // like any prereq already there (`bin`, or `skipIfExists` on the tool Node) unless its pin moved.
     if (OWNED.has(t)) {
       if (which(t) && !mine(t)) continue;
-      // With no tool Node, run the npm client this Node ships: the `npm` beside `node` is the Cygwin shell script on
-      // Windows, not a JS file (#839 CI). Falls back to that `npm` only if neither client is found.
-      const runner = tn ?? (() => {
-        const dirs = [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin'), path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin')];
-        const cli = dirs.map((d) => path.join(d, 'npm-cli.js')).find((f) => fs.existsSync(f));
-        return { node: process.execPath, npmCli: cli ?? path.join(path.dirname(process.execPath), 'npm'), dir: null, version: process.versions.node };
-      })();
+      // The rtk step comes from the package manager; context-mode is the tool Node's own npm (skipped while its package.json is
+      // there), or `npm` on PATH when the active Node is already above the floor. Both are undone only while lean owns them.
       const step = t === 'rtk'
         ? ownedToolStep('rtk', { pin: rtkPin() })
-        : ownedToolStep('context-mode', { pin: PINS['context-mode'], ...(tn && { run: [[tn.node, tn.npmCli, 'install', '-g', '--prefix', tn.dir, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', '--prefix', tn.dir, 'context-mode']], env: toolEnv(tn) }) });
-      const flag = step.oc && oc ? { opencode: true } : {};
-      if (step.manual) { out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...flag }); continue; }
+        : tn
+          ? { tool: t, owner: 'lean', oc: true, desc: `install context-mode on Node ${tn.version}`, run: [[tn.node, tn.npmCli, 'install', '-g', '--prefix', tn.dir, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', '--prefix', tn.dir, 'context-mode']], skipIfExists: path.join(tn.modules, 'context-mode', 'package.json'), env: toolEnv(tn) }
+          : { tool: t, owner: 'lean', oc: true, desc: 'install context-mode', run: [['npm', 'install', '-g', npmSpec('context-mode')]], undo: [['npm', 'uninstall', '-g', 'context-mode']] };
+      const { oc: loadedByOpenCode, ...plain } = step;
+      if (step.manual) { out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...(loadedByOpenCode && oc && { opencode: true }) }); continue; }
       // The reinstall at a moved pin takes the place of the record it follows: one lean-owned copy per tool.
       const replaces = prior.find((r) => r.ok && ownsTool({ commands: [r] }, t));
-      const base = { ...step, ...flag, bin: t, ...(replaces && { replaces }) };
-      if (step.run) out.push({ ...base, ...(tn && t === 'context-mode' && { skipIfExists: path.join(tn.modules, 'context-mode', 'package.json') }) });
-      else out.push({ ...base, desc: `install context-mode on Node ${runner.version}`, run: [[runner.node, runner.npmCli, 'install', '-g', npmSpec('context-mode')]], undo: [[runner.node, runner.npmCli, 'uninstall', '-g', 'context-mode']] });
+      out.push({ ...plain, bin: t, ...(loadedByOpenCode && oc && { opencode: true }), ...(replaces && { replaces }) });
       continue;
     }
     const p = prereqFor(t, pm);

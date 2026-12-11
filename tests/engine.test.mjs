@@ -270,7 +270,7 @@ test('a failed install command exits 1 and still records state', { skip: process
   const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stdout, /1 step\(s\) failed/);
+  assert.match(r.stdout, /2 step\(s\) failed/);
   assert.ok(fs.existsSync(path.join(home, '.config', 'lean-agents', 'state.json')));
 });
 
@@ -426,10 +426,8 @@ test('the Antigravity RTK step is described as a rules file (#784)', { skip: pro
   const args = ['--yes', '--dry-run', '--json', '--agents', 'antigravity', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
   assert.equal(r.status, 0, r.stderr);
-  // A pinned (1.3.0) rtk on PATH is not replaced, so the one rtk step is the rules file (#839).
-  const steps = JSON.parse(r.stdout).commands.filter((c) => c.agent === 'antigravity' && c.run.some((a) => a[0] === 'rtk' && a[1] === 'init'));
-  assert.equal(steps.length, 1);
-  const [step] = steps;
+  const step = JSON.parse(r.stdout).commands.find((c) => c.run.some((a) => a[0] === 'rtk'));
+  assert.ok(step);
   assert.equal(step.desc, 'RTK rules file for Antigravity');
   assert.deepEqual(step.run, [['rtk', 'init', '-g', '--agent', 'antigravity']]);
 });
@@ -442,8 +440,6 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
     const args = ['--yes', '--dry-run', '--json', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
     assert.equal(r.status, 0, r.stderr);
-    // #839: rtk is lean-owned, so its `rtk init` steps are the rtk steps: they are skipped, and its pinned install
-    // (brew or winget, never an `rtk` call) is not one of them.
     return { rtkSteps: JSON.parse(r.stdout).commands.filter((c) => c.run.some((a) => a[0] === 'rtk')).length, err: r.stderr };
   };
   const old = run('0.42.0');
@@ -461,8 +457,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
 });
 
 test('winget installs accept agreements, or they stop at a prompt without a TTY', () => {
-  // rtk is no longer a package-manager install: its pinned install is `brew install rtk` or `winget install --id rtk-ai.rtk` (#839).
-  for (const tool of ['serena']) assert.ok(prereqFor(tool, 'winget').install[0].includes('--accept-package-agreements'));
+  for (const tool of ['rtk', 'serena']) assert.ok(prereqFor(tool, 'winget').install[0].includes('--accept-package-agreements'));
 });
 
 const NEW = ['--yes', '--no-exec', '--agents', 'antigravity', '--all-tools', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'];

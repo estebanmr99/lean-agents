@@ -9,12 +9,13 @@ import { which } from './system.mjs';
 export const UNOWNED_NOTE = 'gh, git, uv, bun and the tool Node are installed only if missing and never removed: their version is not enforced';
 export const OWNED_TOOLS = ['rtk', 'context-mode'];
 
-// True while state.json says lean-agents installed this tool: its install record carries the owner mark this engine writes
-// and an undo to run. A 2.6.0 record (undo: [], no owner) and a missing one read as not owned, so their undo never runs.
+// True while state.json says lean-agents installed this tool: its install record has an undo to run and is not marked
+// `owner: 'user'` (a 2.6.0 context-mode record has an undo and no mark: lean ran it). A 2.6.0 rtk record (undo: []) and a
+// missing one read as not owned, so their undo never runs.
 // `usable` (used by --uninstall) also requires the record to follow the `remove install` step of a moved pin, if any.
 export const ownsTool = (state, tool, { usable = false } = {}) => {
   const cmds = Array.isArray(state?.commands) ? state.commands : [];
-  return cmds.some((c, i) => c && c.ok !== false && c.owner === 'lean' && c.tool === tool
+  return cmds.some((c, i) => c && c.ok !== false && (c.owner ?? 'lean') === 'lean' && c.tool === tool
     && Array.isArray(c.undo) && c.undo.length > 0 && /^install /.test(c.desc ?? '')
     && (!usable || !/^remove install /.test(cmds[i - 1]?.desc ?? '')));
 };

@@ -32,14 +32,8 @@ done
 if [ -n "$alt_bin" ]; then
   # A new shell would have the installers' folders on PATH (rc block).
   PATH="$alt_bin:$HOME/.local/bin:$HOME/.opencode/bin:$PATH" node "$repo/scripts/lean.mjs" --home "$HOME" --update --yes </dev/null > "$HOME/update2.txt" 2>&1
-  # A planned step may print "already there, skipped"; any other install line is a reinstall. The switch must not reinstall
-  # a tool on the alternate Node itself. context-mode is the exception: with no copy on the alternate, --update installs it
-  # under the Node the engine picks, so a context-mode step whose argv names the alternate is the reinstall to catch.
-  reinstall="$(awk -v alt="$alt_bin" '
-    /^[ -]*install (claude|opencode-v2)/ && !/already there, skipped/ { print; next }
-    /^[ -]*install context-mode/ && !/already there, skipped/ { line = $0; getline nxt; if (nxt ~ "\\$ " alt "/node ") print line }' "$HOME/update2.txt")"
-  if [ -n "$reinstall" ]; then
-    printf '%s\n' "$reinstall" >&2
+  # A planned step may print "already there, skipped"; any other install line is a reinstall.
+  if grep -E 'install claude|install opencode-v2|install context-mode' "$HOME/update2.txt" | grep -v 'already there, skipped' | grep -q .; then
     cat "$HOME/update2.txt" >&2; echo "FAIL  Node switch planned a new install" >&2; exit 1
   fi
   echo "ok    Node switch ($cur_node -> $("$alt_bin/node" -v)) ran no new install"

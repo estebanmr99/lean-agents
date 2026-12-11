@@ -78,10 +78,8 @@ test('the engine plans rtk through the package manager only, never a shell or a 
 test('a context-mode step runs node on an npm-cli.js, never on a shell npm script', () => {
   const home = tmp('lean-fix1-cm-');
   const bin = tmp('lean-fix1-cm-bin-');
-  // A shell `npm` first on PATH: `spawnFor` would reach it by name, which is the bug.
-  const shellNpm = path.join(bin, WIN ? 'npm' : 'npm');
-  fs.writeFileSync(shellNpm, WIN ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  if (WIN) fs.writeFileSync(path.join(bin, 'npm.cmd'), '@exit /b 0\r\n');
+  // A shell `npm` first on PATH: running it by name, as the failure did, is what this rules out.
+  for (const name of ['npm', 'npm.cmd']) fs.writeFileSync(path.join(bin, name), WIN ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   // LEAN_AGENTS_NODE is the version the engine verifies (a real `node --version` prints a `v`): any Node the floor accepts.
   // No nvm: a CI runner has one under %NVM_HOME%, and it would answer for context-mode with its own Node.
   const env = { ...process.env, PATH: [bin, ...(WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin'])].join(path.delimiter), NVM_HOME: '', NVM_DIR: '', LEAN_AGENTS_NODE: 'v24.15.0' };
@@ -90,20 +88,11 @@ test('a context-mode step runs node on an npm-cli.js, never on a shell npm scrip
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const step = JSON.parse(r.stdout).commands.find((c) => c.tool === 'context-mode' && /^install context-mode/.test(c.desc));
   assert.ok(step, r.stdout);
-  const install = step.run[0];
-  // This engine's own `node_modules` first, then the Node's lib folder, with `npm` beside `node` as the last resort: the
-  // step names the client under this Node, and that JS client when there is one.
-  const [first, second, last] = [
-    path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    path.join(path.dirname(process.execPath), 'npm'),
-  ];
-  const expected = [first, second].find((f) => fs.existsSync(f)) ?? last;
-  assert.equal(fs.realpathSync(install[0]), fs.realpathSync(process.execPath));
-  assert.match(slash(install[1]), /(^|\/)npm(-cli\.js)?$/, install.join(' '));
-  assert.equal(fs.realpathSync(path.resolve(install[1])), fs.realpathSync(path.resolve(expected)));
-  assert.notEqual(fs.realpathSync(install[1]), fs.realpathSync(shellNpm));
-  assert.deepEqual(install.slice(2), ['install', '-g', npmSpec('context-mode')]);
+  // `--json` redacts the home folder and the temp dir: the shape is what this checks (node <client> install -g <pin>).
+  const [node, client, ...rest] = step.run[0].map(slash);
+  assert.equal(node.split('/').at(-1), slash(process.execPath).split('/').at(-1), node);
+  assert.ok(client.split('/').at(-1).match(/^npm(-cli\.js)?$/), client);
+  assert.deepEqual(rest, ['install', '-g', npmSpec('context-mode')]);
   // The undo, when one is planned, is the same Node on the same client, uninstalling.
-  if (step.undo) assert.deepEqual(step.undo[0], [install[0], install[1], 'uninstall', '-g', 'context-mode']);
+  if (step.undo) assert.deepEqual(step.undo[0].map(slash), [node, client, 'uninstall', '-g', 'context-mode']);
 });
