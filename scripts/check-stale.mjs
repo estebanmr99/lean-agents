@@ -62,7 +62,8 @@ export function scan(files, read = (file) => fs.readFileSync(file, 'utf8')) {
 export function trackedFiles(root = process.cwd()) {
   const r = spawnSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' });
   if (r.error || r.status !== 0) throw new Error(`git ls-files failed: ${r.error?.message || r.stderr}`);
-  return r.stdout.split('\n').filter((f) => EXTS.includes(path.extname(f)));
+  // A tracked file deleted but not staged (changelog.mjs removes changes/*.md) is in ls-files, not on disk.
+  return r.stdout.split('\n').filter((f) => EXTS.includes(path.extname(f)) && fs.existsSync(path.join(root, f)));
 }
 
 export function check(root = process.cwd(), gitRoot = root, read = (p) => fs.readFileSync(path.join(root, p), 'utf8'), list = (dir) => trackedFiles(dir)) {
