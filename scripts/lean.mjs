@@ -50,6 +50,8 @@ const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'curso
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
 
 const MINIMAL_TOOLS = ['rtk', 'context-mode'];
+// The object a client keeps its MCP servers under; its child key is the server name (OpenCode 2's `mcp.servers.playwright`).
+const MCP_PARENTS = ['servers', 'mcpServers', 'mcp'];
 const OPTIONAL_TOOLS = ['serena', 'playwright', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
 // Experimental: no real-binary CI proof for every agent yet, so --all-tools leaves them out; --tools and the menu still offer them.
 const EXPERIMENTAL_TOOLS = ['ponytail', 'i-have-adhd', 'egm'];
@@ -1202,8 +1204,14 @@ async function removeTools(o) {
   const matchCmd = (c, t) => c.tool === t || (!c.tool && !c.customMcp && !c.customSkill && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
   const filesFor = (t) => (S.files ?? []).filter((f) => f.tool === t);
   const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && c.undo?.length);
+  // #840: 2.6.0 saved MCP edits untagged; the server key under `mcp.servers`/`mcpServers`/`servers` names the tool.
+  const serverOf = (e) => (MCP_PARENTS.includes(e.path?.[e.path.length - 2]) ? e.path.at(-1) : null);
+  const editTool = (e) => e.tool ?? serverOf(e);
+  // A team server named after a tool (no tag, customMcp set) is not a tool's entry; one tool's edit under another's key
+  // (opencode's version repair of context-mode) is picked only by the key.
+  const editableIn = (f) => (e) => (f.customMcp && !e.tool ? null : editTool(e));
   // Edits a tool made inside a JSON file it shares with others (opencode.jsonc plugins): reverted one by one.
-  const editsFor = (t) => (S.files ?? []).filter((f) => f.kind === 'json' && f.tool !== t && f.applied?.some((e) => e.tool === t));
+  const editsFor = (t) => (S.files ?? []).filter((f) => f.kind === 'json' && f.tool !== t && f.applied?.some((e) => editTool(e) === t));
 
   const removable = [];
   for (const t of present) {
@@ -1214,7 +1222,7 @@ async function removeTools(o) {
   if (!removable.length) return console.log('Nothing to remove.');
 
   const files = (S.files ?? []).filter((f) => removable.includes(f.tool));
-  const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(e.tool)));
+  const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(editTool(e))));
   const sharedPaths = new Set(shared.map((f) => f.path));
   for (const fp of sharedPaths) {
     const blocked = unsafe(fp, writeRoots(o));
@@ -1226,7 +1234,7 @@ async function removeTools(o) {
   }
   const cmds = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length);
   console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${cmds.length} commands)`);
-  for (const f of shared) console.log(`  - edit: ${tilde(f.path, o.home)} (${f.applied.filter((e) => removable.includes(e.tool)).map((e) => e.value).join(', ')})`);
+  for (const f of shared) console.log(`  - edit: ${tilde(f.path, o.home)} (${f.applied.filter((e) => removable.includes(editTool(e))).map((e) => e.path.join('.')).join(', ')})`);
   for (const c of cmds) {
     console.log(`  - undo: ${c.desc}`);
     for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
@@ -1273,7 +1281,7 @@ async function removeTools(o) {
   const reverting = removable.filter((t) => !failedTools.has(t));
   for (const fp of sharedPaths) {
     if (!fs.existsSync(fp)) continue;
-    kept = revertToolEdits(kept, fp, reverting, { roots: writeRoots(o), backupDir, home: o.home });
+    kept = revertToolEdits(kept, fp, reverting, { toolOf: editableIn, roots: writeRoots(o), backupDir, home: o.home });
     const chain = kept.filter((f) => f.path === fp);
     const dropped = chain.filter((f) => f.kind === 'json' && reverting.includes(f.tool) && !(f.applied ?? []).length);
     kept = kept.filter((f) => !dropped.includes(f));

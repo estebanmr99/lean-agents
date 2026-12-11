@@ -55,7 +55,8 @@ export function vscodeUserDirs(home) {
 
 export function vscodeServers(core, tools) {
   return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
-    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy);
+    // #840: the edit is recorded with its tool, so --remove-tools can take this server out on its own.
+    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy, false, core);
   });
 }
 
@@ -96,6 +97,7 @@ export function copilotHarnessServers(core, tools, home) {
       mode: e.mode,
       legacy: e.legacy?.map(legacy),
       restorePrevious: e.restorePrevious,
+      tool: e.tool,
     };
   });
 }
