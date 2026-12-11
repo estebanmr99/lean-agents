@@ -154,7 +154,8 @@ export function privateDir(dir, stop) {
   }
 }
 
-function getAt(text, keyPath) {
+// Exported for lib/remove-edits.mjs: is the value lean recorded still at this key path?
+export function getAt(text, keyPath) {
   const tree = parseTree(text);
   if (!tree) return undefined;
   const node = findNodeAtLocation(tree, keyPath);
@@ -607,14 +608,13 @@ export function retireOwned(entries, names, keyPaths = []) {
 
 // --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
 // entry's backup is the file as the entry before it left it, so the edits come out of those backups too and every hash moves with
-// its stage: doctor stays quiet and --uninstall still restores the user's original byte for byte. Returns the updated entries.
-export function revertToolEdits(entries, file, tools, { toolOf = () => (a) => a.tool, roots = [], backupDir = null, home = null } = {}) {
-  // The tool an edit belongs to can depend on the state entry around it (#840: a team-recorded file's untagged edits).
-  const oursIn = (e) => { const tool = toolOf(e); return (a) => tools.includes(tool(a)); };
-  const isOurs = oursIn(null);
+// its stage: doctor stays quiet and --uninstall still restores the user's original byte for byte. `toolOf` is the --remove-tools
+// resolver (lib/remove-edits.mjs). Returns the updated entries.
+export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, roots = [], backupDir = null, home = null } = {}) {
+  const isOurs = (a) => tools.includes(toolOf(a));
   const chain = entries.filter((e) => e.path === file);
   const now = read(file);
-  if (now === null || !chain.length) return entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !oursIn(e)(a)) } : e));
+  if (now === null || !chain.length) return entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) } : e));
   const blocked = unsafe(file, roots);
   if (blocked) throw new Error(`refusing to write ${file}: ${blocked}`);
   // The file as chain[i] left it: the next readable backup, minus the edits written after i. A backup-less entry (a file we created) is
@@ -628,10 +628,10 @@ export function revertToolEdits(entries, file, tools, { toolOf = () => (a) => a.
   };
   // Entry i's stage holds only the edits of entries 0..i: reverting later ones on it would touch keys the user may have since changed.
   const stages = chain.map((_, i) => stageAfter(i));
-  const texts = chain.map((_, i) => revertJsonEdits(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter(oursIn(x)))));
+  const texts = chain.map((_, i) => revertJsonEdits(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter(isOurs))));
   const updated = new Map();
   chain.forEach((e, i) => {
-    const next = { ...e, applied: (e.applied ?? []).filter((a) => !oursIn(e)(a)) };
+    const next = { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) };
     if (sha(stages[i]) === e.hash) next.hash = sha(texts[i]);
     const u = e.userHash && Array.isArray(e.ignore) && e.ignore.every((x) => Array.isArray(x?.path)) && userHash(stages[i], e.ignore) === e.userHash && userHash(texts[i], e.ignore);
     if (u) next.userHash = u;

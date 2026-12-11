@@ -1,4 +1,5 @@
-// #840: --remove-tools must take a tool's MCP entry out of every shared agent config it wrote (untagged edits in 2.6.0).
+// #840: --remove-tools must take a tool's MCP entry out of every shared agent config it wrote, including the untagged edits of a
+// 2.6.0 state, and leave every server it does not own (the user's, a team's) where it is.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,6 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
+import { editTool } from '../scripts/lib/remove-edits.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -24,32 +27,46 @@ const run = (home, args) => {
 };
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 const read = (p) => parse(fs.readFileSync(p, 'utf8'), [], { allowTrailingComma: true });
+const get = (doc, keys) => keys.reduce((o, k) => o?.[k], doc);
 
 const agents = ['claude', 'opencode-v2', 'antigravity', 'vscode-copilot'];
-// The key each agent's adapter writes a server under.
-const shared = (home) => [
-  { file: path.join(home, '.config', 'opencode', 'opencode.jsonc'), keys: ['mcp', 'servers'], own: true },
-  { file: path.join(home, '.gemini', 'config', 'mcp_config.json'), keys: ['mcpServers'] },
-  { file: path.join(home, 'Library', 'Application Support', 'Code', 'User', 'mcp.json'), keys: ['servers'] },
-  { file: path.join(home, '.copilot', 'mcp-config.json'), keys: ['mcpServers'] },
-].filter((f) => fs.existsSync(f.file));
+// The shared configs each agent writes, with the path its server object lives at. The VS Code dir comes from the engine's own
+// helper, so the test reads and checks the file this platform actually writes (macOS and Windows), never a filtered-out nothing.
+const shared = (home) => [['opencode-v2', path.join(home, '.config', 'opencode', 'opencode.jsonc'), ['mcp', 'servers']],
+  ['antigravity', path.join(home, '.gemini', 'config', 'mcp_config.json'), ['mcpServers']],
+  ['vscode-copilot', path.join(vscodeUserDir(home), 'mcp.json'), ['servers']],
+  ['vscode-copilot', path.join(home, '.copilot', 'mcp-config.json'), ['mcpServers']]]
+  .map(([agent, file, keys]) => ({ agent, file, keys, own: agent === 'opencode-v2' }));
+// `jira` is written into the OpenCode file by the user (`jira-mine`) and into the others by lean as a team server (2.6.0 recorded
+// no tool tag for it). Neither belongs to a tool, so both must survive `--remove-tools playwright`.
+const TEAM = [{ name: 'jira', command: 'jira-mcp', args: ['--stdio'] }];
 
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-rm-mcp-'));
-  // A real OpenCode file with the user's own key and comment, so removal is checked against what was there before.
+  // A real OpenCode file with the user's own key, server and comment, so removal is checked against what was there before.
   const own = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   fs.mkdirSync(path.dirname(own), { recursive: true });
-  fs.writeFileSync(own, `{\n  // mine\n  "theme": "system",\n  "mcp": { "servers": { "mine": { "type": "local", "command": ["mine"] } } }\n}\n`);
-  const r = run(home, ['--no-exec', '--yes', '--agents', agents.join(','), '--tools', 'playwright,serena,playwright-extension']);
+  fs.writeFileSync(own, `{\n  // mine\n  "theme": "system",\n  "mcp": { "servers": { "jira": { "type": "local", "command": ["jira-mine"] }, "mine": { "type": "local", "command": ["mine"] } } }\n}\n`);
+  const custom = path.join(home, 'custom.json');
+  fs.writeFileSync(custom, JSON.stringify({ servers: TEAM }));
+  const r = run(home, ['--no-exec', '--yes', '--agents', agents.join(','), '--tools', 'playwright,serena,playwright-extension', '--custom-file', custom]);
   assert.equal(r.status, 0, r.stderr);
+  // No existsSync filter: a file this platform does not write must fail the test, not turn it into a no-op.
   for (const f of shared(home)) assert.ok(fs.existsSync(f.file), `${f.file} was written`);
   return home;
 }
 
-// A copy of the shared configs as 2.6.0 left them: every edit untagged, the way 2.6.0 wrote state.json.
+// A copy of the shared configs as 2.6.0 left them: every edit untagged and carrying the full server path the file shows.
 function untag(home) {
   const s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
-  for (const f of s.files) for (const e of f.applied ?? []) delete e.tool;
+  for (const f of s.files) {
+    const pattern = shared(home).find((x) => x.file === f.path);
+    for (const e of f.applied ?? []) {
+      const id = e.tool ?? (pattern ? e.path.at(-1) : null);
+      delete e.tool;
+      if (pattern && id) e.path = [...pattern.keys, id];
+    }
+  }
   fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
 }
 
@@ -65,19 +82,19 @@ for (const tool of ['playwright', 'serena', 'playwright-extension']) {
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.match(r.stdout, new RegExp(`Removed: ${tool}\\.`));
       for (const f of shared(home)) {
-        const doc = read(f.file);
-        for (const k of f.keys) {
-          assert.equal(doc?.[k]?.[tool], undefined, `${tool} is gone from ${path.basename(f.file)}`);
-          // antigravity writes serena and playwright only; a tool an agent never wrote is absent, not lost.
-          for (const t of others) if (before.get(f.file)?.[k]?.[t]) assert.deepEqual(doc?.[k]?.[t], before.get(f.file)[k][t], `${t} stays in ${path.basename(f.file)}`);
-          // Everything outside the keys list is the user's or another tool's; it comes back byte for byte.
-          const rest = ({ ...d }) => { const r = { ...d }; for (const key of f.keys) delete r[key]; return r; };
-          assert.deepEqual(rest(doc), rest(before.get(f.file)), `${path.basename(f.file)}: only server entries changed`);
-          // The comment cannot survive a JSON edit, but the user's values and server must.
-          if (f.own) {
-            assert.equal(doc?.theme, 'system', 'the user key stays');
-            assert.equal(doc?.mcp?.servers?.mine?.command?.[0], 'mine', 'the user server stays');
-          }
+        const now = get(read(f.file), f.keys);
+        const was = get(before.get(f.file), f.keys);
+        assert.ok(now && typeof now === 'object', `${path.basename(f.file)}: ${f.keys.join('.')} is still an object`);
+        assert.equal(now[tool], undefined, `${tool} is gone from ${path.basename(f.file)}`);
+        // antigravity writes serena and playwright only; a tool an agent never wrote is absent, not lost.
+        for (const t of others) if (was[t]) assert.deepEqual(now[t], was[t], `${t} stays in ${path.basename(f.file)}`);
+        // The user's jira and lean's team jira are not this tool's: each stays exactly as it was.
+        if (was.jira) assert.deepEqual(now.jira, was.jira, `jira stays in ${path.basename(f.file)}`);
+        // The comment cannot survive a JSON edit, but the user's values and servers must.
+        if (f.own) {
+          const doc = read(f.file);
+          assert.equal(doc?.theme, 'system', 'the user key stays');
+          assert.equal(doc?.mcp?.servers?.mine?.command?.[0], 'mine', 'the user server stays');
         }
       }
       assert.ok(!JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).options.tools.includes(tool), 'the tool is no longer saved');
@@ -86,6 +103,76 @@ for (const tool of ['playwright', 'serena', 'playwright-extension']) {
   }
 }
 
+test('#840 --remove-tools playwright keeps a team server (jira) in the same files (2.6.0 state)', () => {
+  const home = setup();
+  untag(home);
+  const r = run(home, ['--remove-tools', 'playwright', '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Removed: playwright\./);
+  for (const f of shared(home)) {
+    const now = get(read(f.file), f.keys);
+    assert.ok(now && typeof now === 'object', `${path.basename(f.file)}: ${f.keys.join('.')} stays`);
+    assert.equal(now.playwright, undefined, `playwright is gone from ${path.basename(f.file)}`);
+    assert.deepEqual(now.jira?.command, f.own ? ['jira-mine'] : 'jira-mcp', `jira stays in ${path.basename(f.file)}`);
+  }
+  const s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
+  assert.ok(!s.options.tools.includes('playwright'), 'playwright is no longer saved');
+  assert.ok(s.options.tools.includes('serena') && s.options.tools.includes('playwright-extension'), 'the other tools stay');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('#840 resolver: only the parents lean writes, only a core MCP tool id', () => {
+  assert.equal(editTool({ path: ['mcp', 'servers', 'playwright'] }), 'playwright');
+  assert.equal(editTool({ path: ['mcpServers', 'serena'] }), 'serena');
+  assert.equal(editTool({ path: ['servers', 'playwright-extension'] }), 'playwright-extension');
+  assert.equal(editTool({ tool: 'playwright', path: ['servers', 'x'] }), 'playwright', 'a tag wins over the path');
+  assert.equal(editTool({ path: ['foo', 'servers', 'serena'] }), null);
+  assert.equal(editTool({ path: ['mcp', 'servers', 'servers', 'x'] }), null);
+  assert.equal(editTool({ path: ['servers', 'jira'] }), null, 'a team server is not a tool');
+  assert.equal(editTool({ path: ['mcp', 'mcpServers', 'serena'] }), null);
+});
+
+test('#840 untagged edits at other paths stay, and the plan does not claim an edit it keeps', () => {
+  const home = setup();
+  untag(home);
+  const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  // Two shapes lean never writes, in the state and in the file alike: neither may be reverted.
+  const extra = [['foo', 'servers', 'serena'], ['mcp', 'servers', 'servers', 'x']];
+  const doc = read(file);
+  doc.foo = { servers: { serena: { type: 'local', command: ['mine'] } } };
+  doc.mcp.servers.servers = { x: { type: 'local', command: ['mine'] } };
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+  const s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
+  const entry = s.files.find((f) => f.path === file);
+  for (const p of extra) entry.applied.push({ path: p, value: get(doc, p), mode: 'set' });
+  fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
+
+  const r = run(home, ['--remove-tools', 'serena', '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const now = read(file);
+  assert.deepEqual(get(now, extra[0]), { type: 'local', command: ['mine'] }, 'an [foo, servers] entry is not ours');
+  assert.deepEqual(get(now, extra[1]), { type: 'local', command: ['mine'] }, 'a path past mcp.servers is not ours');
+  assert.equal(now.mcp.servers.serena, undefined, 'the real serena entry is gone');
+  assert.match(r.stdout, /Removed: serena\./);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('#840 a tool whose untagged entry the user replaced is kept, not reported as removed', () => {
+  const home = setup();
+  untag(home);
+  const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  const doc = read(file);
+  doc.mcp.servers.serena = { type: 'local', command: ['my-own-serena'] };
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+
+  const r = run(home, ['--remove-tools', 'serena', '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /Removed: serena\./, 'an entry the revert keeps is not reported as removed');
+  assert.equal(read(file).mcp.servers.serena?.command?.[0], 'my-own-serena', 'the user entry stays');
+  assert.ok(JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).options.tools.includes('serena'), 'the tool stays too');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
 test('#840 --uninstall still removes every MCP entry lean wrote', () => {
   const home = setup();
   const r = run(home, ['--uninstall', '--yes']);
@@ -93,9 +180,9 @@ test('#840 --uninstall still removes every MCP entry lean wrote', () => {
   assert.ok(!fs.existsSync(stateFile(home)), 'uninstall archived the state');
   for (const f of shared(home)) {
     if (!fs.existsSync(f.file)) continue; // a file lean created for its servers alone is deleted
-    const doc = read(f.file);
-    for (const k of f.keys) for (const t of ['serena', 'playwright', 'playwright-extension', 'context-mode']) assert.equal(doc?.[k]?.[t], undefined, `${t} is gone from ${path.basename(f.file)}`);
-    if (f.own) assert.equal(doc?.mcp?.servers?.mine?.command?.[0], 'mine', 'the user server stays');
+    const now = get(read(f.file), f.keys);
+    if (now) for (const t of ['serena', 'playwright', 'playwright-extension', 'context-mode']) assert.equal(now[t], undefined, `${t} is gone from ${path.basename(f.file)}`);
+    if (f.own) assert.equal(now?.mine?.command?.[0], 'mine', 'the user server stays');
   }
   fs.rmSync(home, { recursive: true, force: true });
 });
