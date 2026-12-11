@@ -110,7 +110,6 @@ test('--update keeps undo and opencode on the rtk record and replaces the old in
   const plan = JSON.parse(r.stdout);
   assert.ok(plan.commands.some((c) => c.tool === 'rtk' && c.desc === `install rtk ${PINS.rtk.version}`), 'the moved pin reinstalls rtk');
   const again = s.engine(['--update', '--no-mcp']);
-  if (process.env.DBG) console.log('OUT', again.stdout.slice(-800));
   assert.equal(again.status, 0, again.stdout + again.stderr);
   const recs = s.state().commands.filter((c) => c.tool === 'rtk' && /^install rtk/.test(c.desc));
   assert.equal(recs.length, 1, `one install rtk record, not two: ${JSON.stringify(recs.map((c) => c.desc))}`);
