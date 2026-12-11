@@ -319,7 +319,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     const source = fs.readFileSync(fileURLToPath(new URL('../../../core/copilot-usage-tui.js', import.meta.url)), 'utf8');
     actions.push({ kind: 'file', tool: 'copilot-usage', path: file, content: `// ${OWNED_MARK}\n${source}` });
     for (const hit of copilotMeterEntries(dir, { home })) {
-      actions.push({ kind: 'json', tool: 'copilot-usage', path: hit.config, edits: [{ path: [hit.key], value: hit.entry, mode: 'arrayRemove', label: 'hand-made copilot-usage', why: 'replaced by the managed tool' }] });
+      actions.push({ kind: 'json', tool: 'copilot-usage', path: hit.config, edits: [{ path: [hit.key], value: hit.entry, mode: 'arrayRemove', label: 'hand-made copilot-usage', why: 'replaced by the managed tool', tool: 'copilot-usage' }] });
     }
   }
   for (const agent of core.agents) {

@@ -154,6 +154,9 @@ export function privateDir(dir, stop) {
   }
 }
 
+// Package name of an npm plugin spec: 'pkg@1.2.3' and '@scope/pkg@1.2.3' lose the version.
+const pkgName = (v) => (typeof v === 'string' ? v.replace(/(?!^)@[^@/]*$/, '') : v);
+
 // Exported for lib/remove-edits.mjs: is the value lean recorded still at this key path?
 export function getAt(text, keyPath) {
   const tree = parseTree(text);
@@ -161,12 +164,30 @@ export function getAt(text, keyPath) {
   const node = findNodeAtLocation(tree, keyPath);
   return node === undefined ? undefined : parse(text.slice(node.offset, node.offset + node.length));
 }
-// An edit whose current value is not the one lean wrote (an `upgradeIf` moves an old value too): the user replaced it, so it is
-// theirs and every revert leaves it alone. Shared by --remove-tools' plan and revert so both agree.
+// An edit whose current value on disk is not what lean left behind: the user changed it, so it is theirs and every revert
+// leaves it alone. A key or element the user already deleted counts as removed (false), not changed; unparseable JSONC
+// fails closed (true, keep it). Shared by --remove-tools' plan and revert so both agree.
 export const editChanged = (text, e) => {
+  const errors = [];
+  parse(text.replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
+  if (errors.length) return true;
   const v = getAt(text, e.path);
-  // An arrayAdd added a value to the list: it stays while the list still holds it, whatever the user put beside it.
-  return e.mode === 'arrayAdd' ? !(Array.isArray(v) && v.some((x) => isDeepStrictEqual(x, e.value))) : !isDeepStrictEqual(v, e.value) && !(e.mode === 'upgradeIf' && e.legacy?.some((l) => isDeepStrictEqual(v, l)));
+  // An arrayAdd added a value to the list: unchanged while it is still there or already deleted; changed if the user
+  // replaced a pinned package with another version of the same package, or replaced the list with a non-array.
+  if (e.mode === 'arrayAdd') {
+    if (v === undefined) return false;
+    if (!Array.isArray(v)) return true;
+    if (v.some((x) => isDeepStrictEqual(x, e.value))) return false;
+    return !!(e.legacy && typeof e.value === 'string' && v.some((x) => pkgName(x) === pkgName(e.value)));
+  }
+  // An arrayRemove dropped a value: unchanged while it stays off the list (or the list is gone); changed if the user put it back.
+  if (e.mode === 'arrayRemove') return Array.isArray(v) && v.some((x) => isDeepStrictEqual(x, e.value));
+  // A remove dropped a key: unchanged while the key is still gone; changed if the user put a value back.
+  if (e.mode === 'remove') return v !== undefined;
+  // Every key-writing mode (set, setIfAbsent, upgradeIf): a key the user already deleted counts as removed, not changed;
+  // otherwise it is lean's only while the current value still matches what lean wrote.
+  if (v === undefined) return false;
+  return !isDeepStrictEqual(v, e.value);
 };
 
 // True when `current` is the old shape in `legacy` (`*` in a string is a wildcard, `{semver}` is digits.digits.digits).
@@ -179,8 +200,13 @@ export function isLegacy(current, legacy = [], { win = process.platform === 'win
   return legacy.some((l) => eq(current, l));
 }
 
-// Package name of an npm plugin spec: 'pkg@1.2.3' and '@scope/pkg@1.2.3' lose the version.
-const pkgName = (v) => (typeof v === 'string' ? v.replace(/(?!^)@[^@/]*$/, '') : v);
+// modify(), but a delete of a key an earlier delete already emptied, and any edit that leaves nothing to change, is a no-op:
+// jsonc-parser throws on an empty document, and a chain of entries reverts into one.
+const dropKey = (text, keyPath, format) => {
+  const tree = parseTree(text);
+  if (!tree || !findNodeAtLocation(tree, keyPath)) return text;
+  return applyEdits(text, modify(text, keyPath, undefined, format));
+};
 
 // Removes one array element with a text splice so the rest keeps its layout (jsonc-parser's modify leaves broken text
 // when it drops the last element). Returns null when the value is not there.
@@ -262,7 +288,7 @@ export function applyJsonEdits(original, edits, owned = []) {
     if (e.mode === 'remove') {
       // Drops the key; `previous` (recorded by plan) lets undo write it back.
       if (current === undefined) continue;
-      text = applyEdits(text, modify(text, e.path, undefined, FORMAT));
+      text = dropKey(text, e.path, FORMAT);
       applied.push(e);
       continue;
     }
@@ -300,7 +326,7 @@ export function revertJsonEdits(text, applied) {
       // The user changed our value after install: it is theirs now.
       continue;
     } else if (e.previous === undefined) {
-      text = applyEdits(text, modify(text, e.path, undefined, FORMAT));
+      text = dropKey(text, e.path, FORMAT);
     } else {
       text = applyEdits(text, modify(text, e.path, e.previous, FORMAT));
     }
@@ -312,7 +338,7 @@ export function revertJsonEdits(text, applied) {
     if (applied.some((e) => e.keepEmpty?.some((key) => samePath(key, p)))) continue;
     const v = getAt(text, p);
     const empty = Array.isArray(v) ? v.length === 0 : v && typeof v === 'object' && Object.keys(v).length === 0;
-    if (empty) text = applyEdits(text, modify(text, p, undefined, FORMAT));
+    if (empty) text = dropKey(text, p, FORMAT);
   }
   return text;
 }
@@ -613,21 +639,81 @@ export function retireOwned(entries, names, keyPaths = []) {
   return { files: moved, removed, touched, kept: [...kept].map(([path, why]) => ({ path, why })) };
 }
 
+// Target slot of a JSON edit within one file, so a superseded chain (install at v1, --update at v2) is judged as one unit.
+function editSlotKey(e) {
+  const p = JSON.stringify(e.path ?? []);
+  if (e.mode === 'arrayAdd') {
+    if (e.legacy && typeof e.value === 'string') return `arrayAddPkg:${p}:${pkgName(e.value)}`;
+    return `arrayAdd:${p}:${JSON.stringify(e.value)}`;
+  }
+  if (e.mode === 'arrayRemove') return `arrayRemove:${p}:${JSON.stringify(e.value)}`;
+  return `key:${p}`;
+}
+
+// Classify every edit in a file's state chain for `--remove-tools`: only the latest entry in a superseded slot decides
+// whether the user changed the slot. Shared by the plan (lean.mjs) and revertToolEdits so both make the exact same call.
+export function classifyToolEdits(chain, now, tools, { toolOf = (a) => a.tool, changed = null } = {}) {
+  const ownerOf = (a) => {
+    const t = toolOf(a);
+    return t != null && tools.includes(t) ? t : null;
+  };
+  const slots = new Map();
+  for (const entry of chain) {
+    for (const edit of entry.applied ?? []) {
+      const key = editSlotKey(edit);
+      if (!slots.has(key)) slots.set(key, []);
+      slots.get(key).push({ edit, owner: ownerOf(edit) });
+    }
+  }
+  const revert = new Set();
+  const kept = new Set();
+  const dropOnly = new Set();
+  const keptTools = new Set();
+  const revertTools = new Set();
+  for (const list of slots.values()) {
+    const ours = list.filter((x) => x.owner !== null);
+    if (!ours.length) continue;
+    const last = list.at(-1);
+    if (last.owner === null) {
+      // A later edit outside these tools superseded our earlier writes: never revert the key on disk.
+      for (const x of ours) dropOnly.add(x.edit);
+      continue;
+    }
+    const isChanged = now !== null && (changed ? changed(last.edit) : editChanged(now, last.edit));
+    if (isChanged) {
+      for (const x of ours) kept.add(x.edit);
+      keptTools.add(last.owner);
+    } else {
+      for (const x of ours) revert.add(x.edit);
+      revertTools.add(last.owner);
+    }
+  }
+  return { revert, kept, dropOnly, keptTools, revertTools };
+}
+
 // --remove-tools: take these tools' edits out of a JSON file several state entries share (opencode.jsonc plugins). Each later
 // entry's backup is the file as the entry before it left it, so the edits come out of those backups too and every hash moves with
 // its stage: doctor stays quiet and --uninstall still restores the user's original byte for byte. `toolOf` is the --remove-tools
-// resolver (lib/remove-edits.mjs), and `changed` says when the user replaced an edit's value (that edit stays). Returns the
-// updated entries and the edits kept for the user, as { path, tools }.
-export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, changed = () => false, roots = [], backupDir = null, home = null } = {}) {
-  const isOurs = (a) => tools.includes(toolOf(a));
+// resolver (lib/remove-edits.mjs), and `changed` (defaulting to editChanged on the latest write of each slot) says when the user
+// replaced an edit's value (that slot's chain stays). Returns updated entries, kept summary, and whether the file changed on disk.
+export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, changed = null, roots = [], backupDir = null, home = null } = {}) {
+  const isOurs = (a) => { const t = toolOf(a); return t != null && tools.includes(t); };
   const chain = entries.filter((e) => e.path === file);
   const now = read(file);
-  const kept = new Map(); // record -> the tool edits kept because the user changed them
-  // Every check runs on the file as it is, where the user's value now stands.
-  const isKept = (a) => isOurs(a) && now !== null && changed(a);
-  if (now === null || !chain.length) return { entries: entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) } : e)), kept: [] };
+  if (now === null || !chain.length) {
+    return { entries: entries.map((e) => (e.path === file ? { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a)) } : e)), kept: [], edited: false };
+  }
+  const { revert, kept: keptSet, dropOnly } = classifyToolEdits(chain, now, tools, { toolOf, changed });
+  const isKept = (a) => keptSet.has(a);
   const blocked = unsafe(file, roots);
   if (blocked) throw new Error(`refusing to write ${file}: ${blocked}`);
+  if (!revert.size && !dropOnly.size) {
+    return {
+      entries,
+      kept: chain.filter((e) => (e.applied ?? []).some(isKept)).map((e) => ({ path: file, tools: [...new Set((e.applied ?? []).filter(isKept).map((a) => toolOf(a)))] })),
+      edited: false,
+    };
+  }
   // The file as chain[i] left it: the next readable backup, minus the edits written after i. A backup-less entry (a file we created) is
   // rebuilt from the file itself the same way.
   const stageAfter = (i) => {
@@ -637,13 +723,16 @@ export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, 
     for (let j = k - 1; j > i; j--) text = revertJsonEdits(text, (chain[j].applied ?? []).filter((a) => !isKept(a)));
     return text;
   };
+  // A key the user already deleted must not have an older `previous` value resurrected on revert.
+  const prepare = (text, edits) => edits.map((a) => (!['arrayAdd', 'arrayRemove', 'remove'].includes(a.mode) && getAt(text, a.path) === undefined ? { ...a, previous: undefined } : a));
   // Entry i's stage holds only the edits of entries 0..i: reverting later ones on it would touch keys the user may have since changed.
   const stages = chain.map((_, i) => stageAfter(i));
+  const kept = new Map();
   for (const e of chain) kept.set(e, (e.applied ?? []).filter(isKept));
-  const texts = chain.map((_, i) => revertJsonEdits(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter((a) => isOurs(a) && !isKept(a)))));
+  const texts = chain.map((_, i) => revertJsonEdits(stages[i], prepare(stages[i], chain.slice(0, i + 1).flatMap((x) => (x.applied ?? []).filter((a) => revert.has(a))))));
   const updated = new Map();
   chain.forEach((e, i) => {
-    const next = { ...e, applied: (e.applied ?? []).filter((a) => !isOurs(a) || kept.get(e).includes(a)) };
+    const next = { ...e, applied: (e.applied ?? []).filter((a) => (!revert.has(a) && !dropOnly.has(a)) || keptSet.has(a)) };
     if (sha(stages[i]) === e.hash) next.hash = sha(texts[i]);
     const u = e.userHash && Array.isArray(e.ignore) && e.ignore.every((x) => Array.isArray(x?.path)) && userHash(stages[i], e.ignore) === e.userHash && userHash(texts[i], e.ignore);
     if (u) next.userHash = u;
@@ -651,12 +740,16 @@ export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, 
     const later = chain[i + 1];
     if (later?.backup && fs.existsSync(later.backup) && texts[i] !== stages[i]) writePrivate(later.backup, texts[i]);
   });
-  if (backupDir) saveBackup(file, now, backupDir, home);
   const final = texts.at(-1);
-  if (final !== now) fs.writeFileSync(file, final);
+  const edited = final !== now;
+  if (edited) {
+    if (backupDir) saveBackup(file, now, backupDir, home);
+    fs.writeFileSync(file, final);
+  }
   return {
     entries: entries.map((e) => updated.get(e) ?? e),
     kept: chain.filter((e) => kept.get(e)?.length).map((e) => ({ path: file, tools: [...new Set(kept.get(e).map((a) => toolOf(a)))] })),
+    edited,
   };
 }
 
