@@ -25,6 +25,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   // A temp folder with no space, and a stub that prints its argv instead of starting node.exe under it.
   fs.writeFileSync(path.join(dir, 'echo.js'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
+  // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
   const r = quiet([cmd, ...TRICKY], 30000, { PATH: process.env.PATH });
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
