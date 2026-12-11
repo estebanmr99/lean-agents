@@ -186,3 +186,26 @@ test('the skill names all five phases, the never-touch list and --doctor --json'
   for (const never of ['sessions', 'chat history', 'auth and login files', 'project files', 'editors and editor extensions']) assert.ok(text.includes(never), never);
   assert.match(text, /explicit yes/);
 });
+
+test('--doctor --json carries no absolute home path in any string, details included', (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX-only stub');
+  const s = sandbox();
+  const secret = 's3cretValue0123456789';
+  try {
+    const r = exec(s, ['--agents', 'claude']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // The "project Node" row names the package.json it read in its detail: a project under HOME puts a home path there.
+    const proj = path.join(s.home, 'work', 'app');
+    fs.mkdirSync(proj, { recursive: true });
+    fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'app', engines: { node: '>=22.20' } }));
+    const key = 'CONTEXT_MODE_TOKEN';
+    const d = spawnSync(process.execPath, [LEAN, '--home', s.home, '--doctor', '--no-exec', '--json'], { cwd: proj, encoding: 'utf8', env: { ...childEnv(s), LEAN_AGENTS_NODE: TOOL_NODE, [key]: secret } });
+    assert.equal(d.status, 0, d.stderr);
+    const doc = JSON.parse(d.stdout);
+    const row = doc.rows.find((x) => x.item === 'project Node');
+    assert.ok(row?.detail.includes('package.json'), `the project Node row names the package.json:\n${d.stdout}`);
+    assert.ok(!d.stdout.includes(s.home), `stdout leaks the absolute home path:\n${d.stdout}`);
+    assert.ok(!d.stdout.includes(secret), 'stdout leaks a secret env value');
+    assert.ok(!d.stderr.includes(s.home), 'stderr leaks the absolute home path');
+  } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
+});

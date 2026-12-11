@@ -598,11 +598,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       undo: (c.undo ?? []).map((argv) => redactText(argv.join(' '), { home, env })),
     })),
   };
-  // The rows copy a command's desc, which can carry the same paths or env values. `owner` is computed from the raw desc, above.
-  const clean = (r) => ({ ...r, item: redactText(r.item, { home, env }) });
-  const publicRows = rows.map(clean);
-  owned.rows = owned.rows.map(clean);
-  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows: publicRows, owned }, null, 2)}\n`);
+  // One pass over everything emitted: rows, details, owned.*, nodes, skills and harnesses can all name a home path or an
+  // env value. `owner` above was computed from the raw values.
+  const scrub = (v) => (typeof v === 'string' ? redactText(v, { home, env }) : Array.isArray(v) ? v.map(scrub)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)])) : v);
+  if (json) process.stdout.write(`${JSON.stringify(scrub({ ok, behind, nodes, skills, harnesses, rows, owned }), null, 2)}\n`);
   else if (collect) collect.push(...rows);
   else print(rows);
   return ok;
