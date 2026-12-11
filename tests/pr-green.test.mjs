@@ -51,7 +51,75 @@ test('pr-green: an unknown bucket fails closed', () => {
 });
 
 test('pr-green: only fields listed by gh pr checks are requested', () => {
-  assert.equal(GH_FIELDS, 'name,bucket,state,link');
+  assert.equal(GH_FIELDS, 'name,bucket,state,link,workflow');
+});
+
+// #836: a cancelled job that never got a runner is reported apart from real failures.
+const job = (name, runner_name, steps) => ({ ...check(name, 'cancel'), link: 'https://example.invalid/runs/1/job/76', runner_name, steps });
+
+test('pr-green: a cancelled job with no runner and no steps is reported separately', () => {
+  const v = judge([check('build', 'pass'), job('render', '', [])]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.failures, []);
+  assert.deepEqual(v.noRunner, [{ name: 'render', link: 'https://example.invalid/runs/1/job/76' }]);
+  assert.deepEqual(report(v, 2), ['not green: render cancelled, no runner (steps=0) https://example.invalid/runs/1/job/76']);
+});
+
+test('pr-green: a cancelled job that ran steps is a normal failure', () => {
+  const v = judge([job('render', 'GitHub Actions 1', [{ name: 'Set up job' }])]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.noRunner, []);
+  assert.deepEqual(report(v, 1), ['not green: render (cancel)']);
+  // Unknown job details (not an Actions job) keep the plain cancelled wording.
+  const unknown = judge([{ ...check('render', 'cancel'), link: 'https://example.invalid/runs/1/job/76', runner_name: null, steps: null }]);
+  assert.deepEqual(report(unknown, 1), ['not green: render (cancel)']);
+});
+
+test('pr-green: a green set with job details still exits 0', { skip: win32 }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-green-jobs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, 'gh.cjs');
+  fs.writeFileSync(
+    script,
+    "const fs = require('node:fs');\n" +
+      'const out = (s) => fs.writeSync(1, s);\n' +
+      'const args = process.argv.slice(2).join(" ");\n' +
+      "fs.appendFileSync(process.env.FAKE_LOG, args + '\\n');\n" +
+      'if (args.includes("pr checks")) out(process.env.FAKE_JSON);\n' +
+      'else if (args.includes("repo view")) out("owner/repo\\n");\n' +
+      'else if (args.includes("actions/jobs")) out(process.env.FAKE_JOB);\n' +
+      'process.exit(0);\n',
+  );
+  const shim = path.join(dir, 'gh');
+  fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+  fs.chmodSync(shim, 0o755);
+  const log = path.join(dir, 'calls');
+  const run = (json, job = '{}') =>
+    spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), '1'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, FAKE_LOG: log, FAKE_JSON: json, FAKE_JOB: job },
+    });
+
+  const green = run(json([linked('build', 'pass'), linked('macos', 'skipping')]));
+  assert.equal(green.status, 0);
+  assert.match(green.stdout, /2 check\(s\) green, 1 skipped/);
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /actions\/jobs|repo view/);
+
+  const queued = run(json([linked('build', 'pass'), job('render', '', [])]), JSON.stringify({ runner_name: '', steps: [] }));
+  assert.equal(queued.status, 1);
+  assert.match(queued.stdout, /not green: render cancelled, no runner \(steps=0\) https:\/\/example\.invalid\/runs\/1\/job\/76$/m);
+  assert.doesNotMatch(queued.stdout, /\(cancel\)/);
+  assert.doesNotMatch(queued.stdout, /failed check:/);
+  assert.match(fs.readFileSync(log, 'utf8'), /actions\/jobs\/76\.json/);
+
+  const jobFails = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), '1'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, FAKE_LOG: log, FAKE_JSON: json([job('render', '', [])]), FAKE_JOB: 'not json' },
+  });
+  assert.equal(jobFails.status, 1);
+  assert.match(jobFails.stdout, /not green: render \(cancel\)/);
 });
 
 test('pr-green: usage errors exit 2', () => {
@@ -162,10 +230,13 @@ test('pr-green --wait: pending then one failure exits 1, names the check and its
 });
 
 test('pr-green --wait: cancelled and timed-out checks exit 1 at once', { skip: win32 }, (t) => {
-  const cancelled = withSequencedGh(t, [json([linked('build', 'cancel')])]);
+  // The --wait shim answers every gh call with its poll, so the job lookup parses a checks
+  // array (no runner_name, no steps), and this cancelled job reads as a no-runner cancellation.
+  const posted = { ...linked('render', 'cancel'), link: 'https://example.invalid/runs/1/job/76' };
+  const cancelled = withSequencedGh(t, [json([posted])]);
   assert.equal(cancelled.status, 1);
-  assert.equal(cancelled.calls, 1);
-  assert.match(cancelled.stdout, /failed check: build/);
+  assert.equal(cancelled.calls, 3); // first gh call reports pending, then the job lookups
+  assert.match(cancelled.stdout, /not green: render cancelled, no runner \(steps=0\) https:\/\/example\.invalid\/runs\/1\/job\/76/);
   const timedOut = withSequencedGh(t, [json([linked('build', 'pass'), linked('e2e', 'timed_out')])]);
   assert.equal(timedOut.status, 1);
   assert.match(timedOut.stdout, /failed check: e2e https:\/\/example\.invalid\/runs\/e2e/);
