@@ -51,7 +51,83 @@ test('pr-green: an unknown bucket fails closed', () => {
 });
 
 test('pr-green: only fields listed by gh pr checks are requested', () => {
-  assert.equal(GH_FIELDS, 'name,bucket,state,link');
+  assert.equal(GH_FIELDS, 'name,bucket,state,link,workflow');
+});
+
+// #836: a cancelled job that never got a runner is reported apart from real failures.
+const job = (name, runner_name, steps) => ({ ...check(name, 'cancel'), link: 'https://example.invalid/runs/1/job/76', runner_name, steps });
+
+test('pr-green: a cancelled job with no runner and no steps is reported separately', () => {
+  const v = judge([check('build', 'pass'), job('render', '', [])]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.failures, []);
+  assert.deepEqual(v.noRunner, [{ name: 'render', link: 'https://example.invalid/runs/1/job/76' }]);
+  assert.deepEqual(report(v, 2), ['not green: render cancelled, no runner (steps=0) https://example.invalid/runs/1/job/76']);
+});
+
+test('pr-green: a cancelled job that ran steps is a normal failure', () => {
+  const v = judge([job('render', 'GitHub Actions 1', [{ name: 'Set up job' }])]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.noRunner, []);
+  assert.deepEqual(report(v, 1), ['not green: render (cancel)']);
+  // Unknown job details (not an Actions job) keep the plain cancelled wording.
+  const unknown = judge([{ ...check('render', 'cancel'), link: 'https://example.invalid/runs/1/job/76', runner_name: null, steps: null }]);
+  assert.deepEqual(report(unknown, 1), ['not green: render (cancel)']);
+});
+
+test('pr-green: a green set with job details still exits 0', { skip: win32 }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-green-jobs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, 'gh.cjs');
+  fs.writeFileSync(
+    script,
+    "const fs = require('node:fs');\n" +
+      'const out = (s) => fs.writeSync(1, s);\n' +
+      'const args = process.argv.slice(2).join(" ");\n' +
+      "fs.appendFileSync(process.env.FAKE_LOG, args + '\\n');\n" +
+      'if (args.includes("pr checks")) out(process.env.FAKE_JSON);\n' +
+      'else if (args.includes("repo view")) out("owner/repo\\n");\n' +
+      'else if (args.includes("actions/jobs")) out(process.env.FAKE_JOB);\n' +
+      'process.exit(0);\n',
+  );
+  const shim = path.join(dir, 'gh');
+  fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+  fs.chmodSync(shim, 0o755);
+  const log = path.join(dir, 'calls');
+  const run = (json, job = '{}') =>
+    spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), '1'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, FAKE_LOG: log, FAKE_JSON: json, FAKE_JOB: job },
+    });
+
+  const green = run(json([linked('build', 'pass'), linked('macos', 'skipping')]));
+  assert.equal(green.status, 0);
+  assert.match(green.stdout, /2 check\(s\) green, 1 skipped/);
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /actions\/jobs|repo view/);
+
+  const queued = run(json([linked('build', 'pass'), job('render', '', [])]), JSON.stringify({ runner_name: '', steps: [] }));
+  assert.equal(queued.status, 1);
+  assert.match(queued.stdout, /not green: render cancelled, no runner \(steps=0\) https:\/\/example\.invalid\/runs\/1\/job\/76$/m);
+  assert.doesNotMatch(queued.stdout, /\(cancel\)/);
+  assert.doesNotMatch(queued.stdout, /failed check:/);
+  assert.match(fs.readFileSync(log, 'utf8'), /actions\/jobs\/76\.json/);
+
+  const jobFails = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), '1'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, FAKE_LOG: log, FAKE_JSON: json([job('render', '', [])]), FAKE_JOB: 'not json' },
+  });
+  assert.equal(jobFails.status, 1);
+  assert.match(jobFails.stdout, /not green: render \(cancel\)/);
+
+  // gh api exiting 0 with something that is not a job object keeps the plain cancel wording (#836).
+  for (const detail of ['[]', '{}', '{"runner_name":null,"steps":null}']) {
+    const notAJob = run(json([linked('build', 'pass'), job('render', null, null)]), detail);
+    assert.equal(notAJob.status, 1, detail);
+    assert.match(notAJob.stdout, /not green: render \(cancel\)/, detail);
+    assert.doesNotMatch(notAJob.stdout, /no runner/, detail);
+  }
 });
 
 test('pr-green: usage errors exit 2', () => {
@@ -138,6 +214,45 @@ function withSequencedGh(t, polls, args = ['1', '--wait']) {
   return { ...r, calls: fs.existsSync(log) ? Number(fs.readFileSync(log, 'utf8')) : 0 };
 }
 
+// A fake gh that answers each subcommand: pr checks -> FAKE_JSONS[n], repo view -> slug, api -> FAKE_JOB.
+function withJobGh(t, polls) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-green-wait-job-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, 'gh.cjs');
+  fs.writeFileSync(
+    script,
+    "const fs = require('node:fs');\n" +
+      'const out = (s) => fs.writeSync(1, s);\n' +
+      'const args = process.argv.slice(2).join(" ");\n' +
+      "fs.appendFileSync(process.env.FAKE_LOG, args + '\\n');\n" +
+      'if (args.includes("pr checks")) {\n' +
+      '  const log = process.env.FAKE_LOG + ".n";\n' +
+      '  const n = fs.existsSync(log) ? Number(fs.readFileSync(log, "utf8")) : 0;\n' +
+      '  fs.writeFileSync(log, String(n + 1));\n' +
+      '  const polls = JSON.parse(process.env.FAKE_JSONS);\n' +
+      '  out(polls[Math.min(n, polls.length - 1)]);\n' +
+      '  process.exit(n < polls.length - 1 ? 8 : 0);\n' +
+      '}\n' +
+      'if (args.includes("repo view")) out("owner/repo\\n");\n' +
+      'else if (args.includes("actions/jobs")) out(process.env.FAKE_JOB);\n' +
+      'process.exit(0);\n',
+  );
+  const shim = path.join(dir, 'gh');
+  fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+  fs.chmodSync(shim, 0o755);
+  const log = path.join(dir, 'calls');
+  const env = {
+    ...process.env,
+    PATH: dir + path.delimiter + process.env.PATH,
+    FAKE_JSONS: JSON.stringify(polls),
+    FAKE_JOB: JSON.stringify({ runner_name: '', steps: [] }),
+    FAKE_LOG: log,
+    PR_GREEN_INTERVAL_MS: '10',
+  };
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'pr-green.mjs'), '1', '--wait'], { cwd: ROOT, encoding: 'utf8', env, timeout: 30_000 });
+  return { ...r, calls: fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('pr checks')).length };
+}
+
 const link = (name) => `https://example.invalid/runs/${name}`;
 const linked = (name, bucket) => ({ ...check(name, bucket), link: link(name) });
 const json = (checks) => JSON.stringify(checks);
@@ -162,13 +277,22 @@ test('pr-green --wait: pending then one failure exits 1, names the check and its
 });
 
 test('pr-green --wait: cancelled and timed-out checks exit 1 at once', { skip: win32 }, (t) => {
-  const cancelled = withSequencedGh(t, [json([linked('build', 'cancel')])]);
+  // A cancelled check without a /job/ link is a plain failure: one poll, no job lookup.
+  const cancelled = withJobGh(t, [json([linked('build', 'cancel')])]);
   assert.equal(cancelled.status, 1);
   assert.equal(cancelled.calls, 1);
   assert.match(cancelled.stdout, /failed check: build/);
   const timedOut = withSequencedGh(t, [json([linked('build', 'pass'), linked('e2e', 'timed_out')])]);
   assert.equal(timedOut.status, 1);
   assert.match(timedOut.stdout, /failed check: e2e https:\/\/example\.invalid\/runs\/e2e/);
+});
+
+test('pr-green --wait: a cancelled job with no runner exits 1 at once', { skip: win32 }, (t) => {
+  const posted = { ...linked('render', 'cancel'), link: 'https://example.invalid/runs/1/job/76' };
+  const r = withJobGh(t, [json([posted])]);
+  assert.equal(r.status, 1);
+  assert.equal(r.calls, 1);
+  assert.match(r.stdout, /not green: render cancelled, no runner \(steps=0\) https:\/\/example\.invalid\/runs\/1\/job\/76/);
 });
 
 test('pr-green --wait: pending then green exits 0 after more than one poll', { skip: win32 }, (t) => {
