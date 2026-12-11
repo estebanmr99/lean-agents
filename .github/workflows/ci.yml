@@ -88,6 +88,10 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm test
+      # #842: a real .cmd must get the Orca argv back unchanged (a batch file re-parses its %*, so the cmd.exe line must be balanced).
+      - name: Dummy .cmd keeps the Orca argv intact
+        if: runner.os == 'Windows'
+        run: node --test tests/orca-cmd-842.test.mjs
 
   release-build:
     name: release-build
