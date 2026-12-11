@@ -274,6 +274,8 @@ To keep `lean-agents` small, predictable, and reliable, the following are intent
   - `claude plugin`: `~/.claude/plugins/` (and plugin entries in `~/.claude/settings.json`)
   - `claude mcp add`: `~/.claude.json`
 - Never overwrites your `AGENTS.md` or `CLAUDE.md` — appends a marked block or `@` import.
+- **Owns what it installs:** `rtk` and `context-mode` are installed at their pins (`rtk` with `brew install rtk` on macOS, where Homebrew cannot select a version, or `winget install` of the `rtk-ai.rtk` package at the pinned version on Windows). `--uninstall` and `--remove-tools` remove only a copy `lean-agents` installed itself in that run and still records as its own; an `rtk` already on `PATH` (Homebrew, winget, your own build) is left in place. `--doctor` warns when either is behind its pin, with the fix.
+- **Installed if missing, never removed:** `gh`, `git`, `uv`, `bun` and the tool Node (nvm, only when your Node is too old) are installed only when missing, their version is not enforced, and `--uninstall` never removes them.
 - Never asks for, reads, or stores API keys or tokens.
 
 </details>

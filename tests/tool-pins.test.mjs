@@ -14,6 +14,7 @@ test('rtk, uv, gh, jq, the Antigravity cask and Bun are tracked with a source, v
   }
 });
 
-test('tool, cask and download pins stay out of state.json pins', () => {
-  for (const k of KEYS) assert.equal(pinVersions()[k], undefined, k);
+test('tool, cask and download pins stay out of state.json pins; the rtk release pin is tracked so --update can move it (#839)', () => {
+  for (const k of KEYS.filter((x) => x !== 'rtk')) assert.equal(pinVersions()[k], undefined, k);
+  assert.equal(pinVersions().rtk, PINS.rtk.version);
 });
