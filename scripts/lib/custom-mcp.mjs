@@ -15,7 +15,7 @@ export const BUILTIN_MCP_NAMES = Object.keys(JSON.parse(fs.readFileSync(new URL(
 // The skills lean-agents installs itself (grep `--skill` in scripts/lib); a custom skill under one of these would be
 // removed by its own undo. lean-update and setup-doctor ship in every install, lean-team with its tool, caveman and
 // i-have-adhd with tools, and terminals.mjs lays down the Orca ones.
-export const BUILTIN_SKILL_NAMES = ['lean-team', 'lean-update', 'setup-doctor', 'caveman', 'caveman-compress', 'caveman-stats', 'i-have-adhd', 'orca-cli', 'orchestration', 'orca-computer-use'];
+export const BUILTIN_SKILL_NAMES = ['lean-team', 'lean-update', 'setup-doctor', 'clean-slate', 'caveman', 'caveman-compress', 'caveman-stats', 'i-have-adhd', 'orca-cli', 'orchestration', 'orca-computer-use'];
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // `skills add` ignores a trailing @tag but honors #ref (scripts/lib/pins.mjs), so a custom skill must name one.

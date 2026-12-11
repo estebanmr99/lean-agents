@@ -584,7 +584,21 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   for (const row of trustRows({ home, env, platform, fsx, probes })) add(row.item, row.status, row.detail);
   const ok = !rows.some((r) => r.status === 'error' || r.status === 'missing');
   const behind = state ? behindPins(state) : [];
-  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows }, null, 2)}\n`);
+  // #734: what lean owns, with the undo each command carries, so the clean-slate skill can plan a removal without
+  // reading state.json. A path kinds as its latest record, like the file rows above: an upgrade can leave an older one.
+  const latestFiles = state ? [...new Map(state.files.map((f) => [f.path, f])).values()] : [];
+  const owned = !state ? { rows: [], files: [], edits: [], commands: [] } : {
+    // Every row as `lean` (--uninstall undoes it) or `yours`, so the skill can group what it may remove.
+    rows: rows.map((r) => ({ ...r, owner: latestFiles.some((f) => homeRel(f.path, home, platform) === r.item) || state.commands?.some((c) => c.desc === r.item) ? 'lean' : 'yours' })),
+    files: latestFiles.filter((f) => f.kind === 'file').map(({ path: p }) => ({ path: homeRel(p, home, platform), kind: 'file' })),
+    edits: latestFiles.filter((f) => f.kind !== 'file').map(({ path: p, kind }) => ({ path: homeRel(p, home, platform), kind })),
+    commands: (state.commands ?? []).map((c) => ({
+      desc: c.desc ?? null, tool: c.tool ?? null, agent: c.agent ?? null, ok: Boolean(c.ok),
+      run: redactText((c.run ?? []).map((argv) => argv.join(' ')).join(' && '), { home, env }),
+      undo: (c.undo ?? []).map((argv) => argv.join(' ')),
+    })),
+  };
+  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows, owned }, null, 2)}\n`);
   else if (collect) collect.push(...rows);
   else print(rows);
   return ok;
