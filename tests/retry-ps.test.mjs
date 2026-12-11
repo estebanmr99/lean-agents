@@ -33,10 +33,13 @@ else {
 try { & $env:LA_FN $env:LA_URL $env:LA_OUT; exit 0 } catch { [Console]::Error.WriteLine($_); exit 1 }
 `;
 
-// Cold pwsh startup under parallel load exceeded 60s once; 90s leaves headroom without hiding a real hang.
-const TIMEOUT_MS = 90000;
+// One pwsh start costs seconds of module autoloading, more on a loaded machine (#821), so the limit scales
+// with the number of starts the case makes. LA_PWSH_TIMEOUT_MS overrides it to prove load independence.
+const PER_START_MS = 60000;
+const timeoutFor = (starts) => Number(process.env.LA_PWSH_TIMEOUT_MS) || starts * PER_START_MS;
 
-const run = (shell, fn, url, out) => new Promise((resolve) => {
+const run = (shell, fn, url, out, starts = 1) => new Promise((resolve) => {
+  const timeout = timeoutFor(starts);
   const env = { ...process.env, LA_ROOT: root, LA_FN: fn, LA_URL: url, LA_OUT: out };
   // Every proxy variable, in any case: pwsh 7 sends http://127.0.0.1 through HTTP_PROXY otherwise.
   for (const k of Object.keys(env)) if (/^(https?|all|no)_proxy$/i.test(k)) delete env[k];
@@ -44,8 +47,8 @@ const run = (shell, fn, url, out) => new Promise((resolve) => {
   let stderr = '';
   const timer = setTimeout(() => {
     child.kill();
-    resolve({ status: null, timedOut: true, stderr: `${shell} did not exit within ${TIMEOUT_MS / 1000}s` });
-  }, TIMEOUT_MS);
+    resolve({ status: null, timedOut: true, stderr: `${shell} did not exit within ${timeout / 1000}s` });
+  }, timeout);
   child.stderr.on('data', (chunk) => { stderr += chunk; });
   child.on('error', (err) => { clearTimeout(timer); resolve({ status: null, stderr: String(err) }); });
   child.on('close', (status) => { clearTimeout(timer); resolve({ status, stderr }); });
@@ -110,7 +113,7 @@ for (const shell of shells) {
       });
       const { dir, out } = tmp();
       try {
-        const result = await run(shell, 'Invoke-RetryDownload', url, out);
+        const result = await run(shell, 'Invoke-RetryDownload', url, out, 4);
         return { result, hits };
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
