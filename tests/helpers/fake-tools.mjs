@@ -14,7 +14,9 @@ export function fakeRtkBin(version = PINS.rtk.version) {
     fs.writeFileSync(path.join(dir, 'rtk.cmd'), `@echo off\r\nif "%~1"=="" echo rtk ${version}& exit /b 0\r\nif "%~1"=="--version" echo rtk ${version}& exit /b 0\r\nexit /b 0\r\n`);
     fs.writeFileSync(path.join(dir, 'brew.cmd'), '@exit /b 0\r\n');
     // winget exits 0 on a real Windows runner; a fake that failed would read as a failed step. Not used for list answers.
-    fs.writeFileSync(path.join(dir, 'winget.cmd'), '@exit /b 0\r\n');
+    const lines = ['@echo off', 'if "%~1"=="install" goto install', 'if "%~1"=="uninstall" goto uninstall', 'exit /b 0', ':install', `>"${rtk}" echo @echo rtk ${version}`, 'exit /b 0', ':uninstall', `del /q "${rtk}" 2>nul`, 'exit /b 0'];
+    const lines = ['@echo off', 'if "%~1"=="install" goto install', 'if "%~1"=="uninstall" goto uninstall', 'exit /b 0', ':install', `>"${rtk}" echo @echo rtk ${version}`, 'exit /b 0', ':uninstall', `del /q "${rtk}" 2>nul`, 'exit /b 0'];
+    fs.writeFileSync(path.join(dir, 'winget.cmd'), `${lines.join('\r\n')}\r\n`);
   } else {
     fs.writeFileSync(path.join(dir, 'rtk'), `#!/bin/sh\n[ "$1" = "--version" ] && { echo "rtk ${version}"; exit 0; }\nexit 0\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
