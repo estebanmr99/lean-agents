@@ -177,7 +177,7 @@ test('#840 --remove-tools prints one `edited <file>` line per reverted shared fi
   const home = setup();
   const r = run(home, ['--remove-tools', 'serena', '--yes']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const edited = r.stdout.split('\n').filter((l) => /edited\s+~\/.+\.jsonc?$/.test(l));
+  const edited = r.stdout.split('\n').filter((l) => /edited\s+~[\\/].+\.jsonc?$/.test(l));
   assert.equal(edited.length, shared(home).length, `one edited line per shared file:\n${r.stdout}`);
   for (const f of shared(home)) assert.ok(edited.some((l) => l.endsWith(f.file.slice(home.length))), `${path.basename(f.file)} is reported as edited`);
   fs.rmSync(home, { recursive: true, force: true });
