@@ -40,6 +40,9 @@ try {
   $env:HOME = $dir
   $env:APPDATA = "$dir\AppData\Roaming"
   $env:Path = "$dir\stub;$env:Path"
+  # Only what the runner's PATH has is offered: install.ps1 bought OpenCode 2 for the 'install' group, not this one. The fake
+  # agent CLIs promise OpenCode 2, so the Orca skills step (claude, opencode2, antigravity, copilot) is in the plan (#842).
+  foreach ($a in 'claude', 'agy', 'code') { Set-Content "$dir\stub\$a.cmd" '@echo 2.0.0' -Encoding ascii }
   # Only the engine's process sees the proxy; the stubbed npx never touches the network.
   $env:HTTPS_PROXY = 'http://proxy.invalid:8080'
 
@@ -97,6 +100,19 @@ try {
   Assert-Eq 'seeded Orca version' (Get-OrcaVersion) $oldOrca
   # The installer may start Orca, and --update refuses while it runs.
   Get-Process -Name Orca -ErrorAction SilentlyContinue | Stop-Process -Force
+
+  # #842: the Orca skills argv through lean-agents' own helper (--dry-run writes nothing). The batch file it meets is printed first,
+  # so a failure shows what its %* re-parse does. --update runs the same step for the real.
+  $orcaCmd = "$env:LOCALAPPDATA\Programs\orca\resources\bin\orca.cmd"
+  if (-not (Test-Path $orcaCmd)) { throw "orca.cmd was not found at $orcaCmd" }
+  Write-Host "--- #842 orca.cmd ---"
+  Get-Content $orcaCmd | ForEach-Object { Write-Host $_ }
+  Write-Host '--- end #842 orca.cmd ---'
+  # The slam of the original report (#842), unchanged: `orca skills install` for every agent the old run configured.
+  $argv = node --input-type=module -e "console.log(JSON.stringify([process.argv[1], 'skills', 'install', '--skill', 'orca-cli', '--skill', 'orchestration', '--skill', 'orca-computer-use', '--agent', 'claude,opencode2,antigravity,copilot', '--dry-run', '--json']))" $orcaCmd
+  $probe = "import('file:///' + process.argv[1].replace(/\\/g, '/')).then(({ quiet }) => { const [bin, ...args] = JSON.parse(process.argv[2]); const r = quiet([bin, ...args], 60000); process.stderr.write(r.out); process.exit(r.ok ? 0 : r.status || 1); });"
+  node -e $probe "$repo\scripts\lib\system.mjs" $argv
+  if ($LASTEXITCODE -ne 0) { throw "#842: orca.cmd skills install --dry-run exited $LASTEXITCODE" }
 
   Invoke-Lean '--yes', '--agents', 'cursor', '--no-tools', '--terminal', 'orca', '--privacy', 'standard', '--lang', 'en'
   Invoke-Lean '--update', '--install-terminal', 'orca', '--yes'
