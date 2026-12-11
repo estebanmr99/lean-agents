@@ -11,11 +11,12 @@ import { spawnArgs, quiet, versionFull } from '../scripts/lib/system.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRICKY = ['a b & c', 'x"y', '50%PATH%', 'p|q', 'back\\', '(r)^s'];
 
-test('#475: spawnArgs on Windows runs a .cmd shim through cmd.exe with every argument escaped, never with shell', () => {
+test('#475: spawnArgs on Windows runs a .cmd shim through cmd.exe with every argument quoted, never with shell', () => {
   const r = spawnArgs('npx', ['-y', 'a b & c'], 'win32', () => ['C:\\Program Files\\nodejs\\npx', 'C:\\Program Files\\nodejs\\npx.cmd']);
   assert.equal(r.file.toLowerCase().endsWith('cmd.exe'), true);
   assert.deepEqual(r.args.slice(0, 3), ['/d', '/s', '/c']);
-  assert.equal(r.args[3], '""C:\\Program Files\\nodejs\\npx.cmd" ^^^"-y^^^" ^^^"a^^^ b^^^ ^^^&^^^ c^^^""');
+  // A batch file re-parses its %*, so its arguments carry plain double quotes, never ^ escapes (#842).
+  assert.equal(r.args[3], '""C:\\Program Files\\nodejs\\npx.cmd" "-y" "a b & c""');
   assert.equal(r.opts.windowsVerbatimArguments, true);
   assert.equal('shell' in r.opts, false);
   // A real .exe runs directly but by its absolute PATH match (#630), and every POSIX binary runs as the bare name.
@@ -48,7 +49,8 @@ test('#507: an absolute .cmd path and the same bare name produce the same Window
   const absolute = spawnArgs(npm, args, 'win32', () => { throw new Error('not called'); });
   const bare = spawnArgs('npm', args, 'win32', () => [npm]);
   assert.deepEqual({ file: absolute.file, args: absolute.args }, { file: bare.file, args: bare.args });
-  assert.equal(bare.args[3], '""C:\\Program Files\\nodejs\\npm.cmd" ^^^"a^^^ b^^^" ^^^"x^^^&y^^^" ^^^"q\\^^^"r^^^""');
+  // `"` is doubled, not backslash-escaped (#842): a batch file's second parse keeps that balanced.
+  assert.equal(bare.args[3], '""C:\\Program Files\\nodejs\\npm.cmd" "a b" "x&y" "q""r""');
 });
 
 test('#507: versionFull reads a real .cmd shim, including from a folder with a space', { skip: process.platform !== 'win32' }, () => {

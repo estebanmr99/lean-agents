@@ -82,12 +82,12 @@ export const whereFirst = (bin, env, { win = isWin, all = whereAll, realpath } =
   return whereFirstIn(found[0] ?? null, full, win, realpath);
 };
 
-// Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
-// the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates
-// args with `shell: true` because it only concatenates them (DEP0190, #475). A batch file re-parses its %*,
-// so every argument is escaped twice: once for this cmd.exe line, once for the shim's own line.
-const META = /([()\][%!^"`<>&|;, *?])/g;
-const cmdArg = (a) => `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META, '^$1').replace(META, '^$1');
+// Windows .cmd shims (npm, npx, Orca's orca.cmd) run through cmd.exe /d /s /c. Node 24 deprecates args with `shell: true`
+// because it only concatenates them (DEP0190, #475). A batch file re-parses its %* after this line's ^ escapes are consumed, so
+// ^ is no defence there (#842: every quote arrived as ^^^" and cmd.exe failed). The batch file gets plain double quotes instead,
+// escaping `"` by doubling it, which stays balanced in both parses (BatBadBut, CVE-2024-24576; cross-spawn v7's batch branch).
+// %VAR% is expanded even inside quotes, so it becomes an empty slice of %cd%, which breaks the expansion without adding a quote.
+const batchArg = (a) => `"${String(a).replace(/"/g, '""')}"`.replace(/%/g, '%%cd:~,%');
 export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll) {
   const direct = { file: bin, args, opts: {} };
   const absolute = path.win32.isAbsolute(bin);
@@ -97,8 +97,9 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
   if (!full) return absolute ? direct : { file: bin, args, opts: {}, missing: true };
   // libuv searches the cwd before PATH for a bare name (#630), so hand it the absolute .exe `where` found.
   if (/\.exe$/i.test(full)) return { file: full, args, opts: {} };
-  // The file in plain quotes (a Windows path cannot hold `"`): a ^-escaped path breaks the shim's own %~dp0.
-  const line = [`"${full}"`, ...args.map(cmdArg)].join(' ');
+  // libuv wraps the command string in `"` and strips one trailing `"`, so cmd.exe reads this whole line as one command.
+  // The path in plain quotes: a Windows path cannot hold `"`, and cmd.exe keeps the quotes so the shim's own %~dp0 still works.
+  const line = [`"${full}"`, ...args.map(batchArg)].join(' ');
   return { file: comspec(), args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
