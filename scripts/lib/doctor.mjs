@@ -593,12 +593,16 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     files: latestFiles.filter((f) => f.kind === 'file').map(({ path: p }) => ({ path: homeRel(p, home, platform), kind: 'file' })),
     edits: latestFiles.filter((f) => f.kind !== 'file').map(({ path: p, kind }) => ({ path: homeRel(p, home, platform), kind })),
     commands: (state.commands ?? []).map((c) => ({
-      desc: c.desc ?? null, tool: c.tool ?? null, agent: c.agent ?? null, ok: Boolean(c.ok),
+      desc: redactText(c.desc ?? '', { home, env }) || null, tool: c.tool ?? null, agent: c.agent ?? null, ok: Boolean(c.ok),
       run: redactText((c.run ?? []).map((argv) => argv.join(' ')).join(' && '), { home, env }),
-      undo: (c.undo ?? []).map((argv) => argv.join(' ')),
+      undo: (c.undo ?? []).map((argv) => redactText(argv.join(' '), { home, env })),
     })),
   };
-  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows, owned }, null, 2)}\n`);
+  // The rows copy a command's desc, which can carry the same paths or env values. `owner` is computed from the raw desc, above.
+  const clean = (r) => ({ ...r, item: redactText(r.item, { home, env }) });
+  const publicRows = rows.map(clean);
+  owned.rows = owned.rows.map(clean);
+  if (json) process.stdout.write(`${JSON.stringify({ ok, behind, nodes, skills, harnesses, rows: publicRows, owned }, null, 2)}\n`);
   else if (collect) collect.push(...rows);
   else print(rows);
   return ok;

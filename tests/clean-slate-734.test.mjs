@@ -113,6 +113,49 @@ test('--doctor --json prints one parseable document with rows and the state-owne
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 
+// #858: a real install's commands carry absolute paths (tool Node, nvm, plugin dirs) and env values. `run` was already
+// redacted; `desc` and `undo` were not, so the JSON handed the skill the raw home path and any secret env value.
+test('--doctor --json redacts every owned field, not just run', (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX-only stub');
+  const s = sandbox();
+  const secret = 's3cretValue0123456789';
+  try {
+    const r = exec(s, ['--agents', 'claude']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const file = path.join(s.home, '.config', 'lean-agents', 'state.json');
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const node = path.join(s.home, '.local', 'share', 'lean-agents', 'node', 'bin', 'node');
+    const plugin = path.join(s.home, '.config', 'opencode', 'plugins', 'lean.js');
+    // The env is the doctor's: a real command can carry a value read from it, and `run` already scrubs secrets that way.
+    const key = 'CONTEXT_MODE_TOKEN';
+    state.commands.push({
+      desc: `Context Mode plugin for Node ${node} (key ${secret})`,
+      tool: 'context-mode', agent: 'opencode-v2', ok: true,
+      run: [['node', path.join(s.home, '.config', 'lean-agents', 'bin.js'), '--key', secret]],
+      undo: [[node, '-e', `require(${JSON.stringify(plugin)}).undo(${JSON.stringify(key)})`, `--key=${secret}`], [`untrack ${s.home}/x`]],
+    });
+    fs.writeFileSync(file, JSON.stringify(state));
+    const d = spawnSync(process.execPath, [LEAN, '--home', s.home, '--doctor', '--no-exec', '--json'], { encoding: 'utf8', env: { ...childEnv(s), LEAN_AGENTS_NODE: TOOL_NODE, [key]: secret } });
+    assert.equal(d.status, 0, d.stderr);
+    for (const [what, hay] of [['stdout', d.stdout], ['stderr', d.stderr]]) {
+      assert.ok(!hay.includes(`"${s.home}`), `${what} leaks an absolute home path:\n${hay}`);
+      assert.ok(!hay.includes(secret), `${what} leaks a secret env value:\n${hay}`);
+    }
+    const doc = JSON.parse(d.stdout);
+    const cmd = doc.owned.commands.find((c) => c.tool === 'context-mode');
+    assert.ok(cmd, 'the injected command is listed');
+    // The row copies this desc; both must read the same redacted text.
+    const rel = path.join(s.home, '.local', 'share', 'lean-agents', 'node', 'bin', 'node');
+    assert.equal(cmd.desc, `Context Mode plugin for Node ${rel.replace(s.home, '~')} (key <redacted>)`);
+    assert.equal(doc.rows.find((x) => x.item === cmd.desc)?.item, cmd.desc, 'the row carries the redacted desc');
+    assert.equal(cmd.run, `node ${path.join('~', '.config', 'lean-agents', 'bin.js')} --key <redacted>`);
+    assert.deepEqual(cmd.undo, [
+      `${rel.replace(s.home, '~')} -e require("${plugin.replace(s.home, '~')}").undo("${key}") --key=<redacted>`,
+      `untrack ${path.join('~', 'x')}`,
+    ]);
+  } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
+});
+
 test('an upgraded record for the same path lands in files or edits once, never both', (t) => {
   if (process.platform === 'win32') return t.skip('POSIX-only stub');
   const s = sandbox();
