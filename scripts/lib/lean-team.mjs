@@ -21,7 +21,8 @@ export const leanTeamCommands = (agents) => [...new Set(agents.map((a) => SKILLS
   desc: `lean-team skill for ${agent}`,
   run: [['npx', '-y', skillsCli(), 'add', source(), '--skill', 'lean-team', '-a', agent, '-g', '-y']],
   filesOnly: true,
-  undo: [['npx', '-y', skillsCli(), 'remove', 'lean-team', '-g', '-y']],
+  // Per agent (#832): without -a `remove -g` drops the skill for every agent, so --remove-agents must name its own.
+  undo: [['npx', '-y', skillsCli(), 'remove', 'lean-team', '-a', agent, '-g', '-y']],
 }));
 
 const roles = {

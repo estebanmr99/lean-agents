@@ -1106,10 +1106,23 @@ function summaryPage(o) {
   if (canOpen({ json: o.json, dryRun: o.dryRun, tty: process.stdin.isTTY && process.stdout.isTTY })) quiet(openArgv(process.platform, file), 15000);
 }
 
+// #832: lean-team, lean-update and setup-doctor undo per agent, which leaves ~/.agents/skills behind while another skill
+// agent's folder exists. --uninstall removes every agent, so it drops -a once per skill (`remove <name> -g -y`, the 2.6.0
+// shape); the shared -g key then runs one command for all agents. Every other record (a custom skill) keeps its undo.
+const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor']);
+function undoAll(c) {
+  if (!LEAN_SKILLS.has(c.tool)) return c;
+  const undo = c.undo.map((argv) => {
+    const i = argv.indexOf('-a');
+    return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
+  });
+  return { ...c, undo };
+}
+
 async function uninstall(o) {
   const S = readState(o.home);
   if (!S) return console.log('Nothing to uninstall (no state.json found).');
-  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length);
+  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length).map(undoAll);
   const cmds = [...priorCommands.filter((c) => !c.harness).reverse(), ...priorCommands.filter((c) => c.harness).reverse()];
   if (o.dryRun) {
     console.log(`This restores ${S.files.length} files and undoes ${cmds.length} commands.`);
@@ -1247,14 +1260,19 @@ async function removeTools(o) {
       return;
     }
   }
-  const cmds = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length);
-  console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${cmds.length} commands)`);
+  // #832: a lean skill is removed for every agent (one agent-less `remove <skill> -g -y`, as --uninstall does); every
+  // other record keeps the undo it saved and a failed lean-skill undo stays as saved.
+  const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length);
+  const cmds = owned.map(undoAll);
+  // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.
+  const undos = new Map(cmds.map((c) => [JSON.stringify([c.undo, c.env ?? null]), c]));
+  console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${undos.size} commands)`);
   for (const f of shared) {
     const keys = [...new Set(f.applied.filter((e) => removable.includes(editTool(e)) && classified.get(f.path)?.revert.has(e)).map((e) => e.path.join('.')))];
     console.log(`  - edit: ${tilde(f.path, o.home)} (${keys.join(', ')})`);
   }
   for (const k of keptEdits.filter((k, i, a) => a.findIndex((x) => x.tool === k.tool && x.file === k.file) === i)) console.log(`Kept: ${k.tool} in ${tilde(k.file, o.home)} (changed after lean wrote it)`);
-  for (const c of cmds) {
+  for (const c of undos.values()) {
     console.log(`  - undo: ${c.desc}`);
     for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
   }
@@ -1319,7 +1337,7 @@ async function removeTools(o) {
     updatedAt: new Date().toISOString(),
     options: { ...S.options, tools: saved.filter((t) => !removed.has(t)) },
     files: [...nextFiles, ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c)), ...keepCmds],
   };
   writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
   if (failed) {
@@ -1371,7 +1389,12 @@ async function removeAgents(o) {
   const mineDescs = new Set(mine.commands.map((c) => c.desc).filter((d) => !keepDescs.has(d)));
   const files = (S.files ?? []).filter((f) => minePaths.has(f.path));
   const owned = (c) => (req.includes(c.agent) || mineDescs.has(c.desc)) && !keepDescs.has(c.desc);
-  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c));
+  // #832: lean-team, lean-update and setup-doctor undo per agent now. A record saved before this round (or by 2.6.0,
+  // `remove <skill> -g -y`) would drop the skill for every agent, so the plan's per-agent undo for the same desc runs
+  // instead; every other record (a custom skill) keeps the undo it saved.
+  const perAgent = new Map(mine.commands.filter((p) => (p.undo?.[0] ?? []).includes('-a')).map((p) => [p.desc, p.undo]));
+  const undoOf = (c) => (LEAN_SKILLS.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
+  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c)).map((c) => ({ ...c, undo: undoOf(c) }));
   const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
   const recorded = new Set((S.files ?? []).map((f) => f.path));
   const leftover = (a) => {
@@ -1421,7 +1444,7 @@ async function removeAgents(o) {
     updatedAt: new Date().toISOString(),
     options: { ...S.options, agents: left },
     files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !cmds.includes(c) && !stale.includes(c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !cmds.some((x) => x.desc === c.desc && x.agent === c.agent && x.tool === c.tool) && !stale.includes(c)), ...keepCmds],
   }, null, 2)}\n`);
   if (keepCmds.length) {
     console.log(`Not finished: ${keepCmds.length} undo command(s) failed; run --remove-agents again after fixing them.`);

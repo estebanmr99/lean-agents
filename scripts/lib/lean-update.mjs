@@ -20,8 +20,8 @@ export const leanUpdateCommands = (agents, skills = ['lean-update']) => [...new 
     desc: `${name} skill for ${flag}`,
     run: [['npx', '-y', skillsCli(), 'add', source(name), '--skill', name, '-a', flag, '-g', '-y']],
     filesOnly: true,
-    // Without -a: `remove -a` keeps ~/.agents/skills while another agent may share that folder.
-    undo: [['npx', '-y', skillsCli(), 'remove', name, '-g', '-y']],
+    // Per agent (#832): without -a `remove -g` drops the skill for every agent, so --remove-agents must name its own.
+    undo: [['npx', '-y', skillsCli(), 'remove', name, '-a', flag, '-g', '-y']],
   })));
 
 export const setupDoctorCommands = (agents) => leanUpdateCommands(agents, ['setup-doctor']);

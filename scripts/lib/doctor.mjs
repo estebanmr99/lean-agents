@@ -236,7 +236,7 @@ function checkInventory({ home, exec, run, env, platform, fsx, state, launch }, 
     const launch = { ...m.launch, nodeVersion };
     const v = classify(launch, m.pin);
     // #782: a repo file the team shares runs on each teammate's own Node, so this machine's Node is a note; home-level
-    // files stay strict. VS Code writes the project one to <repo>/.vscode/mcp.json, Copilot CLI reads <repo>/.mcp.json.
+    // files stay strict. VS Code writes the project one to <repo>/.vscode/mcp.json; lean-agents also writes <repo>/.mcp.json.
     const anyNode = /(^|[\\/])\.vscode[\\/]mcp\.json$|(^|[\\/])\.mcp\.json$/.test(m.file);
     const status = v.status === 'wrong-node' ? (anyNode ? 'note' : 'error') : v.status === 'unknown' ? 'note' : 'ok';
     const where = `${m.client} mcp ${m.name}`;
@@ -764,17 +764,17 @@ function openCodeTuiRows({ home, state, platform = process.platform, fsx = fs },
       add('OpenCode subagent models', 'changed',
         `${noModel.join(', ')} have no model set and inherit the expensive primary model. Fix: re-run with --profile <name>`);
     }
-    if (gsdCount && state?.options && !state.options.tools?.includes('gsd')) {
-      add('OpenCode leftover gsd agents', 'changed',
-        `${gsdCount} gsd-*.md subagent files still in ${rel(agentsDir)} (gsd is not enabled; each adds schema tokens every turn). Fix: delete them by hand if unused`);
+    if (gsdCount && state?.options && !state.options.tools?.some((t) => t.startsWith('open-gsd-core'))) {
+      add('OpenCode leftover open-gsd-core agents', 'changed',
+        `${gsdCount} gsd-*.md subagent files still in ${rel(agentsDir)} (the open-gsd-core tool is not enabled; each adds schema tokens every turn). Fix: delete them by hand if unused`);
     }
   }
 }
 
-// One row per leftover tool. Rows another check already made are not repeated: its gsd agent count, and the
+// One row per leftover tool. Rows another check already made are not repeated: its open-gsd-core agent count, and the
 // oh-my-openagent config entry, which gets the cache paths appended.
 function staleLeftoverRows({ home, platform, fsx, rows }, add) {
-  const counted = rows.some((r) => r.item === 'OpenCode leftover gsd agents');
+  const counted = rows.some((r) => r.item === 'OpenCode leftover open-gsd-core agents');
   const agents = path.join(configHome(home), 'opencode', 'agents');
   const found = staleLeftovers({ home, fsx })
     .filter((x) => !(counted && path.dirname(x.path) === agents && x.path.endsWith('.md')));

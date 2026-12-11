@@ -1567,7 +1567,7 @@ test('dry run plans EGM commands and lean-team skill installs for each selected 
 
     }
     assert.equal(leanTeamCommands(['claude'])[0].optional, true);
-    assert.deepEqual(leanTeamCommands(['claude'])[0].undo[0].slice(3), ['remove', 'lean-team', '-g', '-y']);
+    assert.deepEqual(leanTeamCommands(['claude'])[0].undo[0].slice(3), ['remove', 'lean-team', '-a', 'claude-code', '-g', '-y']);
     assert.ok(plan.files.some((f) => f.path.replace(/\\/g, '/').endsWith('/.config/lean-agents/team.json')));
   } finally { cleanTeamHome(home); }
 });

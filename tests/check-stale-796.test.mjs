@@ -71,6 +71,22 @@ test('check-stale: the script exits 0 on this repo and names file:line of a new 
   assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'this repo is still green');
 });
 
+test('check-stale: a tracked file deleted but not staged is skipped, not an error (#837)', () => {
+  const script = path.join(process.cwd(), 'scripts', 'check-stale.mjs');
+  const dir = tmp();
+  try {
+    fs.mkdirSync(path.join(dir, 'changes'));
+    fs.writeFileSync(path.join(dir, 'changes', '123.md'), '- one line (#123)\n');
+    const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).status, 0, args.join(' '));
+    git('init', '-q');
+    git('add', 'changes/123.md');
+    fs.unlinkSync(path.join(dir, 'changes', '123.md'));
+    const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), 'no stale markers');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('check-stale: no git repository is an error, not a pass', () => {
   const dir = tmp();
   try {
