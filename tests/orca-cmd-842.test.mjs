@@ -27,7 +27,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   const W = process.env.LEAN_DEBUG ? ['a b', 'x"y', 'p|q'] : TRICKY;
   const r = quiet([cmd, ...W]);
-  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(fs.readFileSync(cmd, 'utf8')), JSON.stringify(W), JSON.stringify(r.out));
-  assert.equal(r.status, 0, r.out);
-  if (!process.env.LEAN_DEBUG) assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
+  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(r.stderr), JSON.stringify(fs.readFileSync(cmd, 'utf8')), JSON.stringify(W), JSON.stringify(r.out), JSON.stringify(Object.keys(process.env).filter((k) => /^(PATH|PATHEXT|ComSpec|COMSPEC)$/i.test(k)).map((k) => [k, process.env[k]])));
+  assert.equal(r.ok, true, r.out);
+  assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
