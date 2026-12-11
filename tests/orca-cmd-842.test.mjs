@@ -27,17 +27,13 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
   const base = { PATH: process.env.PATH };
-  const r = quiet([cmd, ...TRICKY], 30000, base);
-  const probes = ['x"y', 'p|q', '50%PATH%', 'a b & c', 'back\\'].map((v) => [v, quiet([cmd, v], 30000, base)]);
-  const narrow = (list) => {
-    if (list.length <= 1) return JSON.stringify([list, quiet([cmd, ...list], 30000, base).stderr]);
-    const half = list.length >> 1;
-    for (const part of [list.slice(0, half), list.slice(half)]) {
-      if (!quiet([cmd, ...part], 30000, base).ok) return narrow(part);
-    }
-    return `PAIR ${JSON.stringify(list)} => ${JSON.stringify(quiet([cmd, ...list], 30000, base).stderr)}`;
-  };
-  console.error('DIAG', JSON.stringify(r.out), JSON.stringify(probes.map(([v, x]) => [v, x.ok, x.stderr])), narrow(TRICKY));
+  const all = TRICKY;
+  const line = spawnArgs(cmd, all, 'win32', () => { throw new Error('no'); }).args[3];
+  const subs = [...all.keys()].map((i) => [i, typeof quiet([cmd, all[i]], 30000, base).status]);
+  const pairs = [];
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([i, j, typeof quiet([cmd, all[i], all[j]], 30000, base).status]);
+  const r = quiet([cmd, ...all], 30000, base);
+  console.error('DIAG', JSON.stringify(line), JSON.stringify(subs), JSON.stringify(pairs), JSON.stringify(r.status), JSON.stringify(r.out));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
