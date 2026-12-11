@@ -97,11 +97,14 @@ for (const name of SKILLS) {
     try {
       const bin = path.join(home, 'bin');
       fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'npx'), `#!${process.execPath}\n`, { mode: 0o755 });
+      // A stub that does nothing: Windows needs the .cmd launcher, POSIX a one-word shebang.
+      fs.writeFileSync(path.join(bin, 'stub.mjs'), '');
+      if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'npx.cmd'), `@"${process.execPath}" "${path.join(bin, 'stub.mjs')}" %*\r\n`);
+      else fs.writeFileSync(path.join(bin, 'npx'), `#!${process.execPath} ${path.join(bin, 'stub.mjs')}\n`, { mode: 0o755 });
       writeState(home, state(home));
       const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', '--remove-agents', 'claude', '--yes'], {
         encoding: 'utf8',
-        env: { PATH: `${bin}:${process.env.PATH}`, HOME: home },
+        env: { ...process.env, PATH: process.platform === 'win32' ? `${bin};${process.env.PATH}` : `${bin}:${process.env.PATH}`, HOME: home, USERPROFILE: home },
       });
       assert.equal(r.status, 0, r.stderr + r.stdout);
       const kept = JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).commands.map((c) => c.desc);
