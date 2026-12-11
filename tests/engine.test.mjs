@@ -1438,6 +1438,21 @@ test('core/pins.json: every pin has version, date and a CI job that exists; no p
   for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*)\b/, line);
 });
 
+test('#777 the installed rules name playwright-cli and its skill, and name the MCP only for playwright-mcp', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
+  const rule = (agents, tools, lang) => {
+    lean(home, ['--yes', '--no-exec', '--agents', agents, '--tools', tools, '--lang', lang, '--profile', 'none']);
+    return fs.readFileSync(path.join(home, '.config', 'lean-agents', 'AGENTS.md'), 'utf8').split(/\r?\n/).find((l) => /playwright/i.test(l)) ?? '';
+  };
+  for (const lang of ['en', 'es']) {
+    const cli = rule('opencode-v2', 'playwright', lang);
+    assert.match(cli, /`playwright-cli`/, `${lang}: the CLI is named`);
+    assert.match(cli, /skill/, `${lang}: so is its skill`);
+    assert.doesNotMatch(cli, /playwright-mcp/, `${lang}: no MCP mention for a CLI-only install`);
+    assert.match(rule('vscode-copilot', 'playwright-mcp', lang), /`playwright-mcp`/, `${lang}: the MCP tool gets the line`);
+  }
+});
+
 test('--doctor reports no pin drift after install and a changed row when a recorded pin differs', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'caveman', '--lang', 'en', '--profile', 'none']);

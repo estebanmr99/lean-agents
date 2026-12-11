@@ -25,6 +25,7 @@ import { vscodeUserDirs, copilotHarnessFile } from './adapters/vscode-copilot.mj
 import { configPath } from './adapters/opencode-v2.mjs';
 import { customMcpFile } from './custom-mcp.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
+import { CLI_AGENTS, skillFile, CLI_TOOL, regexVersion } from './playwright-cli.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -50,7 +51,7 @@ export function resolvedOpenCodeConfig(text) {
 
 function checkCursor(o, add, q) {
   const mcp = q(['cursor-agent', 'mcp', 'list'], 120000);
-  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t))) {
+  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp')))) {
     add(`cursor mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'cursor-agent mcp list timed out or did not run (120 s limit)' : `cursor-agent mcp list exited ${mcp.status}`));
   }
 }
@@ -59,8 +60,12 @@ function checkAntigravity(o, core, add, q, withMcp, agy = 'agy') {
   const agents = q([agy, 'agents']).out;
   add('agy subagents loaded', core.every((a) => agents.includes(a)) ? 'ok' : 'error');
   const mcp = withMcp ? q([agy, 'mcp', 'list'], 90000) : { ok: false, out: '' };
-  for (const s of ['serena', 'playwright'].filter((t) => withMcp && o.tools.includes(t))) {
+  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no MCP server; only `playwright-mcp` does.
+  for (const s of ['serena'].filter((t) => withMcp && o.tools.includes(t))) {
     add(`agy mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
+  }
+  if (withMcp && o.tools.includes('playwright-mcp')) {
+    add('agy mcp playwright', mcp.ok && mcp.out.includes('playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
   }
   const plugins = q([agy, 'plugin', 'list', '--json']).out;
   for (const t of ['rtk'].filter((p) => o.tools.includes(p))) {
@@ -553,13 +558,28 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
+      // #777: the browser tool for the terminal agents is the pinned CLI plus its skill, so --doctor reads them directly.
+      // A VS Code chat or Cursor-only install never gets the CLI (it keeps the MCP server), so it is not checked for one.
+      if (o.tools.includes('playwright') && (o.agents ?? []).some((a) => CLI_AGENTS.includes(a))) {
+        // The row reads the version the way the other binary rows do: through `run`, so a test's stub answers for the real CLI.
+        const v = regexVersion(q([CLI_TOOL, '--version'], 20000).out);
+        const pin = PINS[CLI_TOOL]?.version;
+        add(`${CLI_TOOL} on PATH`, !v ? 'error' : compare(v, pin) < 0 ? 'error' : 'ok',
+          !v ? `not found: install ${CLI_TOOL} ${pin} (lean-agents --update)` : compare(v, pin) < 0 ? `${v}, older than the pinned ${pin}: lean-agents --update` : v);
+        for (const agent of (o.agents ?? []).filter((a) => CLI_AGENTS.includes(a))) {
+          const file = skillFile(home, agent);
+          add(`${CLI_TOOL} skill (${agent})`, fsx.existsSync(file) ? 'ok' : 'error', fsx.existsSync(file) ? homeRel(file, home, platform) : `not found: lean-agents --update installs it`);
+        }
+      }
       if (!withMcp && ['claude', 'cursor', 'antigravity'].some((a) => o.agents.includes(a))) add('mcp servers', 'skipped', skipped('`mcp list`'));
       if (o.agents.includes('cursor') && withMcp) checkCursor(o, add, q);
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
-        for (const s of ['serena', 'playwright'].filter((t) => o.tools.includes(t))) {
+        // #777: Claude Code is a terminal agent: `playwright` is the CLI + skill (no server); only `playwright-mcp` is listed.
+        for (const s of ['serena'].filter((t) => o.tools.includes(t))) {
           add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
+        if (o.tools.includes('playwright-mcp')) add('claude mcp playwright', mcp.ok && mcpListed(mcp.out, 'playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
       }
       if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
@@ -682,7 +702,8 @@ function checkOpenCode(o, add, q, home, fsx, noMcp) {
   try { cfg = resolvedOpenCodeConfig(r.out); } catch { return add('opencode resolved config', 'changed', 'could not parse output; check by hand'); }
   cfg = redact(cfg);
   const servers = cfg.mcp?.servers ?? cfg.mcp ?? {};
-  for (const s of ['context-mode', 'serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t))) {
+  // #777: the `playwright-mcp` tool writes the server named `playwright`; `playwright` itself writes none for OpenCode.
+  for (const s of [...['context-mode', 'serena', 'playwright-extension'].filter((t) => o.tools.includes(t)), ...(o.tools.includes('playwright-mcp') ? ['playwright'] : [])]) {
     add(`opencode mcp ${s}`, servers[s] ? 'ok' : 'error', servers[s] ? '' : 'not in resolved config');
   }
   const plugins = [...(cfg.plugins ?? []), ...(cfg.plugin ?? [])].map(String);

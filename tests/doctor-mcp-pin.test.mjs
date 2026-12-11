@@ -9,6 +9,9 @@ import { preset } from '../scripts/lib/network.mjs';
 import { pinSpec } from '../scripts/lib/pins.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 
+// lean's own launch for the core `playwright` server (#777: `--headless`), as the adapters write it.
+const pwArgs = ['-y', pinSpec('playwright-mcp'), ...JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'core', 'mcp.json'), 'utf8')).servers.playwright.command.slice(3)];
+
 const j = path.join;
 
 function runDoctor(home, agents = ['claude', 'opencode-v2', 'antigravity', 'cursor', 'vscode-copilot']) {
@@ -86,14 +89,14 @@ test('pinned lean MCP entries emit no pin note row', () => {
 
     writeJson(j(home, '.claude.json'), {
       mcpServers: {
-        playwright: { command: 'npx', args: ['-y', pwPin] },
+        playwright: { command: 'npx', args: pwArgs },
         serena: { command: 'uvx', args: ['-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'claude-code', '--project-from-cwd'] },
       },
     });
     writeJson(j(home, '.config', 'opencode', 'opencode.jsonc'), {
       mcp: {
         servers: {
-          playwright: { type: 'local', command: ['npx', '-y', pwPin] },
+          playwright: { type: 'local', command: ['npx', ...pwArgs] },
           'playwright-extension': { type: 'local', command: ['npx', '-y', pwPin, '--extension'] },
           serena: { type: 'local', command: ['uvx', '-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'ide', '--project-from-cwd'] },
           'context-mode': { type: 'local', command: ['npx', '-y', ctxPin, 'server', '--agent', 'opencode'] },
@@ -101,14 +104,14 @@ test('pinned lean MCP entries emit no pin note row', () => {
       },
     });
     writeJson(j(home, '.gemini', 'config', 'mcp_config.json'), {
-      mcpServers: { playwright: { command: 'npx', args: ['-y', pwPin] } },
+      mcpServers: { playwright: { command: 'npx', args: pwArgs } },
     });
     writeJson(j(home, '.cursor', 'mcp.json'), {
       mcpServers: { 'playwright-extension': { command: 'npx', args: ['-y', pwPin, '--extension'] } },
     });
     writeJson(j(vscodeUserDir(home), 'mcp.json'), {
       servers: {
-        playwright: { type: 'stdio', command: 'npx', args: ['-y', pwPin] },
+        playwright: { type: 'stdio', command: 'npx', args: pwArgs },
         'context-mode': { type: 'stdio', command: j(home, 'node', 'bin', 'node'), args: [j(home, 'node', 'lib', 'node_modules', 'context-mode', 'cli.mjs'), 'server', '--agent', 'vscode'] },
       },
     });
@@ -156,7 +159,7 @@ test('leading cmd /c before a pinned launch emits no false note', () => {
   try {
     const pwPin = pinSpec('playwright-mcp');
     writeJson(j(home, '.claude.json'), {
-      mcpServers: { playwright: { command: 'cmd', args: ['/c', 'npx', '-y', pwPin] } },
+      mcpServers: { playwright: { command: 'cmd', args: ['/c', 'npx', ...pwArgs] } },
     });
     writeJson(j(home, '.cursor', 'mcp.json'), {
       mcpServers: { 'playwright-extension': { command: 'CMD.EXE', args: ['/C', 'npx', '-y', pwPin, '--extension'] } },

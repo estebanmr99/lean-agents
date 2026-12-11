@@ -78,6 +78,7 @@ Separate from the install-time commands above: code the agents download every ti
 | Fetch | Pin key in `core/pins.json` | Not pinned |
 | --- | --- | --- |
 | `npx -y @playwright/mcp@<pin>` (also `--extension`) | `playwright-mcp` | |
+| `npm install -g @playwright/cli@<pin>` and `npx -y skills@<pin> add microsoft/playwright-cli#<sha> --skill playwright-cli` (#777: the CLI + skill that replace the MCP server for Claude Code, OpenCode 2 and Antigravity; undone by `npm uninstall -g` and `skills remove`) | `playwright-cli` | the skill is pinned by 40-hex commit SHA (`core/pins.json`, checked by `scripts/verify-pins.mjs`); the npm package by version and integrity |
 | `npx -y context-mode@<pin>`, the Context Mode Claude plugin (tag and commit) | `context-mode`, `context-mode-plugin` | |
 | `npx -y codeburn@<pin>`, `@tarquinen/opencode-dcp@<pin>` (OpenCode 2 `plugins` entry in `opencode.jsonc`) | `codeburn`, `opencode-dcp` | |
 | `npx -y skills@<pin>` and the skill sources `owner/repo#<commit>` (the tag while a commit is not recorded) | `skills-cli`, `caveman`, `i-have-adhd`, `lean-update`, `setup-doctor`, `clean-slate`, `lean-team`, `orca-cli` | |

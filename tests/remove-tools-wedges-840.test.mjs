@@ -43,7 +43,8 @@ const DCP = npmSpec('opencode-dcp');
 const DCP_OLD = '@tarquinen/opencode-dcp@3.0.0';
 const PONYTAIL = npmSpec('ponytail');
 
-function setup(t, args = ['--agents', 'opencode-v2,antigravity', '--tools', 'serena,playwright']) {
+// #777: `playwright` is the CLI + skill now; the MCP entry these files carried is the `playwright-mcp` tool's.
+function setup(t, args = ['--agents', 'opencode-v2,antigravity', '--tools', 'serena,playwright-mcp']) {
   const home = tmp();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   put(opencodeFile(home), '{\n  // mine\n  "theme": "system"\n}\n');
@@ -65,11 +66,11 @@ test('#840 wedge 1: a serena key the user already deleted counts as removed, and
   assert.doesNotMatch(r.stdout, /changed after lean wrote it/);
   const next = state(home);
   assert.ok(!next.options.tools.includes('serena'), 'serena is no longer saved');
-  assert.ok(next.options.tools.includes('playwright'), 'playwright stays');
+  assert.ok(next.options.tools.includes('playwright-mcp'), 'playwright-mcp stays');
   assert.ok(!next.files.some((f) => f.applied?.some((e) => e.path.at(-1) === 'serena')), 'no serena record is left');
   const now = read(file);
   assert.equal(now.mcp.servers.serena, undefined);
-  assert.ok(now.mcp.servers.playwright, 'playwright stays');
+  assert.ok(now.mcp.servers.playwright, 'the playwright server stays');
   assert.equal(now.theme, 'system', 'the user key stays');
 });
 
@@ -79,13 +80,13 @@ test('#840 wedge 2: a config file the user deleted counts as removed, not as cha
   const home = setup(t);
   assert.ok(fs.existsSync(antigravityFile(home)), 'the antigravity file was written');
   fs.rmSync(antigravityFile(home));
-  const r = run(home, ['--remove-tools', 'playwright', '--yes']);
+  const r = run(home, ['--remove-tools', 'playwright-mcp', '--yes']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /Removed: playwright\./);
+  assert.match(r.stdout, /Removed: playwright-mcp\./);
   assert.doesNotMatch(r.stdout, /changed after lean wrote it/);
   assert.doesNotMatch(r.stdout, /entries lean does not own stay/);
   const next = state(home);
-  assert.ok(!next.options.tools.includes('playwright'), 'playwright is no longer saved');
+  assert.ok(!next.options.tools.includes('playwright-mcp'), 'playwright-mcp is no longer saved');
   assert.ok(!next.files.some((f) => f.applied?.some((e) => e.path.at(-1) === 'playwright')), 'no playwright record is left');
   assert.equal(read(opencodeFile(home)).mcp.servers.playwright, undefined, 'playwright removed from remaining config');
   assert.ok(next.options.tools.includes('serena'), 'serena stays');
@@ -98,10 +99,10 @@ test('#840 wedge 2 guard: a file that exists and holds the user entry still keep
   const doc = read(file);
   doc.mcp.servers.playwright = { type: 'local', command: ['my-own'] };
   put(file, JSON.stringify(doc, null, 2));
-  const r = run(home, ['--remove-tools', 'playwright', '--yes']);
+  const r = run(home, ['--remove-tools', 'playwright-mcp', '--yes']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /Kept: playwright in .+opencode\.jsonc \(changed after lean wrote it\)/);
-  assert.ok(state(home).options.tools.includes('playwright'));
+  assert.match(r.stdout, /Kept: playwright-mcp in .+opencode\.jsonc \(changed after lean wrote it\)/);
+  assert.ok(state(home).options.tools.includes('playwright-mcp'));
   assert.deepEqual(read(file).mcp.servers.playwright, { type: 'local', command: ['my-own'] });
 });
 
@@ -344,7 +345,7 @@ test('#840 wedge 4: superseded arrayAdd pin bump removes cleanly and keeps a use
 
 // Round 4 blocker: untagged records for a non-tool key (e.g. lean's own agents.orchestrator write) are NEVER reverted by --remove-tools.
 test('#840 blocker: untagged non-tool records (agents.orchestrator) are never reverted by --remove-tools', (t) => {
-  const home = setup(t, ['--agents', 'opencode-v2', '--tools', 'serena,playwright']);
+  const home = setup(t, ['--agents', 'opencode-v2', '--tools', 'serena,playwright-mcp']);
   const file = opencodeFile(home);
   const doc = read(file);
   doc.agents = { orchestrator: { model: 'lean-2' } };
@@ -367,13 +368,14 @@ test('#840 blocker: untagged non-tool records (agents.orchestrator) are never re
   assert.deepEqual(read(file).agents, { orchestrator: { model: 'lean-2' } }, 'untagged agents.orchestrator is never reverted');
   assert.ok(state(home).files.some((f) => f.path === file && f.applied?.some((e) => e.path.join('.') === 'agents.orchestrator')), 'non-tool records stay for --uninstall');
 
-  // Part 2: user changes agents.orchestrator -> --remove-tools playwright still removes playwright cleanly and does not report Kept for agents.orchestrator.
+  // Part 2: user changes agents.orchestrator -> --remove-tools playwright-mcp still removes the server cleanly and does not
+  // report Kept for agents.orchestrator.
   const edited = read(file);
   edited.agents = { orchestrator: { model: 'mine' } };
   put(file, `${JSON.stringify(edited, null, 2)}\n`);
-  const r2 = run(home, ['--remove-tools', 'playwright', '--yes']);
+  const r2 = run(home, ['--remove-tools', 'playwright-mcp', '--yes']);
   assert.equal(r2.status, 0, r2.stdout + r2.stderr);
-  assert.match(r2.stdout, /Removed: playwright\./);
+  assert.match(r2.stdout, /Removed: playwright-mcp\./);
   assert.doesNotMatch(r2.stdout, /Kept: playwright/);
   assert.equal(read(file).mcp.servers.playwright, undefined, 'playwright is removed');
   assert.deepEqual(read(file).agents, { orchestrator: { model: 'mine' } }, 'user agents.orchestrator stays untouched');

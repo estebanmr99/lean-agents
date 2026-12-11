@@ -173,6 +173,9 @@ jobs:
       - name: Real lean-update skill, DCP and Ponytail on OpenCode 2
         if: matrix.group == 'restored'
         run: bash tests/real-restored.sh
+      - name: Real Playwright CLI and skill (#777)
+        if: matrix.group == 'restored'
+        run: bash tests/real-playwright-cli.sh
       - name: Real native Claude Code, OpenCode 2 zip and Node switch
         if: matrix.group == 'native'
         run: bash tests/real-native.sh

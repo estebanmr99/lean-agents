@@ -695,8 +695,9 @@ export function classifyToolEdits(chain, now, tools, { toolOf = (a) => a.tool, c
 // entry's backup is the file as the entry before it left it, so the edits come out of those backups too and every hash moves with
 // its stage: doctor stays quiet and --uninstall still restores the user's original byte for byte. `toolOf` is the --remove-tools
 // resolver (lib/remove-edits.mjs), and `changed` (defaulting to editChanged on the latest write of each slot) says when the user
-// replaced an edit's value (that slot's chain stays). Returns updated entries, kept summary, and whether the file changed on disk.
-export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, changed = null, roots = [], backupDir = null, home = null } = {}) {
+// replaced an edit's value (that slot's chain stays). Returns updated entries, kept summary, and whether the file changed on disk;
+// `dryRun` computes the same entries and writes nothing (the #777 migration's --dry-run).
+export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, changed = null, roots = [], backupDir = null, home = null, dryRun = false } = {}) {
   const isOurs = (a) => { const t = toolOf(a); return t != null && tools.includes(t); };
   const chain = entries.filter((e) => e.path === file);
   const now = read(file);
@@ -738,11 +739,11 @@ export function revertToolEdits(entries, file, tools, { toolOf = (a) => a.tool, 
     if (u) next.userHash = u;
     updated.set(e, next);
     const later = chain[i + 1];
-    if (later?.backup && fs.existsSync(later.backup) && texts[i] !== stages[i]) writePrivate(later.backup, texts[i]);
+    if (!dryRun && later?.backup && fs.existsSync(later.backup) && texts[i] !== stages[i]) writePrivate(later.backup, texts[i]);
   });
   const final = texts.at(-1);
   const edited = final !== now;
-  if (edited) {
+  if (edited && !dryRun) {
     if (backupDir) saveBackup(file, now, backupDir, home);
     fs.writeFileSync(file, final);
   }

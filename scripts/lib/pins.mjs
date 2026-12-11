@@ -15,8 +15,9 @@ function pin(key) {
 
 export const npmSpec = (key) => `${pin(key).source}@${pin(key).version}`;
 // owner/repo#ref: `skills add` ignores a trailing @tag (installs HEAD) but honors #tag and #<commit sha> (verified skills 1.5.18 and 1.7.4).
-// A pin without `sha` (lean-update until its tag exists) falls back to the tag.
-export const skillSource = (key) => `${pin(key).source}#${pin(key).sha ?? pin(key).version}`;
+// A pin without `sha` (lean-update until its tag exists) falls back to the tag. `repo` is for an npm package whose skill ships in
+// its GitHub repo instead (@playwright/cli -> microsoft/playwright-cli).
+export const skillSource = (key) => `${pin(key).repo ?? pin(key).source}#${pin(key).sha ?? pin(key).version}`;
 // Tag-pinned marketplaces use version; tagless repos with ref: 'commit' pin by commit SHA (verified Claude Code 2.1.339, 2026-12-07).
 // shortcut: Claude Code 2.1.322 clones `#ref` as a branch (a SHA fails), so a commit pin adds its branch; verify-pins and
 // --update still check the SHA. Use the SHA here once the claude-code pin is 2.1.339+ (where `#<sha>` worked, 2026-12-08).
@@ -62,7 +63,7 @@ export const isSameStep = (recorded, desc, installedHere = false) => {
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));
 
 // Pin keys that differ from the tool name lean-agents saves in state.json options.tools.
-const PIN_TOOL = { 'playwright-mcp': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
+const PIN_TOOL = { 'playwright-mcp': 'playwright-mcp', 'playwright-cli': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
 export const pinTool = (key) => PIN_TOOL[key] ?? key;
 // True when the saved options use this pin; the Skills CLI and the lean-update, setup-doctor and clean-slate skills ride along with every install.
 export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update' || key === 'setup-doctor' || key === 'clean-slate'

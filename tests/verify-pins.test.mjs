@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { verify } from '../scripts/verify-pins.mjs';
+import { readFileSync } from 'node:fs';
 
 const pins = {
   a: { source: '@s/a', version: '1.0.0', integrity: 'sha512-ok', node: '>=24.0.0' },
@@ -48,4 +49,25 @@ test('verify: ref=commit pins check /commits/<sha> instead of /git/ref/tags', as
   const missing = await verify(commitPins, missingGet);
   assert.equal(missing.length, 1);
   assert.match(missing[0], /^c: HTTP 404/);
+});
+
+// #777: playwright-cli's npm version is 0.1.26 but its upstream tag is v0.1.26; the pin names the tag (`tag`), and the real
+// pin in core/pins.json must verify against an upstream that only knows that tag.
+test('verify: a pin with `tag` resolves that tag, not the bare npm version', async () => {
+  const sha = 'a'.repeat(40);
+  const only = async (url) => {
+    if (url.endsWith('/git/ref/tags/v1.2.3')) return { object: { type: 'commit', sha } };
+    throw new Error(`${url}: HTTP 404`);
+  };
+  assert.deepEqual(await verify({ t: { source: 'o/t', version: '1.2.3', tag: 'v1.2.3', sha } }, only), []);
+  assert.match((await verify({ t: { source: 'o/t', version: '1.2.3', sha } }, only))[0], /^t: .*HTTP 404/);
+});
+test('verify: the playwright-cli pin of core/pins.json verifies against an upstream that only has its v-prefixed tag', async () => {
+  const pin = JSON.parse(readFileSync(new URL('../core/pins.json', import.meta.url), 'utf8')).pins['playwright-cli'];
+  const upstreamTag = async (url) => {
+    if (url.includes('registry.npmjs.org')) return { dist: { integrity: pin.integrity }, engines: { node: pin.node } };
+    if (url.endsWith(`/repos/${pin.repo}/git/ref/tags/v${pin.version}`)) return { object: { type: 'commit', sha: pin.sha } };
+    throw new Error(`${url}: HTTP 404`);
+  };
+  assert.deepEqual(await verify({ 'playwright-cli': pin }, upstreamTag), []);
 });

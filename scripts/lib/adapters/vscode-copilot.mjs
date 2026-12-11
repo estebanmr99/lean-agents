@@ -53,10 +53,12 @@ export function vscodeUserDirs(home) {
   return [...(!hasInsiders || fs.existsSync(path.dirname(stable)) ? [stable] : []), ...(hasInsiders ? [insiders] : [])];
 }
 
+// #777: `playwright` keeps the MCP server here (VS Code Chat is GUI-first); the opt-in `playwright-mcp` writes the same entry
+// when `playwright` is not selected.
 export function vscodeServers(core, tools) {
-  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
+  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t) || (t === 'playwright' && tools.includes('playwright-mcp'))).map((name) => {
     // #840: the edit is recorded with its tool, so --remove-tools can take this server out on its own.
-    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy, false, core);
+    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy, false, core, name === 'playwright' ? 'playwright-mcp' : name);
   });
 }
 
