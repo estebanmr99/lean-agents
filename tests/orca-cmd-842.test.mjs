@@ -33,7 +33,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   const plain = (argv) => ({ encoding: 'utf8', env: { ...process.env }, windowsVerbatimArguments: true, timeout: 30000 });
   const direct = spawnSync(spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).file, spawnArgs(cmd, TRICKY, 'win32', () => { throw new Error('no'); }).args, plain());
   const one = quiet([cmd, 'p|q'], 30000, base);
-  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(same.status), JSON.stringify(one.status), JSON.stringify(one.out), JSON.stringify(direct.status), JSON.stringify(String(direct.stdout) + String(direct.stderr)).slice(0, 400), JSON.stringify(line));
+  console.error('DIAG', JSON.stringify(r.status), JSON.stringify(same.status), JSON.stringify(one.status), JSON.stringify(one.out), JSON.stringify(direct.status), JSON.stringify(String(direct.stdout) + String(direct.stderr)).slice(0, 400));
   assert.equal(r.ok, true, r.out);
   assert.deepEqual(JSON.parse(r.out.trim().split(/\r?\n/).pop()), TRICKY);
 });
