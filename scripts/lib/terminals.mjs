@@ -311,7 +311,12 @@ export function orcaSkillsToReplace({ home, agents = [], platform = process.plat
 export function orcaCliPath({ platform = process.platform, env = process.env, find = orcaFind, exists = fs.existsSync } = {}) {
   // `find` looks in `env`'s PATH (#728: it used to read the real one, so a test PATH or a no-Orca machine found the app copy).
   const onPath = find('orca', env);
-  if (onPath) return onPath;
+  if (onPath) {
+    // #842: Orca's own orca.cmd only guards and forwards to the orca.exe beside it (its message says to call orca.exe directly);
+    // spawning it through cmd.exe re-parses its `if /I "%~1"=="..."` and fails. The .exe takes the same arguments.
+    const exe = platform === 'win32' && /\.cmd$/i.test(onPath) && path.win32.join(path.win32.dirname(onPath), 'orca.exe');
+    return exe && exists(exe) ? exe : onPath;
+  }
   const pathMod = platform === 'win32' ? path.win32 : path.posix;
   const fixed = [
     platform === 'darwin' && '/Applications/Orca.app/Contents/Resources/bin/orca',
