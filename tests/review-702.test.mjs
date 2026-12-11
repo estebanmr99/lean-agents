@@ -114,10 +114,10 @@ test('#702-4: doctor names who must update a context-mode behind its pin', () =>
     assert.match(lean, /context-mode 0\.0\.1 is below the .* pin; --update reinstalls the copy lean-agents installed/);
     // A record 2.6.0 wrote does not own the copy: it is the user's to update.
     const own = rowsFor([{ desc: 'install context-mode on Node 22.20.0', ok: true, undo: [] }]);
-    assert.match(own, /\(installed by you: update it yourself\)$/);
+    assert.match(own, /\(lean-agents does not own it: update it yourself\)$/);
     assert.doesNotMatch(own, /run --update/);
     const none = rowsFor([]);
-    assert.match(none, /\(installed by you: update it yourself\)$/);
+    assert.match(none, /\(lean-agents does not own it: update it yourself\)$/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 

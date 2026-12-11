@@ -486,7 +486,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       // --update only moves a copy lean-agents installed on this Node; any other copy is the user's to update (#702).
       // #839: a lean-owned copy below the pin is a warn with the fix; one lean-agents does not own is left to the user.
       const ours = ownsTool(state, 'context-mode');
-      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'warn', ours ? `context-mode ${ctxHave} is below the ${ctxPin} pin; --update reinstalls the copy lean-agents installed` : `context-mode ${ctxHave} behind pin ${ctxPin} (not installed by lean-agents, which does not own it: update it yourself)`);
+      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'warn', ours ? `context-mode ${ctxHave} is below the ${ctxPin} pin; --update reinstalls the copy lean-agents installed` : `context-mode ${ctxHave} behind pin ${ctxPin} (lean-agents does not own it: update it yourself)`);
     }
     for (const c of state.commands ?? []) {
       if (!c.ok || !c.tool) continue;

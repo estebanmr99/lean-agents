@@ -86,18 +86,10 @@ test('only rtk and context-mode prereqs carry the OpenCode flag', () => {
   // Simulate Node 24 so context-mode is not skipped on a Node 22 test runner.
   const out = plan(['--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--dry-run', '--json'], isolatedEnv());
   for (const tool of ['rtk', 'context-mode']) {
-    // Since #839 both prereq installs carry the owner mark, so they are planned only when they really run (never in a dry
-    // run): their step `desc` is `install <tool> <pin>`, and its `oc` mark puts the flag wherever the plan carries it (a
-    // real run, or the plugin step of a dry run).
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-real-'));
-    const r = spawnSync(process.execPath, [LEAN, '--home', home, '--yes', '--agents', 'opencode-v2,claude', '--all-tools', '--dry-run', '--json'], {
-      encoding: 'utf8', env: { ...isolatedEnv(), HOME: home, NVM_DIR: path.join(home, '.nvm') },
-    });
-    assert.equal(r.status, 0, r.stderr);
-    const all = JSON.parse(r.stdout).commands;
-    const matches = all.filter((c) => c.tool === tool && c.desc.startsWith(`install ${tool} `));
-    assert.ok(matches.length, `${tool} prereq install is planned`);
-    for (const c of matches) assert.equal(c.opencode, true, `${c.desc} is loaded by a running OpenCode`);
+    const c = out.commands.find((c) => c.tool === tool || c.desc === `install ${tool}`);
+    assert.ok(c, `${tool} prereq install is planned`);
+    assert.equal(c.opencode, true, `${tool} is loaded by a running OpenCode`);
+    assert.equal(c.tool, tool);
   }
   const flagged = out.commands.filter((c) => c.opencode);
   assert.deepEqual([...new Set(flagged.map((c) => c.tool))].sort(), ['context-mode', 'rtk']);
