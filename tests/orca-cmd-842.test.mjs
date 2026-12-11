@@ -32,6 +32,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   const subs = [...all.keys()].map((i) => [i, typeof quiet([cmd, all[i]], 30000, base).status]);
   const pairs = [];
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([i, j, typeof quiet([cmd, all[i], all[j]], 30000, base).status]);
+  for (let k = 3; k <= all.length; k++) pairs.push([`first${k}`, typeof quiet([cmd, ...all.slice(0, k)], 30000, base).status]);
   const r = quiet([cmd, ...all], 30000, base);
   console.error('DIAG', JSON.stringify(line), JSON.stringify(subs), JSON.stringify(pairs), JSON.stringify(r.status), JSON.stringify(r.out));
   assert.equal(r.ok, true, r.out);
