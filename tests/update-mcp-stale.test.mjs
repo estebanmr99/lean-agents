@@ -73,7 +73,7 @@ test('--update renames each leftover 1.x key in mcp.servers, plans nothing again
 
 test('--update removes enabled:true from a seeded managed 2.x MCP entry', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'update-mcp-enabled-'));
-  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'playwright', '--lang', 'en']);
+  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'playwright-mcp', '--lang', 'en']);
   const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   const conf = parse(fs.readFileSync(file, 'utf8'));
   conf.mcp.servers.playwright.enabled = true;

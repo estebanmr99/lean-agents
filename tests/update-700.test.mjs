@@ -54,7 +54,8 @@ test('#1 a moved npx pin adds no "npx is missing" step and the update exits 0', 
 test('#7 a tool left as it is keeps its old pin in state.json', () => {
   const s = sandbox();
   try {
-    const a = install(s, 'playwright');
+    // #777: the MCP server is the `playwright-mcp` tool now; `playwright` is the CLI + skill.
+    const a = install(s, 'playwright-mcp');
     assert.equal(a.status, 0, a.stdout + a.stderr);
     setPin(s, 'playwright-mcp', '0.0.1');
     const u = update(s);

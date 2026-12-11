@@ -22,13 +22,15 @@ export function renderCursorAgent(agent) {
   ].join('\n');
 }
 
-// `mcpServers` entries for a Cursor mcp.json, user or project.
+// `mcpServers` entries for a Cursor mcp.json, user or project. #777 keeps the MCP server here for `playwright` (and the
+// opt-in `playwright-mcp` adds it when `playwright` is not selected; cursor waits for spike phase 2 to move to CLI + skill).
 // Context Mode has no id in its AGENT_IDS for Cursor (2.2.11), and a server without --agent fails every ctx_* call, so it is
 // left out and reported instead of writing a broken entry.
 export function cursorServers(core, tools) {
-  return ['serena', 'playwright', 'playwright-extension'].filter((t) => tools.includes(t)).map((name) => {
-    return mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy);
-  });
+  // [server in the file, lean tool that writes it]
+  return [['serena', 'serena'], ['playwright', 'playwright-mcp'], ['playwright-extension', 'playwright-extension']]
+    .filter(([server, tool]) => tools.includes(server) || tools.includes(tool))
+    .map(([name]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy));
 }
 
 const skills = (tool, desc, repo, names) => ({

@@ -49,7 +49,8 @@ function setup() {
   fs.writeFileSync(own, `{\n  // mine\n  "theme": "system",\n  "mcp": { "servers": { "jira": { "type": "local", "command": ["jira-mine"] }, "mine": { "type": "local", "command": ["mine"] } } }\n}\n`);
   const custom = path.join(home, 'custom.json');
   fs.writeFileSync(custom, JSON.stringify({ servers: TEAM }));
-  const r = run(home, ['--no-exec', '--yes', '--agents', agents.join(','), '--tools', 'playwright,serena,playwright-extension', '--custom-file', custom]);
+  // #777: `playwright` is the CLI + skill now; the MCP entry these files carry is the `playwright-mcp` tool's.
+  const r = run(home, ['--no-exec', '--yes', '--agents', agents.join(','), '--tools', 'playwright-mcp,serena,playwright-extension', '--custom-file', custom]);
   assert.equal(r.status, 0, r.stderr);
   // No existsSync filter: a file this platform does not write must fail the test, not turn it into a no-op.
   for (const f of shared(home)) assert.ok(fs.existsSync(f.file), `${f.file} was written`);
@@ -62,7 +63,8 @@ function untag(home) {
   for (const f of s.files) {
     const pattern = shared(home).find((x) => x.file === f.path);
     for (const e of f.applied ?? []) {
-      const id = e.tool ?? (pattern ? e.path.at(-1) : null);
+      // The MCP entry keeps the server key `playwright` (the 2.6.0 shape); every other entry keeps its own id.
+      const id = e.tool === 'playwright-mcp' ? 'playwright' : e.tool ?? (pattern ? e.path.at(-1) : null);
       delete e.tool;
       if (pattern && id) e.path = [...pattern.keys, id];
     }
@@ -70,13 +72,13 @@ function untag(home) {
   fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
 }
 
-for (const tool of ['playwright', 'serena', 'playwright-extension']) {
+for (const tool of ['playwright-mcp', 'serena', 'playwright-extension']) {
   for (const state of ['tagged', 'untagged']) {
     test(`#840 --remove-tools ${tool} removes its entry from every shared config (${state} state)`, () => {
       const home = setup();
       if (state === 'untagged') untag(home);
       const before = new Map(shared(home).map((f) => [f.file, read(f.file)]));
-      const others = ['serena', 'playwright', 'playwright-extension'].filter((t) => t !== tool);
+      const others = ['serena', 'playwright-mcp', 'playwright-extension'].filter((t) => t !== tool);
 
       const r = run(home, ['--remove-tools', tool, '--yes']);
       assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -85,9 +87,11 @@ for (const tool of ['playwright', 'serena', 'playwright-extension']) {
         const now = get(read(f.file), f.keys);
         const was = get(before.get(f.file), f.keys);
         assert.ok(now && typeof now === 'object', `${path.basename(f.file)}: ${f.keys.join('.')} is still an object`);
-        assert.equal(now[tool], undefined, `${tool} is gone from ${path.basename(f.file)}`);
-        // antigravity writes serena and playwright only; a tool an agent never wrote is absent, not lost.
-        for (const t of others) if (was[t]) assert.deepEqual(now[t], was[t], `${t} stays in ${path.basename(f.file)}`);
+        // The MCP server is keyed `playwright` in every client, whichever tool wrote it.
+        const key = tool === 'playwright-mcp' ? 'playwright' : tool;
+        assert.equal(now[key], undefined, `${key} is gone from ${path.basename(f.file)}`);
+        // antigravity writes serena and the playwright server only; a tool an agent never wrote is absent, not lost.
+        for (const t of others) { const k = t === 'playwright-mcp' ? 'playwright' : t; if (was[k]) assert.deepEqual(now[k], was[k], `${k} stays in ${path.basename(f.file)}`); }
         // The user's jira and lean's team jira are not this tool's: each stays exactly as it was.
         if (was.jira) assert.deepEqual(now.jira, was.jira, `jira stays in ${path.basename(f.file)}`);
         // The comment cannot survive a JSON edit, but the user's values and servers must.
@@ -103,12 +107,12 @@ for (const tool of ['playwright', 'serena', 'playwright-extension']) {
   }
 }
 
-test('#840 --remove-tools playwright keeps a team server (jira) in the same files (2.6.0 state)', () => {
+test('#840 --remove-tools playwright-mcp keeps a team server (jira) in the same files (2.6.0 state)', () => {
   const home = setup();
   untag(home);
-  const r = run(home, ['--remove-tools', 'playwright', '--yes']);
+  const r = run(home, ['--remove-tools', 'playwright-mcp', '--yes']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /Removed: playwright\./);
+  assert.match(r.stdout, /Removed: playwright-mcp\./);
   for (const f of shared(home)) {
     const now = get(read(f.file), f.keys);
     assert.ok(now && typeof now === 'object', `${path.basename(f.file)}: ${f.keys.join('.')} stays`);
@@ -116,7 +120,7 @@ test('#840 --remove-tools playwright keeps a team server (jira) in the same file
     assert.deepEqual(now.jira?.command, f.own ? ['jira-mine'] : 'jira-mcp', `jira stays in ${path.basename(f.file)}`);
   }
   const s = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
-  assert.ok(!s.options.tools.includes('playwright'), 'playwright is no longer saved');
+  assert.ok(!s.options.tools.includes('playwright-mcp'), 'playwright-mcp is no longer saved');
   assert.ok(s.options.tools.includes('serena') && s.options.tools.includes('playwright-extension'), 'the other tools stay');
   fs.rmSync(home, { recursive: true, force: true });
 });

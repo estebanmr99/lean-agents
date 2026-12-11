@@ -58,7 +58,7 @@ export const isSameStep = (recorded, desc, installedHere = false) => {
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));
 
 // Pin keys that differ from the tool name lean-agents saves in state.json options.tools.
-const PIN_TOOL = { 'playwright-mcp': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
+const PIN_TOOL = { 'playwright-mcp': 'playwright-mcp', 'playwright-cli': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
 export const pinTool = (key) => PIN_TOOL[key] ?? key;
 // True when the saved options use this pin; the Skills CLI and the lean-update and setup-doctor skills ride along with every install.
 export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update' || key === 'setup-doctor'

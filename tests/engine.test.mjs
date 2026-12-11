@@ -1434,8 +1434,9 @@ test('core/pins.json: every pin has version, date and a CI job that exists; no p
   const out = ['claude,cursor', 'opencode-v2,antigravity,vscode-copilot']
     .map((agents) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', agents, '--tools', tools, '--terminal', 'orca'])).join('\n');
   assert.ok(!/@latest/.test(out), 'plan contains @latest');
-  // lean-update ships in this repo and pins its own release tag (core/pins.json note).
-  for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*)\b/, line);
+  // lean-update ships in this repo and pins its own release tag (core/pins.json note); playwright-cli's skill is pinned by
+  // its repo's release tag, whose `v` differs from the npm version the pin carries (#777).
+  for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*|microsoft\/playwright-cli#v\d\S*)\b/, line);
 });
 
 test('--doctor reports no pin drift after install and a changed row when a recorded pin differs', () => {

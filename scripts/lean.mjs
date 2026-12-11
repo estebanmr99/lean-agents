@@ -35,7 +35,8 @@ import { leanTeamCommands, leanTeamRosterAction, SKILLS_AGENT } from './lib/lean
 import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
-import { editTool } from './lib/remove-edits.mjs';
+import { editTool, toolEditName, splitTools } from './lib/remove-edits.mjs';
+import { CLI_AGENTS, CLI_TOOL, SKILL, cliCommands, legacyPlaywrightEdits } from './lib/playwright-cli.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
@@ -51,13 +52,14 @@ const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'curso
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
 
 const MINIMAL_TOOLS = ['rtk', 'context-mode'];
-const OPTIONAL_TOOLS = ['serena', 'playwright', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
+const OPTIONAL_TOOLS = ['serena', 'playwright', 'playwright-mcp', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
 // Experimental: no real-binary CI proof for every agent yet, so --all-tools leaves them out; --tools and the menu still offer them.
 const EXPERIMENTAL_TOOLS = ['ponytail', 'i-have-adhd', 'egm'];
 const OPT_IN_TOOLS = ['playwright-extension', ...EXPERIMENTAL_TOOLS];
 const TOOL_INFO = {
   serena: 'Serena MCP: symbol-level code navigation, so agents read less code',
-  playwright: 'Playwright MCP: lets agents drive a browser to check web UIs',
+  playwright: 'Playwright CLI + skill: lets agents drive a browser to check web UIs',
+  'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
   'playwright-extension': 'Playwright MCP extension mode: attaches to your signed-in Chrome (not for Claude Code, which has Claude in Chrome)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
   'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; off with --outbound off)',
@@ -437,6 +439,8 @@ async function choose(o, saved) {
     const canAsk = !o.yes && !o.dryRun;
     for (const row of rows) {
       if (row.action === 'update') continue;
+      // A temp home cannot adopt an app (`--install-terminal` is refused there), so the hint is not a finding to report.
+      if (o.home !== REAL_HOME) continue;
       const action = appAdoptAction({ row, requested: requestedTerminals, declined: o.declinedTerminals, canAsk });
       const answer = action === 'ask' ? await p.ask(appAdoptQuestion(row), 'n') : null;
       // A user-installed app: adopt it only on a yes, or when --install-terminal names it. Undo then leaves it alone.
@@ -546,7 +550,8 @@ const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.e
 
 function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
-  const out = [];
+  // #777: the Playwright CLI is a global npm install at the pin, like context-mode's; it goes before the agent steps.
+  const out = o.tools.includes('playwright') ? cliCommands(o.agents, { present: which(CLI_TOOL) }) : [];
   const oc = o.agents.some((a) => a.startsWith('opencode'));
   // Only tools a running OpenCode loads: others can be updated while it stays open.
   const OC_LOADS = new Set(['rtk', 'context-mode']);
@@ -872,6 +877,29 @@ async function install(o) {
     // A planned write holds the text read at plan time: re-plan the JSON files this pass changed on disk.
     planned.forEach((x, i) => { if (x.kind === 'json' && x.status !== 'skip' && (dirs.has(path.dirname(x.path)) || r.touched.includes(x.path))) planned[i] = plan([x], writeRoots(o), previous.files)[0]; });
   }
+  // #777: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state record, so
+  // the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and is
+  // reported. Claude Code's entry lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs).
+  if (previous && o.tools.includes('playwright') && !o.tools.includes('playwright-mcp')) {
+    const now = (fp) => { try { return fs.lstatSync(fp).isFile() ? fs.readFileSync(fp, 'utf8') : null; } catch { return null; } };
+    const byFile = new Map();
+    for (const f of (previous.files ?? []).filter((f) => f.kind === 'json')) byFile.set(f.path, [...(byFile.get(f.path) ?? []), f]);
+    // Only edits tagged with the `playwright` tool move; the opt-in `playwright-mcp` entry stays.
+    const classify = new Map([...byFile].map(([fp, chain]) => [fp, classifyToolEdits(chain, now(fp), ['playwright'], {})]));
+    const gone = legacyPlaywrightEdits([...byFile.values()].flat(), classify);
+    for (const fp of new Set(gone.map((e) => e.file))) {
+      const backupDir = path.join(stateDir(o.home), 'backups', stamp);
+      const r = revertToolEdits(previous.files, fp, ['playwright'], { roots: writeRoots(o), backupDir, home: o.home });
+      previous.files = r.entries.filter((f) => !(f.kind === 'json' && !(f.applied ?? []).length));
+      const x = planned.findIndex((p) => p.path === fp);
+      if (x >= 0) planned[x] = plan([planned[x]], writeRoots(o), previous.files)[0];
+      console.log(`  removed the playwright MCP entry from ${tilde(fp, o.home)} (the CLI + skill replace it)`);
+    }
+    for (const [fp, c] of classify) {
+      if (!c.keptTools.has('playwright')) continue;
+      console.log(`  kept your Playwright MCP entry in ${tilde(fp, o.home)}: it differs from what lean-agents wrote. Remove it by hand to use the CLI + skill alone.`);
+    }
+  }
   const files = [];
   const ran = [];
   let failed = 0;
@@ -992,7 +1020,8 @@ async function install(o) {
         step++;
         if (ui) ui.step(i + 1, commands.length, c.desc);
         else if (!logFile) console.log(`- ${c.desc}`);
-        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
+        // #777: an `installed` step carries `source` even without an undo: --remove-tools still records the CLI it installed.
+        const rec = { desc: c.desc, ok: false, undo: c.undo, ...(c.tool && { tool: c.tool }), ...(c.installed && { installed: true }), ...(c.source && { source: c.source }), ...(c.customMcp && { customMcp: c.customMcp }), ...(c.customSkill && { customSkill: c.customSkill }), ...(c.agent && { agent: c.agent }), ...(c.env && { env: c.env }), ...(c.harness && { harness: c.harness, harnessSource: c.harnessSource }), ...(c.migratedFromNpm && { migratedFromNpm: c.migratedFromNpm }), ...(c.removeCmdDesc && { removeCmdDesc: c.removeCmdDesc }) };
         ran.push(rec);
         save();
         const codes = [];
@@ -1215,7 +1244,9 @@ async function removeTools(o) {
   // untagged-desc fallback skips `customSkill`/`customMcp`; a skill named "caveman.extra" must not answer `caveman`).
   const matchCmd = (c, t) => c.tool === t || (!c.tool && !c.customMcp && !c.customSkill && new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(c.desc ?? ''));
   const filesFor = (t) => (S.files ?? []).filter((f) => f.tool === t);
-  const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && c.undo?.length);
+  // #777: a CLI step records `source` whether or not it has an undo (the copy that was already there has none); a removal then
+  // uninstalls what lean's own install left behind.
+  const cmdsFor = (t) => (S.commands ?? []).filter((c) => matchCmd(c, t) && (c.undo?.length || c.source));
   // Only a regular JSON file lean recorded: an entry can name a directory (a skill's folder) or symlink.
   const textOfPath = (fp) => { try { return fs.lstatSync(fp).isFile() ? fs.readFileSync(fp, 'utf8') : null; } catch { return null; } };
   // #840: 2.6.0 saved MCP edits untagged; lib/remove-edits decides which tool an edit belongs to, and classifyToolEdits
@@ -1226,21 +1257,24 @@ async function removeTools(o) {
     if (!jsonChains.has(f.path)) jsonChains.set(f.path, []);
     jsonChains.get(f.path).push(f);
   }
+  // #777: the CLI + skill and the MCP server share one tool, so asking for one half takes both out of the files.
+  const presentEdits = [...new Set(present.flatMap(splitTools))];
   const classified = new Map(
-    [...jsonChains].map(([fp, chain]) => [fp, classifyToolEdits(chain, textOfPath(fp), present, { toolOf: editTool })]),
+    [...jsonChains].map(([fp, chain]) => [fp, classifyToolEdits(chain, textOfPath(fp), presentEdits, { toolOf: toolEditName })]),
   );
   // Edits a tool made inside a JSON file it shares with others (opencode.jsonc plugins, MCP configs): reverted one by one.
   const editsFor = (t) => (S.files ?? []).filter((f) => {
     if (f.kind !== 'json' || f.tool === t) return false;
     const c = classified.get(f.path);
-    return f.applied?.some((e) => editTool(e) === t && (c?.revert.has(e) || c?.dropOnly.has(e)));
+    return f.applied?.some((e) => toolEditName(e) === t && (c?.revert.has(e) || c?.dropOnly.has(e)));
   });
 
   const removable = [];
   const keptEdits = []; // `Kept: <tool> in <file>` when an edit is the user's: its record stays, so a retry can take it
   for (const t of present) {
     // An entry the user replaced keeps its record, so the tool has that to remove once the user restores lean's value.
-    const kept = [...classified].filter(([, c]) => c.keptTools.has(t)).map(([fp]) => fp);
+    // #777: a kept entry counts for the MCP half of the split too, so `playwright-mcp` is not reported as having no record.
+    const kept = [...classified].filter(([, c]) => splitTools(t).some((x) => c.keptTools.has(x))).map(([fp]) => fp);
     for (const file of kept) keptEdits.push({ tool: t, file });
     if (!filesFor(t).length && !cmdsFor(t).length && !editsFor(t).length && !kept.length && !STATELESS_TOOLS.includes(t)) {
       console.log(`! ${t}: no per-tool record; any files stay until --uninstall`);
@@ -1249,9 +1283,9 @@ async function removeTools(o) {
   if (!removable.length) return console.log('Nothing to remove.');
 
   const files = (S.files ?? []).filter((f) => removable.includes(f.tool));
-  const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(editTool(e)) && classified.get(f.path)?.revert.has(e)));
+  const shared = (S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(toolEditName(e)) && classified.get(f.path)?.revert.has(e)));
   // Every file an edit of a removable tool is in, taken out now or kept for the user: the revert reads both.
-  const sharedPaths = new Set((S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(editTool(e)))).map((f) => f.path));
+  const sharedPaths = new Set((S.files ?? []).filter((f) => f.kind === 'json' && f.applied?.some((e) => removable.includes(toolEditName(e)))).map((f) => f.path));
   for (const fp of sharedPaths) {
     const blocked = unsafe(fp, writeRoots(o));
     if (blocked) {
@@ -1262,13 +1296,19 @@ async function removeTools(o) {
   }
   // #832: a lean skill is removed for every agent (one agent-less `remove <skill> -g -y`, as --uninstall does); every
   // other record keeps the undo it saved and a failed lean-skill undo stays as saved.
-  const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length);
-  const cmds = owned.map(undoAll);
+  // #777: the `playwright` CLI is one global install shared by every agent, so it goes only when the last of those agents is
+  // removed; its skill goes with its own agent each time.
+  const agentsLeft = (S.options?.agents ?? []).filter((a) => (S.commands ?? []).some((c) => c.agent === a && (c.installed || (c.tool === 'playwright' && c.desc?.startsWith(`${SKILL} skill`)))) && !removable.includes('playwright'));
+  const cliLast = agentsLeft.some((a) => CLI_AGENTS.includes(a)) ? [] : (S.commands ?? []).filter((c) => c.installed && c.tool === 'playwright');
+  const owned = [...new Set([...(S.commands ?? []).filter((c) => (c.undo?.length || c.source) && (removable.some((t) => matchCmd(c, t)) || cliLast.includes(c)))])];
+  const cmds = owned.map(undoAll).map((c) => (c.undo?.length ? c : { ...c, undo: [['npm', 'uninstall', '-g', c.source]] }));
+  // A 2.6.0 record has no `installed` tag: the install is the `playwright` step without an agent, and it goes with the last agent.
+  const cliCopied = cliLast.some((c) => !c.undo?.length);
   // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.
   const undos = new Map(cmds.map((c) => [JSON.stringify([c.undo, c.env ?? null]), c]));
   console.log(`Removing tools: ${removable.join(', ')} (${files.length} files, ${shared.length} shared config edits, ${undos.size} commands)`);
   for (const f of shared) {
-    const keys = [...new Set(f.applied.filter((e) => removable.includes(editTool(e)) && classified.get(f.path)?.revert.has(e)).map((e) => e.path.join('.')))];
+    const keys = [...new Set(f.applied.filter((e) => removable.includes(toolEditName(e)) && classified.get(f.path)?.revert.has(e)).map((e) => e.path.join('.')))];
     console.log(`  - edit: ${tilde(f.path, o.home)} (${keys.join(', ')})`);
   }
   for (const k of keptEdits.filter((k, i, a) => a.findIndex((x) => x.tool === k.tool && x.file === k.file) === i)) console.log(`Kept: ${k.tool} in ${tilde(k.file, o.home)} (changed after lean wrote it)`);
@@ -1317,7 +1357,7 @@ async function removeTools(o) {
   const backupDir = path.join(stateDir(o.home), 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
   const reverting = removable.filter((t) => !failedTools.has(t));
   for (const fp of sharedPaths) {
-    const r = revertToolEdits(nextFiles, fp, reverting, { toolOf: editTool, roots: writeRoots(o), backupDir, home: o.home });
+    const r = revertToolEdits(nextFiles, fp, reverting, { toolOf: toolEditName, roots: writeRoots(o), backupDir, home: o.home });
     nextFiles = r.entries;
     const chain = nextFiles.filter((f) => f.path === fp);
     const dropped = chain.filter((f) => f.kind === 'json' && reverting.includes(f.tool) && !(f.applied ?? []).length);
@@ -1331,13 +1371,14 @@ async function removeTools(o) {
     if (r.edited) console.log(`  ${'edited'.padEnd(20)} ${tilde(fp, o.home)}`);
   }
   // A tool stays when any edit it owns remains in nextFiles (kept because the user changed it).
-  const removed = new Set(removable.filter((t) => !failedTools.has(t) && !nextFiles.some((f) => f.kind === 'json' && f.applied?.some((e) => editTool(e) === t))));
+  const removed = new Set(removable.filter((t) => !failedTools.has(t) && !nextFiles.some((f) => f.kind === 'json' && f.applied?.some((e) => toolEditName(e) === t))));
   const nextState = {
     ...S,
     updatedAt: new Date().toISOString(),
     options: { ...S.options, tools: saved.filter((t) => !removed.has(t)) },
     files: [...nextFiles, ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c)), ...keepCmds],
+    // #777: a CLI install with no undo (copied from PATH) is dropped with the tool: nothing leaned on its package.
+    commands: [...(S.commands ?? []).filter((c) => !owned.includes(c) && !(cliCopied && c.source && !c.undo?.length)), ...keepCmds],
   };
   writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(nextState, null, 2)}\n`);
   if (failed) {
