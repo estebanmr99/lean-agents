@@ -27,7 +27,8 @@ function sandbox() {
       : (WIN ? '@echo 2.1.332 (Claude Code)\r\n' : '#!/bin/sh\necho "2.1.332 (Claude Code)"\n'), { mode: 0o755 });
   }
   const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
-  const env = { ...process.env, PATH: [bin, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), OPENCODE: '' };
+  // HOME, nvm and npm all inside the sandbox: a real global install must never come from, or land in, the user's prefix.
+  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: [bin, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: '', OPENCODE: '' };
   const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });
   const state = () => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
   const args = ['--agents', 'claude', '--tools', 'rtk', '--no-gh', '--no-bun', '--profile', 'none'];

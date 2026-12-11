@@ -31,7 +31,8 @@ function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   if (WIN) fs.writeFileSync(path.join(brew, 'claude.cmd'), '@echo 2.1.332 (Claude Code)\r\n');
   const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   // No nvm: a CI runner has one under %NVM_HOME%, and `--update` would then pick its Node for context-mode.
-  const env = { ...process.env, PATH: [brew, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: '' };
+  // HOME, nvm and npm all inside the sandbox: a real global install must never come from, or land in, the user's prefix.
+  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: [brew, rtkBin, path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: '' };
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });
