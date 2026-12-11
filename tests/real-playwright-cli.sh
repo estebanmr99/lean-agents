@@ -5,10 +5,20 @@
 #  2. --doctor: CLI and skill rows ok.
 #  3. --remove-tools playwright: the skills are gone, the CLI too (lean installed it).
 #  4. --uninstall: a second install is undone whole.
+# Everything this script makes (HOMEs, npm prefix, caches, socket dir) is removed on exit, including on failure.
 set -euo pipefail
 
+tmp="$(mktemp -d)"
 HOME="$(mktemp -d)"
 export HOME
+# A macOS worker's TMPDIR is long, and the Playwright socket path cap is about 103 bytes: give it a short folder of its own.
+export PWTEST_SOCKETS_DIR="/tmp/pwsck-$$"
+trap 'rm -rf "$tmp" "$PWTEST_SOCKETS_DIR"' EXIT
+# npm installs the CLI here, not into the user's global prefix, and that prefix is what PATH finds first.
+NPM_CONFIG_PREFIX="$tmp/npm-prefix"
+npm_config_cache="$tmp/npm-cache"
+export NPM_CONFIG_PREFIX npm_config_cache
+export PATH="$NPM_CONFIG_PREFIX/bin:$PATH"
 export XDG_CONFIG_HOME="$HOME/.config"
 unset XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,21 +27,22 @@ test -n "$pin"
 agents=claude,opencode-v2,antigravity
 lean() { node "$repo/scripts/lean.mjs" --home "$HOME" "$@" </dev/null 2>&1 | tee -a "$HOME/lean.txt"; }
 fresh_home() {
-  HOME="$(mktemp -d)"
+  HOME="$(mktemp -d "$tmp/home.XXXXXX")"
   export HOME
   export XDG_CONFIG_HOME="$HOME/.config"
 }
 
-# 1. Install: CLI at the pin, one skill per agent, and no Playwright server where lean 2.6.0 wrote one.
+# 1. Install: CLI at the pin, one skill per agent (the Skills CLI's own `-g` folders), and no Playwright server where lean 2.6.0
+# wrote one.
 lean --yes --agents "$agents" --tools playwright --privacy standard --lang en
 grep -q 'playwright-cli skill for claude-code' "$HOME/lean.txt"
 if grep -q 'playwright-cli skill.*FAILED' "$HOME/lean.txt"; then echo "a skill step failed" >&2; exit 1; fi
-command -v playwright-cli >/dev/null
+playwright-cli --version
 test -f "$HOME/.claude/skills/playwright-cli/SKILL.md"
-test -f "$HOME/.config/opencode/skills/playwright-cli/SKILL.md" # --home: OpenCode's global folder is its config folder
+test -f "$HOME/.agents/skills/playwright-cli/SKILL.md" # OpenCode's `-a opencode -g`: the shared folder it reads
 test -f "$HOME/.gemini/config/skills/playwright-cli/SKILL.md"
 node -e '
-const fs = require("fs"), path = process.argv[1], c = JSON.parse(fs.readFileSync(path, "utf8"));
+const fs = require("fs"), c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 if (c.mcp && c.mcp.servers && c.mcp.servers.playwright) { console.error("Playwright MCP entry written"); process.exit(1); }
 ' "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
 
@@ -46,7 +57,8 @@ if (bad.length) { console.error(bad); process.exit(1); }
 # 3. --remove-tools takes the skills and the CLI lean installed.
 lean --remove-tools playwright
 ! test -f "$HOME/.claude/skills/playwright-cli/SKILL.md" || { echo "skill left after --remove-tools" >&2; exit 1; }
-! test -f "$HOME/.config/opencode/skills/playwright-cli/SKILL.md" || { echo "OpenCode skill left after --remove-tools" >&2; exit 1; }
+! test -f "$HOME/.agents/skills/playwright-cli/SKILL.md" || { echo "OpenCode skill left after --remove-tools" >&2; exit 1; }
+! test -f "$HOME/.gemini/config/skills/playwright-cli/SKILL.md" || { echo "Antigravity skill left after --remove-tools" >&2; exit 1; }
 ! command -v playwright-cli >/dev/null || { echo "CLI left after --remove-tools" >&2; exit 1; }
 
 # 4. --uninstall undoes a fresh install whole.

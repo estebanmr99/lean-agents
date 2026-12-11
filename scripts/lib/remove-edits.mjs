@@ -19,8 +19,14 @@ const coreIds = () => (ids ??= new Set([...Object.keys(JSON.parse(readFileSync(C
 export function editTool(e) {
   if (e?.tool) return e.tool;
   const parent = e?.path?.slice(0, -1);
-  if (!parent?.length || !MCP_PARENTS.some((p) => p.length === parent.length && p.every((k, i) => k === parent[i]))) return null;
-  const key = e.path.at(-1);
+  return mcpServer(e?.path);
+}
+
+// The core server an edit's path names (`mcp.servers.<id>`, `mcpServers.<id>`, `servers.<id>`), or null.
+function mcpServer(p) {
+  const parent = p?.slice(0, -1);
+  if (!parent?.length || !MCP_PARENTS.some((q) => q.length === parent.length && q.every((k, i) => k === parent[i]))) return null;
+  const key = p.at(-1);
   return coreIds().has(key) ? key : null;
 }
 
@@ -30,6 +36,11 @@ export function editTool(e) {
 // the CLI's own (the skill's files, removing Claude Code's `playwright` server) and stays with the `playwright` tool.
 const isMcpEntry = (e) => (e?.tool ? e.tool === 'playwright-mcp' : editTool(e) === 'playwright' && e?.path?.at(-1) === 'playwright');
 export const toolEditName = (e) => (isMcpEntry(e) ? 'playwright-mcp' : editTool(e));
+// #777 migration in --update: a `playwright` edit that is the MCP server entry is the `playwright-mcp` tool's, tagged or not
+// (2.6.0 wrote no tag); every other `playwright` edit is the CLI's own and returns null.
+export const mcpEditOwner = (e) => (mcpServer(e?.path) === 'playwright' ? toolEditName(e) : null);
+// #777: a `playwright` MCP server slot (`mcp.servers.playwright`, `mcpServers.playwright`), tagged or not (2.6.0 tagged nothing).
+export const isPlaywrightMcpEntry = (e) => mcpServer(e?.path) === 'playwright';
 // The tool a request for `t` acts on too: asking for either half of the split takes the whole thing out, so no server is
 // orphaned. The core entry stays `playwright` for MCP clients and the pins.
 export const splitTools = (t) => ({ playwright: ['playwright', 'playwright-mcp'], 'playwright-mcp': ['playwright', 'playwright-mcp'] }[t] ?? [t]);

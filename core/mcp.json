@@ -10,7 +10,7 @@
     "playwright": {
       "description": "Browser automation for checking web UIs.",
       "upstream": "https://github.com/microsoft/playwright-mcp",
-      "command": ["npx", "-y", "{pin:playwright-mcp}"],
+      "command": ["npx", "-y", "{pin:playwright-mcp}", "--headless"],
       "optional": true
     },
     "playwright-extension": {

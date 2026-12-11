@@ -364,8 +364,9 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
       undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-g', '-y']],
     });
   }
-  // #777: the browser tool is the CLI + skill, not the MCP server (tests/engine rows keep the order).
-  const playwrightSkill = tools.includes('playwright') ? skillCommand({ agent: 'opencode-v2', home, prior: opts.prior ?? [], target: dir }) : null;
+  // #777: the browser tool is the CLI + skill, not the MCP server (tests/engine rows keep the order). The Skills CLI writes
+  // OpenCode's `-g` copy into `~/.agents/skills` from any folder, so the step needs no cwd (a `cd` argv cannot be spawned).
+  const playwrightSkill = tools.includes('playwright') ? skillCommand({ agent: 'opencode-v2', home, prior: opts.prior ?? [] }) : null;
   if (playwrightSkill) commands.push(playwrightSkill);
 
   const existing = existingConfig(dir);
@@ -385,8 +386,8 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   for (const name of ['context-mode', 'serena', 'playwright-mcp', 'playwright-extension']) {
     if (!tools.includes(name)) continue;
     const cmd = name === 'playwright-mcp' ? [...core.mcp.playwright.command] : localServer(core, name, 'opencode').command;
-    // #777: the `playwright-mcp` tool leans on core `playwright`, but its `tool` is its own name.
-    const owner = core.mcp[name === 'playwright-mcp' ? 'playwright' : name] ? name : undefined;
+    // #777: the `playwright-mcp` tool writes the core `playwright` server under its own tool name and with its own command.
+    const owner = name === 'playwright-mcp' ? 'playwright-mcp' : (core.mcp[name] ? name : undefined);
     edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, core.mcp[name === 'playwright-mcp' ? 'playwright' : name].legacy, true, undefined, owner));
   }
   // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.

@@ -59,8 +59,12 @@ function checkAntigravity(o, core, add, q, withMcp, agy = 'agy') {
   const agents = q([agy, 'agents']).out;
   add('agy subagents loaded', core.every((a) => agents.includes(a)) ? 'ok' : 'error');
   const mcp = withMcp ? q([agy, 'mcp', 'list'], 90000) : { ok: false, out: '' };
-  for (const s of ['serena', 'playwright'].filter((t) => withMcp && (o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp'))))) {
+  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no MCP server; only `playwright-mcp` does.
+  for (const s of ['serena'].filter((t) => withMcp && o.tools.includes(t))) {
     add(`agy mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
+  }
+  if (withMcp && o.tools.includes('playwright-mcp')) {
+    add('agy mcp playwright', mcp.ok && mcp.out.includes('playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
   }
   const plugins = q([agy, 'plugin', 'list', '--json']).out;
   for (const t of ['rtk'].filter((p) => o.tools.includes(p))) {
@@ -545,7 +549,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
       // #777: the browser tool for the terminal agents is the pinned CLI plus its skill, so --doctor reads them directly.
-      if (o.tools.includes('playwright')) {
+      // A VS Code chat or Cursor-only install never gets the CLI (it keeps the MCP server), so it is not checked for one.
+      if (o.tools.includes('playwright') && (o.agents ?? []).some((a) => CLI_AGENTS.includes(a))) {
         // The row reads the version the way the other binary rows do: through `run`, so a test's stub answers for the real CLI.
         const v = regexVersion(q([CLI_TOOL, '--version'], 20000).out);
         const pin = PINS[CLI_TOOL]?.version;
@@ -560,9 +565,11 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (o.agents.includes('cursor') && withMcp) checkCursor(o, add, q);
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
-        for (const s of ['serena', 'playwright'].filter((t) => o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp')))) {
+        // #777: Claude Code is a terminal agent: `playwright` is the CLI + skill (no server); only `playwright-mcp` is listed.
+        for (const s of ['serena'].filter((t) => o.tools.includes(t))) {
           add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
+        if (o.tools.includes('playwright-mcp')) add('claude mcp playwright', mcp.ok && mcpListed(mcp.out, 'playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
       }
       if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
@@ -666,7 +673,7 @@ function checkOpenCode(o, add, q, home, fsx, noMcp) {
   try { cfg = resolvedOpenCodeConfig(r.out); } catch { return add('opencode resolved config', 'changed', 'could not parse output; check by hand'); }
   cfg = redact(cfg);
   const servers = cfg.mcp?.servers ?? cfg.mcp ?? {};
-  for (const s of ['context-mode', 'serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp')))) {
+  for (const s of ['context-mode', 'serena', 'playwright-extension', ...(o.tools.includes('playwright-mcp') ? ['playwright'] : [])].filter((t) => o.tools.includes(t))) {
     add(`opencode mcp ${s}`, servers[s] ? 'ok' : 'error', servers[s] ? '' : 'not in resolved config');
   }
   const plugins = [...(cfg.plugins ?? []), ...(cfg.plugin ?? [])].map(String);

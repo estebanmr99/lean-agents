@@ -30,7 +30,7 @@ export function cursorServers(core, tools) {
   // [server in the file, lean tool that writes it]
   return [['serena', 'serena'], ['playwright', 'playwright-mcp'], ['playwright-extension', 'playwright-extension']]
     .filter(([server, tool]) => tools.includes(server) || tools.includes(tool))
-    .map(([name]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy));
+    .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy, false, core, tool));
 }
 
 const skills = (tool, desc, repo, names) => ({

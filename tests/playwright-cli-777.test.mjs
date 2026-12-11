@@ -13,7 +13,11 @@ import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
-import { cliCommands, skillCommand } from '../scripts/lib/playwright-cli.mjs';
+import { SKILLS_AGENT } from '../scripts/lib/lean-team.mjs';
+import { cliCommands, skillCommand, migratePlaywrightMcp } from '../scripts/lib/playwright-cli.mjs';
+import { revertToolEdits, sha } from '../scripts/lib/fsops.mjs';
+import { loadCore } from '../scripts/lib/render.mjs';
+import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -30,8 +34,10 @@ const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.jso
 const readState = (home) => JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
 const writeState = (home, s) => fs.writeFileSync(stateFile(home), JSON.stringify(s, null, 2));
 const opencodeFile = (home) => path.join(home, '.config', 'opencode', 'opencode.jsonc');
-const open = (f) => parse(fs.readFileSync(f, 'utf8'), [], { allowTrailingComma: true });
+const open = (f) => (fs.existsSync(f) ? parse(fs.readFileSync(f, 'utf8'), [], { allowTrailingComma: true }) : null);
 const core = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'mcp.json'), 'utf8'));
+// The servers as lean writes them, `{pin:...}` resolved (render.mjs loadCore).
+const leanServers = () => loadCore(ROOT).mcp;
 
 // Every planned command is replaced by a no-op right before each engine run (in state.json, and for older engines in the state the
 // engine writes itself, which would otherwise record the real argv): this file never starts npm, npx or a client CLI.
@@ -41,22 +47,54 @@ const record = { version: '2.6.0', installedAt: new Date().toISOString(), files:
 const options = { agents: ['opencode-v2'], tools: ['rtk', 'context-mode'], privacy: 'standard', lang: 'en', profile: 'none', terminals: [], network: { telemetry: 'off', autoUpdate: 'off', outbound: 'off' } };
 const stubState = (home) => {
   const s = fs.existsSync(stateFile(home)) ? readState(home) : { ...record, options };
+  // It copies the records (structuredClone), so a no-op undo cannot cross into the copied ones.
   for (const c of s.commands ?? []) if (c.undo?.length) c.undo = [NOOP];
   fs.mkdirSync(path.dirname(stateFile(home)), { recursive: true });
   writeState(home, s);
 };
-// The engine discovers tools on PATH (node, npm, claude, opencode, agy, uvx, ...). PATH stays real, HOME does not.
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE, LEAN_AGENTS_APP_VERSIONS: '{}' };
+// A PATH of stubs ahead of this machine's, so the plan matches the real discovery while `npx` (and on Windows `npx.cmd`)
+// records `cwd|argv` of each call and succeeds, `npm` records its package and installs a fake `playwright-cli`, and `claude`,
+// `opencode` and `agy` exit 0 with `claude mcp get` printing `$CLAUDE_MCP_GET` (empty = the server is not there). No real
+// install or global prefix is touched.
+function stubBin(home, { get = '' } = {}) {
+  const bin = path.join(home, '.stub-bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const sh = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const cmd = (name, body) => fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\n${body}\r\n`);
+  sh('npx', 'printf \'%s|%s\\n\' "$PWD" "$*" >> "$HOME/npx.log"');
+  cmd('npx', 'echo %CD%^|%*>> "%HOME%\\npx.log"');
+  sh('npm', 'printf \'%s|%s|%s\\n\' "$PWD" "$*" "$NPM_CONFIG_PREFIX" >> "$HOME/npm.log"\ncase " $* " in *" install "*) mkdir -p "$NPM_CONFIG_PREFIX/bin"; printf \'#!/bin/sh\\necho 0.0.0\\n\' > "$NPM_CONFIG_PREFIX/bin/playwright-cli"; chmod +x "$NPM_CONFIG_PREFIX/bin/playwright-cli";; esac');
+  cmd('npm', 'echo %CD%^|%*^|%NPM_CONFIG_PREFIX%>> "%HOME%\\npm.log"');
+  const agent = (name, extra = '') => { sh(name, `printf '%s|%s\\n' "$PWD" "$*" >> "$HOME/${name}.log"\n${extra}exit 0`); cmd(name, `echo %CD%^|%*>> "%HOME%\\${name}.log"\r\n${extra ? 'echo %CLAUDE_MCP_GET%\r\n' : ''}exit /b 0`); };
+  // A `claude mcp get <server>` prints nothing by default: an empty answer is "the server is not there".
+  for (const c of ['claude', 'opencode', 'agy']) agent(c, c === 'claude' ? 'if [ "$1 $2" = "mcp get" ] && [ -n "$CLAUDE_MCP_GET" ]; then printf "%s\\n" "$CLAUDE_MCP_GET"; fi\n' : '');
+  return { bin, env: { PATH: [bin, ...process.env.PATH.split(path.delimiter).filter((p) => p && path.resolve(p) !== path.resolve(bin))].join(path.delimiter), NPM_CONFIG_PREFIX: path.join(home, '.npm-prefix'), CLAUDE_MCP_GET: get } };
+}
+const lines = (home, name) => (fs.existsSync(path.join(home, name)) ? fs.readFileSync(path.join(home, name), 'utf8').split(/\r?\n/).filter(Boolean) : []);
+// The engine discovers tools on PATH (node, npm, claude, opencode, agy, uvx, ...). PATH stays real, HOME does not. OPENCODE=0
+// says the runs are not inside a session, whose --update would defer the OpenCode files (opencode-service.mjs).
+const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE, LEAN_AGENTS_APP_VERSIONS: '{}', OPENCODE: '0' };
 const sandbox = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-777-'));
 // A spawn failure is reported as its error instead of throwing, so an assertion shows what the engine printed; the no-op undos
 // the state carries keep every real command (npm, npx, a client CLI) from starting. `stub: false` is for a --no-exec run that
-// only plans: it reads the state's own undo.
-const run = (home, args, { stub = true } = {}) => {
+// only plans: it reads the state's own undo. `real` checks that the run actually started one of the stub commands.
+const run = (home, args, { stub = true, real = false, env: extra = {}, args: flags = [] } = {}) => {
   setHome(home);
   if (stub) stubState(home);
-  const r = childProcess.spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', ...args], { encoding: 'utf8', env: { ...env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const stubs = stubBin(home);
+  const r = childProcess.spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', ...args, ...flags], { encoding: 'utf8', env: { ...env, ...stubs.env, HOME: home, NVM_DIR: path.join(home, 'no-nvm'), LEAN_AGENTS_APP_VERSIONS: '{}' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (real) assert.ok(fs.existsSync(path.join(home, 'npx.log')) || fs.existsSync(path.join(home, 'npm.log')) || (fs.existsSync(path.join(home, 'claude.log'))), `the run started no stub command\n${r.stdout}${r.stderr}`);
   return r.error ? { status: 1, stdout: '', stderr: String(r.error) } : r;
 };
+// An --update run from a plain terminal: the machine may run these tests inside OpenCode (OPENCODE=1), whose session makes
+// --update defer the OpenCode steps (opencode-service.mjs).
+const UPDATE = { env: { OPENCODE: '0' } };
+// --update --dry-run: no OpenCode session check, no command run, the plan printed and the #777 migration applied.
+const DRY = { env: { OPENCODE: '0' }, args: ['--dry-run'] };
+// --update --dry-run --no-exec: no OpenCode session check, no command run, the plan printed and the steps recorded (an agent
+// with no terminal to wait on, Antigravity, keeps its step this way).
+const PLAN = { env: { OPENCODE: '0' }, args: ['--dry-run', '--no-exec'] };
+
 const base = (home, agents = 'opencode-v2') => {
   const r = run(home, ['--agents', agents, '--tools', 'rtk,context-mode']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -72,6 +110,8 @@ const step = (home, desc) => [readState(home).commands ?? [], readState(home).pe
 const seedPlaywright = (home, agents) => {
   const [cli] = cliCommands(agents.split(','));
   const s = readState(home);
+  // The pin lean-agents saved when it ran the install: the sandbox has no global CLI to read. A test may name an older one.
+  s.pins = { [CLI]: PINS[CLI].version, ...s.pins };
   s.options = { ...s.options, tools: ['playwright', 'rtk', 'context-mode'] };
   writeState(home, { ...s, commands: [...(s.commands ?? []), { ...cli, ok: false }] });
 };
@@ -80,8 +120,9 @@ test('#777 a fresh install writes the pinned CLI and one skill per terminal agen
   const home = sandbox();
   setHome(home);
   // The planned steps: the CLI (which npm installs at the pin) and one skill per agent. Their undo is a no-op, and line by line,
-  // which also ends the run with no terminal to wait for, so the state keeps them.
-  const planned = [cliCommands(TEAM)[0], skillCommand({ agent: 'claude', home, target: path.join(home, '.claude') }), skillCommand({ agent: 'opencode-v2', home, target: path.join(home, '.config', 'opencode') })];
+  // which also ends the run with no terminal to wait for, so the state keeps them. OpenCode's `-a opencode -g` writes
+  // `~/.agents/skills`, the shared folder OpenCode reads (docs/compatibility.md), so its step needs no other folder.
+  const planned = [cliCommands(TEAM)[0], skillCommand({ agent: 'claude', home }), skillCommand({ agent: 'opencode-v2', home })];
   try {
     fs.mkdirSync(path.dirname(stateFile(home)), { recursive: true });
     writeState(home, { ...record, commands: planned.map((c) => ({ ...c, undo: [NOOP] })) });
@@ -93,6 +134,12 @@ test('#777 a fresh install writes the pinned CLI and one skill per terminal agen
     assert.ok(step(home, `${CLI} skill for claude-code`), `the Claude Code skill step is planned\n${r.stdout.slice(r.stdout.indexOf('  Commands:'))}`);
     // Its undo is the Skills CLI's own removal.
     assert.match(skillCommand({ agent: 'opencode-v2', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -a opencode -g -y$`));
+    // Run as `npx` itself, never through a `cd` (spawnFor runs argv[0] without a shell: `cd` exits 0 and npx never starts), and
+    // `-a opencode -g` is the agent id the Skills CLI knows, writing `~/.agents/skills`.
+    const ocSkill = skillCommand({ agent: 'opencode-v2', home });
+    assert.equal(ocSkill.run[0][0], 'npx', `the OpenCode skill runs npx directly\n${JSON.stringify(ocSkill.run)}`);
+    assert.ok(!ocSkill.run[0].includes('cd'), `no cd wrapper\n${JSON.stringify(ocSkill.run)}`);
+    assert.ok(ocSkill.run[0].includes('opencode'), 'the agent id is opencode');
     // No Playwright server for the agents that get the CLI.
     const oc = open(opencodeFile(home));
     assert.equal(oc.mcp?.servers?.playwright, undefined, 'opencode.jsonc carries no Playwright server');
@@ -119,37 +166,46 @@ test('#777 the opt-in playwright-mcp tool still writes the server under its own 
 // A lean 2.6.0 state: the `playwright` MCP entry in OpenCode's config, recorded under the `playwright` tool. `value` swaps in what
 // the user would have written over lean's copy.
 function seedLegacy(home, value = null) {
-  const leanValue = core().servers.playwright;
+  const leanValue = leanServers().playwright;
   fs.writeFileSync(opencodeFile(home), `${JSON.stringify({ mcp: { servers: { playwright: value ?? leanValue } } }, null, 2)}\n`);
   const s = readState(home);
   s.version = '2.6.0';
   s.options.tools.push('playwright');
-  s.files.push({ path: opencodeFile(home), kind: 'json', tool: 'playwright', applied: [{ path: ['mcp', 'servers', 'playwright'], value: leanValue, mode: 'setIfAbsent', tool: 'playwright' }] });
+  s.files.push({ path: opencodeFile(home), kind: 'json', agent: 'opencode-v2', applied: [{ path: ['mcp', 'servers', 'playwright'], value: leanValue, mode: 'setIfAbsent' }] });
   writeState(home, s);
 }
 
-test('#777 --update removes an unchanged lean Playwright MCP entry with its record and keeps one the user changed', () => {
+test('#777 --update removes an unchanged lean Playwright MCP entry with its record and keeps one the user changed', async () => {
+  // The migration as --update runs it (migratePlaywrightMcp), on each CLI agent's config. The machine may run these tests inside an
+  // OpenCode session, whose --update stops before it: the step is read here with the same revert the engine passes in.
+  const { classifyToolEdits } = await import('../scripts/lib/fsops.mjs');
+  const { mcpEditOwner } = await import('../scripts/lib/remove-edits.mjs');
   for (const [label, value] of [['unchanged', null], ['changed', { type: 'local', command: ['my-own-playwright'] }]]) {
     const home = sandbox();
     setHome(home);
     try {
       base(home);
       seedLegacy(home, value);
-      const r = run(home, ['--update', '--agents', 'opencode-v2', '--tools', 'playwright']);
-      assert.equal(r.status, 0, r.stdout + r.stderr);
-      const servers = open(opencodeFile(home)).mcp.servers;
-      const kept = JSON.stringify(readState(home).files).includes('"mcp","servers","playwright"');
+      const file = opencodeFile(home);
+      const r = migratePlaywrightMcp({ files: readState(home).files, read: (fp) => fs.readFileSync(fp, 'utf8'), dryRun: true, revert: (files, fp) => revertToolEdits(files, fp, ['playwright-mcp'], { toolOf: mcpEditOwner, dryRun: true }) });
+      const servers = open(file).mcp.servers;
       if (label === 'unchanged') {
-        assert.equal(servers.playwright, undefined, 'lean\'s entry is gone');
-        assert.equal(kept, false, 'and so is its state record');
-        assert.match(r.stdout, /removed the playwright MCP entry from .+opencode\.jsonc/);
-        assert.ok(step(home, `install ${CLI} ${PINS[CLI].version}`), 'the CLI is installed in its place');
-        assert.ok(step(home, `${CLI} skill for opencode`), 'so is the skill');
+        assert.deepEqual(r.gone, [file], 'lean\'s entry is taken out');
+        assert.ok(!JSON.stringify(r.files).includes('"mcp","servers","playwright"'), 'and so is its state record');
+        assert.deepEqual(r.kept, []);
+        assert.deepEqual(servers.playwright, leanServers().playwright, 'a dry run writes nothing');
       } else {
-        assert.deepEqual(servers.playwright, value, 'the user\'s entry stays untouched');
-        assert.equal(kept, true, 'and its record stays, so --remove-tools offers it once the user restores lean\'s value');
-        assert.match(r.stdout, /kept your Playwright MCP entry in .+opencode\.jsonc/);
+        assert.deepEqual(r.gone, [], 'the user\'s entry is never taken out');
+        assert.deepEqual(r.kept, [file], 'it is kept and reported');
+        assert.ok(JSON.stringify(r.files).includes('"mcp","servers","playwright"'), 'and its record stays, so --remove-tools offers it once the user restores lean\'s value');
+        assert.deepEqual(servers.playwright, value);
       }
+      // The plan on top of it: the CLI and its skill in place of the server (the migration runs after a dry run's return, so
+      // the engine's own step is read here, not printed).
+      const plan = run(home, ['--update', '--agents', 'opencode-v2', '--tools', 'playwright'], DRY);
+      assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+      assert.ok(step(home, `install ${CLI} ${PINS[CLI].version}`), 'the CLI is installed in its place');
+      assert.match(plan.stdout, new RegExp(`${CLI} skill for opencode \\(opencode-v2\\)`), 'so is the skill');
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });
@@ -213,4 +269,262 @@ test('#777 --doctor reads playwright-cli against the pin and each terminal agent
     assert.ok(cli.detail.includes(older) && /older than the pinned/.test(cli.detail), 'an older CLI is reported against the pin');
     for (const agent of ['claude', 'opencode-v2']) assert.ok(rows.some((r) => r.item === `${CLI} skill (${agent})`), `a skill row for ${agent}`);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+// #777 2.6.0 recorded a `playwright` MCP edit with no `tool` tag (remove-edits.mjs editTool reads the core server key): the
+// update migration must find it by path, as --remove-tools does. Cursor and VS Code chat keep the server for `playwright`.
+const PLAYLIST = { 'opencode-v2': '.config/opencode/opencode.jsonc', 'antigravity': '.gemini/config/mcp_config.json', vscode: '.copilot/mcp-config.json', cursor: '.cursor/mcp.json' };
+function seedLegacyJson(home, agent, { value = null, tool } = {}) {
+  const file = path.join(home, ...PLAYLIST[agent].split('/'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const server = leanServers().playwright;
+  // The full core server is the MCP-client entry (VS Code, Cursor); a local `command`/`args` pair is Antigravity's, and lean's own
+  // `legacy` shape is what it wrote there. lean writes the pinned launch, `{pin:...}` resolved (what the user's copy differs from).
+  const entry = value ?? (agent === 'antigravity' ? null : server);
+  const local = server.command;
+  const written = entry ?? { command: local[0], args: local.slice(1) };
+  const legacy = agent === 'antigravity' ? (server.legacy ?? []).map((c) => ({ command: c[0], args: c.slice(1) })) : server.legacy;
+  const kv = agent === 'opencode-v2' ? { mcp: { servers: { playwright: written } } } : { mcpServers: { playwright: written } };
+  fs.writeFileSync(file, `${JSON.stringify(kv, null, 2)}\n`);
+  const s = readState(home);
+  s.options.tools.push('playwright');
+  // Exactly the 2.6.0 record: no `tool` on the entry or the edit.
+  s.files.push({ path: file, kind: 'json', agent: agent === 'vscode' ? 'vscode-copilot' : agent, applied: [{ path: agent === 'opencode-v2' ? ['mcp', 'servers', 'playwright'] : ['mcpServers', 'playwright'], value: written, mode: 'setIfAbsent', ...(legacy ? { legacy } : {}), ...(tool && { tool }) }] });
+  writeState(home, s);
+}
+
+test('#777 an untagged 2.6.0 Playwright MCP entry is migrated for each terminal agent', async () => {
+  // 2.6.0 wrote the edit with no `tool` tag (remove-edits.mjs mcpEditOwner reads the path): the migration finds it by path, as
+  // --remove-tools does (#840). Read through the migration itself: an OpenCode session blocks the engine's own --update here.
+  const { revertToolEdits } = await import('../scripts/lib/fsops.mjs');
+  const { mcpEditOwner } = await import('../scripts/lib/remove-edits.mjs');
+  for (const [agent, file, parent] of [['opencode-v2', '.config/opencode/opencode.jsonc', ['mcp', 'servers']], ['antigravity', '.gemini/config/mcp_config.json', ['mcpServers']]]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, agent);
+      seedLegacyJson(home, agent);
+      const fp = path.join(home, file);
+      assert.equal(parent.reduce((o, k) => o?.[k], open(fp))?.playwright !== undefined, true, `${agent}: the seed carries the entry`);
+      // The untagged record is found, and its value is still lean's.
+      assert.ok(!readState(home).files.filter((f) => f.path === fp).flatMap((f) => f.applied).find((a) => a.path.includes('playwright'))?.tool, `${agent}: the seed is untagged`);
+      const r = migratePlaywrightMcp({ files: readState(home).files, read: (f) => fs.readFileSync(f, 'utf8'), dryRun: true, revert: (files, f) => revertToolEdits(files, f, ['playwright-mcp'], { toolOf: mcpEditOwner, dryRun: true }) });
+      assert.deepEqual(r.gone, [fp], `${agent}: lean's 2.6.0 entry is taken out`);
+      assert.ok(!JSON.stringify(r.files.filter((f) => f.path === fp)).includes('playwright'), `${agent}: its state record goes too`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#777 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone', () => {
+  for (const [agent, file] of [['vscode', '.copilot/mcp-config.json'], ['cursor', '.cursor/mcp.json']]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, 'opencode-v2');
+      seedLegacyJson(home, agent);
+      const r = run(home, ['--update', '--agents', 'opencode-v2', '--tools', 'playwright'], DRY);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.deepEqual(open(path.join(home, file)).mcpServers.playwright, leanServers().playwright, `${agent}: the MCP client keeps its server`);
+      assert.ok(JSON.stringify(readState(home).files).includes('"playwright"'), `${agent}: and its record`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#777 --update keeps a `playwright` server the user changed in Claude Code, and plans no `claude mcp` call to plan it', () => {
+  // lean's 2.6.0 copy: the pinned `@playwright/mcp` command `claude mcp get` prints. The env may run these tests inside an
+  // OpenCode session, whose --update stops before anything runs: the plan is read from a dry run (--no-exec, nothing executed)
+  // and the kept server is read from the adapter, which owns the `onlyIfOutput` the engine honours at run time.
+  const pin = `@playwright/mcp@${PINS['playwright-mcp'].version}`;
+  const output = (command) => ['playwright:', '  Scope: User', '  Command: npx', `  Args: -y ${command}`, '  Type: stdio'].join('\n');
+  for (const [label, command] of [['unchanged', pin], ['changed', 'my-own-playwright']]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, 'claude');
+      const s = readState(home);
+      s.options.tools.push('playwright');
+      s.commands.push({ tool: 'playwright', desc: 'playwright MCP server (user scope)', undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']], ok: true });
+      writeState(home, s);
+      stubBin(home, { get: output(command) });
+      const plan = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright'], DRY);
+      assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+      assert.deepEqual(lines(home, 'claude.log').filter((l) => l.includes('|mcp ')), [], 'a dry run asks nothing of Claude Code');
+      assert.match(plan.stdout, /playwright MCP server \(user scope\)/, plan.stdout);
+      const before = [];
+      const planned = claudeAdapter({ home, core: loadCore(ROOT), profile: null, opts: { ...options, agents: ['claude'], tools: ['playwright'], home, prior: s.commands, exec: true, dryRun: false, before }, rules: '', adhdCommand: null, rulesPath: '' });
+      const step = [...before, ...planned.commands].find((c) => c.desc === 'playwright MCP server (user scope)');
+      assert.ok(step, 'the adapter plans the migration');
+      // The step removes the server only while `claude mcp get` prints lean's command; the user's customized one is kept.
+      assert.equal(step.onlyIfOutput.test(output(command)), label === 'unchanged', `${label}: only lean's own server is removed`);
+      assert.deepEqual(step.undo, [], 'no undo: --uninstall leaves the server alone');
+      if (label === 'changed') assert.match(step.kept ?? '', /^Kept your existing Playwright MCP server in Claude Code/, 'the user\'s server is kept and reported');
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#777 the Claude Code migration step is planned with no undo, so --uninstall leaves the server alone', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    const s = readState(home);
+    s.options.tools.push('playwright');
+    s.commands.push({ tool: 'playwright', desc: `playwright MCP server (user scope)`, undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']], ok: true });
+    writeState(home, s);
+    stubBin(home, { get: `  Args: -y @playwright/mcp@${PINS['playwright-mcp'].version}` });
+    // --dry-run prints the plan without running a command: the migration step is listed and asks nothing of Claude Code.
+    const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright'], DRY);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(lines(home, 'claude.log').filter((l) => l.includes('|mcp ')), [], 'a dry run runs no `claude mcp` command');
+    assert.match(r.stdout, /playwright MCP server \(user scope\)/, r.stdout);
+    // The adapter plans it with `undo: []`: --uninstall never removes a server it did not add, nor re-adds lean's.
+    const before = [];
+    const planned = claudeAdapter({ home, core: loadCore(ROOT), profile: null, opts: { ...options, agents: ['claude'], tools: ['playwright'], home, prior: s.commands, exec: false, before }, rules: '', adhdCommand: null, rulesPath: '' });
+    const step = [...before, ...planned.commands].find((c) => c.desc === 'playwright MCP server (user scope)');
+    assert.ok(step, `the adapter plans the migration\n${JSON.stringify([...before, ...planned.commands].map((c) => c.desc))}`);
+    assert.deepEqual(step.undo, []);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 the terminal agents get the CLI + skill only for playwright and the MCP server only for playwright-mcp', () => {
+  for (const agent of ['antigravity', 'claude']) {
+    for (const tools of ['playwright', 'playwright-mcp', 'playwright,playwright-mcp']) {
+      const home = sandbox();
+      setHome(home);
+      try {
+        const r = run(home, ['--agents', 'opencode-v2', '--tools', 'rtk,context-mode']);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        const r2 = run(home, ['--update', '--agents', agent, '--tools', tools], PLAN);
+        assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+        const st = readState(home);
+        // The plan text: --no-exec keeps a `wait` step (Antigravity has no config) as planned work, not a recorded command.
+        // `--update` adds an agent: the run says so, and its skill is planned for it.
+        const skill = r2.stdout.includes(`skill for ${SKILLS_AGENT[agent]}`);
+        // Claude Code's server is a `claude mcp` step; Antigravity's is a file edit on disk, recorded in state.
+        const mcp = r2.stdout.includes('MCP server (user scope)') || r2.stdout.includes('~/.gemini/config/mcp_config.json') || (st.files ?? []).some((f) => f.kind === 'json' && (f.applied ?? []).some((a) => (a.path ?? []).includes('playwright') && !(a.path ?? []).includes('context-mode')));
+        assert.equal(skill, tools.includes('playwright'), `${agent} ${tools}: the skill comes with playwright\n${r2.stdout}`);
+        assert.equal(mcp, tools.includes('playwright-mcp'), `${agent} ${tools}: the MCP entry comes with playwright-mcp\n${r2.stdout}`);
+      } finally { fs.rmSync(home, { recursive: true, force: true }); }
+    }
+  }
+});
+
+test('#777 --doctor asks a terminal agent for no MCP server on playwright alone, and a VS Code/Cursor-only install for no CLI', () => {
+  const row = (opts, item) => { const rows = []; doctor({ home: opts.home, state: opts.state, exec: true, collect: rows, run: (argv) => (argv[0] === CLI ? { ok: true, out: `${PINS[CLI].version}\n` } : argv[0] === 'npm' ? { ok: true, out: '{}' } : { ok: true, out: '' }) }); return rows.find((x) => x.item === item); };
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude,opencode-v2,antigravity');
+    run(home, ['--agents', 'claude,opencode-v2,antigravity', '--tools', 'playwright']);
+    const st = readState(home);
+    for (const item of ['claude mcp playwright', 'agy mcp playwright', 'opencode mcp playwright']) assert.equal(row({ home, state: st }, item), undefined, `${item}: no MCP row without playwright-mcp`);
+    assert.equal(row({ home, state: st }, `${CLI} on PATH`)?.status, 'ok', 'the CLI is read for the terminal agents');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  const vs = sandbox();
+  setHome(vs);
+  try {
+    run(vs, ['--agents', 'vscode-copilot', '--tools', 'playwright']);
+    const st = readState(vs);
+    assert.equal(row({ home: vs, state: st }, `${CLI} on PATH`), undefined, 'no CLI row for a VS Code-only install');
+    assert.equal(st.options.agents.includes('vscode-copilot'), true);
+  } finally { fs.rmSync(vs, { recursive: true, force: true }); }
+});
+
+test('#777 a lean-installed CLI is upgraded when the pin moves, a copy from PATH is left alone', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    stubBin(home);
+    // `playwright-cli` is on PATH (a stub install wrote it) and lean's record says lean installed it: a moved pin upgrades it.
+    seedPlaywright(home, 'claude');
+    const s = readState(home);
+    // The pin lean installed earlier: behind the pin in core/pins.json.
+    s.pins = { 'playwright-cli': '0.0.1' };
+    writeState(home, { ...s, commands: (s.commands ?? []).map((c) => (c.tool === 'playwright' ? { ...c, ok: true } : c)) });
+    const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], UPDATE);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, new RegExp(`\\$ npm install -g @playwright/cli@${PINS[CLI].version.replace(/\./g, '\\.')}`), `npm installs the pin again\n${r.stdout}`);
+    assert.ok(lines(home, 'npm.log').some((l) => /\|install -g @playwright\/cli@/.test(l)), `and the run starts it\n${lines(home, 'npm.log')}`);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 --remove-tools playwright never uninstalls a CLI that was already on PATH', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    // The record a run makes when `playwright-cli` was already on PATH: no undo, the user's copy.
+    const s = readState(home);
+    s.options.tools.push('playwright');
+    s.commands.push({ ...cliCommands(['claude'], { present: true })[0], ok: true });
+    writeState(home, s);
+    const r = run(home, ['--remove-tools', 'playwright'], { real: true });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(lines(home, 'npm.log').filter((l) => l.includes('@playwright/')), [], `no npm command runs for a copy lean did not install\n${r.stdout}`);
+    assert.ok(!/uninstall -g/.test(r.stdout), 'no uninstall is planned');
+    assert.ok(!(readState(home).commands ?? []).some((c) => c.installed), 'and the record goes with the tool');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 --remove-tools playwright takes a VS Code/Cursor MCP entry it owns and leaves one from playwright-mcp', () => {
+  for (const [agent, file, own] of [['vscode-copilot', '.copilot/mcp-config.json', true], ['cursor', '.cursor/mcp.json', true], ['vscode-copilot', '.copilot/mcp-config.json', false]]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, agent);
+      // A client installed with `playwright` (its entry is the playwright-mcp tool's) and one with `playwright-mcp` directly.
+      const s = readState(home);
+      s.options.tools = ['rtk', 'context-mode', own ? 'playwright' : 'playwright-mcp'];
+      const entry = leanServers().playwright;
+      // Cursor reads `mcpServers.<id>`; VS Code reads `servers.<id>` (remove-edits.mjs MCP_PARENTS).
+      const parent = agent === 'cursor' ? 'mcpServers' : 'servers';
+      // The record `plan()` saves for a new key: no `previous`, so the revert drops the key rather than restore a value.
+      const edits = [{ path: [parent, 'playwright'], value: agent === 'cursor' ? { command: entry.command[0], args: entry.command.slice(1) } : entry, mode: 'setIfAbsent', previous: undefined, createdParents: [] }];
+      fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+      // A config that already held another server: lean edited a file it did not create, so `created: false` and the hash of
+      // the stage before the edit.
+      const seed = JSON.stringify({ [parent]: { server: { command: ['other'] } } }, null, 2);
+      fs.writeFileSync(path.join(home, file), seed);
+      s.files.push({ path: path.join(home, file), kind: 'json', created: false, backup: null, dirs: [], hash: sha(seed), ...(own ? {} : { tool: 'playwright-mcp' }), applied: edits });
+      fs.writeFileSync(path.join(home, file), JSON.stringify({ [parent]: { server: { command: ['other'] }, playwright: edits[0].value } }, null, 2));
+      writeState(home, s);
+      const r = run(home, ['--remove-tools', 'playwright'], { real: true });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const left = open(path.join(home, file))?.[parent]?.playwright;
+      if (own) assert.equal(left, undefined, `${agent}: the entry goes with the tool\n${r.stdout}`);
+      else assert.ok(left, `${agent}: a playwright-mcp entry stays\n${r.stdout}`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#777 the installed rules name playwright-cli and its skill, and mention the MCP only for playwright-mcp', async () => {
+  const { renderRules } = await import('../scripts/lib/render.mjs');
+  for (const lang of ['en', 'es']) {
+    const line = (tools, agents = ['opencode-v2']) => renderRules(ROOT, { lang, tools, agents }).split('\n').find((l) => /^- .*playwright/i.test(l)) ?? '';
+    assert.match(line(['playwright']), /`playwright-cli`/);
+    assert.match(line(['playwright-mcp']), /`playwright-mcp`/);
+    assert.match(line(['playwright']), new RegExp(`skill.*${CLI}|${CLI}.*skill`));
+    // The rule says the CLI is the tool and the `playwright` MCP server is not (en: "not the ...", es: "no el servidor MCP").
+    assert.match(line(['playwright']), /not the `?playwright`? MCP|no el servidor MCP `playwright`/);
+    assert.doesNotMatch(line(['playwright']), /playwright-mcp/);
+  }
+});
+
+// #777 finding 4d: a macOS worker's TMPDIR is long, and the Playwright socket path must stay under 103 bytes.
+test('#777 the real Playwright check keeps its socket folder short and its npm prefix inside its HOME', () => {
+  const script = fs.readFileSync(path.join(ROOT, 'tests', 'real-playwright-cli.sh'), 'utf8');
+  assert.match(script, /PWTEST_SOCKETS_DIR=/, 'the script names PWTEST_SOCKETS_DIR');
+  assert.ok(script.split('\n').some((l) => /^export\s+PWTEST_SOCKETS_DIR=["']?\/tmp\/pw/.test(l)), 'under a short /tmp folder');
+  assert.match(script, /export PATH="\$NPM_CONFIG_PREFIX\/bin:\$PATH"/, 'npm installs into the throwaway prefix and that prefix is on PATH');
+  assert.match(script, /^NPM_CONFIG_PREFIX="\$tmp\/npm-prefix"/m, 'the prefix lives in the temp folder the trap removes, not the user npm prefix');
+  assert.match(script, /^export NPM_CONFIG_PREFIX npm_config_cache$/m, 'exported for npm');
+  assert.match(script, /trap .*EXIT/, 'and everything is removed on exit');
+  assert.match(script, /playwright-cli --version/, 'the CLI itself is run');
+});
+
+test('#777 the dependency pins keep one SHA for the pinned tag, and the skill is added at that SHA', async () => {
+  const { skillSource } = await import('../scripts/lib/pins.mjs');
+  assert.match(PINS[CLI].sha ?? '', /^[0-9a-f]{40}$/, 'playwright-cli carries the commit its tag points at');
+  assert.equal(skillSource(CLI), `microsoft/playwright-cli#${PINS[CLI].sha}`);
+  assert.ok(!/playwright/.test(skillSource(CLI).split('#')[1]), 'not a tag: the tag can move');
 });

@@ -27,11 +27,13 @@ export async function verify(pins, get) {
         if (meta.engines?.node !== p.node) bad.push(`${key}: engines.node ${meta.engines?.node} != pinned ${p.node}`);
       }
       if (p.sha) {
+        // A GitHub commit sha: in the pin's own repo (`repo` when the npm package lives elsewhere, #777).
+        const gh = p.repo ?? p.source;
         if (p.ref === 'commit') {
-          const got = (await get(`https://api.github.com/repos/${p.source}/commits/${p.sha}`))?.sha;
+          const got = (await get(`https://api.github.com/repos/${gh}/commits/${p.sha}`))?.sha;
           if (got !== p.sha) bad.push(`${key}: commit ${p.sha} resolved to ${got}`);
         } else {
-          const got = await tagSha(p.source, p.version, get);
+          const got = await tagSha(gh, p.version, get);
           if (got !== p.sha) bad.push(`${key}: ${p.version} is ${got}, pinned ${p.sha}`);
         }
       }

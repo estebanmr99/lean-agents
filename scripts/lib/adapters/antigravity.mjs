@@ -72,8 +72,10 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   if (opts.network?.outbound === 'off') {
     perms.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
   }
-  for (const [name, owner, server] of [['serena', 'serena', 'serena'], ['playwright', 'playwright-mcp', 'playwright']].filter(([t]) => tools.includes(t))) {
-    const [command, ...args] = localServer(core, server).command;
+  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no server; `playwright-mcp` writes the
+  // core `playwright` server. [server in the file, lean tool that writes it], filtered on the tool, as Cursor does.
+  for (const [name, owner] of [['serena', 'serena'], ['playwright', 'playwright-mcp']].filter(([, owner]) => tools.includes(owner))) {
+    const [command, ...args] = localServer(core, name).command;
     edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent', tool: owner });
   }
   // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
