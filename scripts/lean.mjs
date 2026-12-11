@@ -534,9 +534,7 @@ function buildPlan(o) {
 // A prereq already on PATH is skipped, unless the tool is its own binary (rtk) and its pin moved. npx and uvx tools share a
 // runner, so a moved pin needs no step of its own. #839: rtk and context-mode are lean-owned and planned by ownedToolStep.
 const OWNED = new Set(OWNED_TOOLS);
-// #839: a lean-owned copy is never skipped by its own record: its pinned install runs again over it (a package manager or
-// npm install -g is idempotent at the pin), so only a copy that is not lean's is skipped.
-const prereqSkip = (c, behind, prior = []) => Boolean(c.bin && which(c.bin) && !(OWNED.has(c.tool) && ownsTool({ commands: prior }, c.tool)));
+const prereqSkip = (c, behind) => Boolean(c.bin && which(c.bin) && !(behind.has(c.tool) && c.bin === c.tool));
 
 // --update leaves a step that succeeded before and whose pin did not move (#724). Only the steps below keep their record when
 // something is already there (skipIfExists or skipIfOutput); every other step, and every REPEATABLE one with nothing there,
@@ -557,12 +555,11 @@ function prereqCommands(o, behind = new Set()) {
   const prior = readState(o.home)?.commands ?? [];
   const mine = (t) => ownsTool({ commands: prior }, t);
   for (const t of [...o.tools, ...(o.gh ? ['gh'] : [])]) {
-    // #839: an owned tool is installed at its pin unless a copy that lean-agents does not own is already on PATH; its
-    // record carries the owner mark, and the undo runs only while state.json still says lean installed it. No tool node
-    // needed (Node above the floor) still owns context-mode: the plan is the same step, from the active Node, but a copy
-    // lean-agents did not install on the saved leanNode is reused (`installed`), so a Node switch plans no reinstall.
+    // #839: an owned tool is installed at its pin, once. A copy already on PATH that state.json does not credit to lean-agents
+    // is the user's: no step, so nothing installs over it and nothing is ever undone. A copy lean-agents installed is skipped
+    // like any prereq already there (`bin`, or `skipIfExists` on the tool Node) unless its pin moved.
     if (OWNED.has(t)) {
-      const onPath = which(t);
+      if (which(t) && !mine(t)) continue;
       // With no tool Node, run the npm client this Node ships: the `npm` beside `node` is the Cygwin shell script on
       // Windows, not a JS file (#839 CI). Falls back to that `npm` only if neither client is found.
       const runner = tn ?? (() => {
@@ -571,17 +568,15 @@ function prereqCommands(o, behind = new Set()) {
         return { node: process.execPath, npmCli: cli ?? path.join(path.dirname(process.execPath), 'npm'), dir: null, version: process.versions.node };
       })();
       const step = t === 'rtk'
-        ? ownedToolStep('rtk', { pin: rtkPin(), installed: onPath && !mine(t) ? onPath : null })
-        : ownedToolStep('context-mode', { pin: PINS['context-mode'], installed: onPath && !mine(t) ? onPath : null, ...(tn && { run: [[tn.node, tn.npmCli, 'install', '-g', '--prefix', tn.dir, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', '--prefix', tn.dir, 'context-mode']], env: toolEnv(tn) }) });
-      if (!step) continue;
+        ? ownedToolStep('rtk', { pin: rtkPin() })
+        : ownedToolStep('context-mode', { pin: PINS['context-mode'], ...(tn && { run: [[tn.node, tn.npmCli, 'install', '-g', '--prefix', tn.dir, npmSpec('context-mode')]], undo: [[tn.node, tn.npmCli, 'uninstall', '-g', '--prefix', tn.dir, 'context-mode']], env: toolEnv(tn) }) });
       const flag = step.oc && oc ? { opencode: true } : {};
-      if (step.manual) out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...flag });
-      // The reinstall replaces the record it follows, and one lean-owned copy per tool replaces the older install record.
+      if (step.manual) { out.push({ tool: t, desc: step.desc, run: [], undo: [], manual: true, ...flag }); continue; }
+      // The reinstall at a moved pin takes the place of the record it follows: one lean-owned copy per tool.
       const replaces = prior.find((r) => r.ok && ownsTool({ commands: [r] }, t));
-      // A copy lean-agents owns is replaced: the package manager (or npm) overwrites it, so no `remove` step is needed.
-      if (step.run) out.push({ ...step, ...flag, ...(replaces && { replaces, always: step.undo }) });
-      else if (t === 'rtk') out.push({ ...step, run: [], undo: [] });
-      else out.push({ tool: t, desc: `install context-mode on Node ${runner.version}`, run: [[runner.node, runner.npmCli, 'install', '-g', npmSpec('context-mode')]], undo: [[runner.node, runner.npmCli, 'uninstall', '-g', 'context-mode']], owner: 'lean', ...flag, ...(replaces && { replaces, always: [] }) });
+      const base = { ...step, ...flag, bin: t, ...(replaces && { replaces }) };
+      if (step.run) out.push({ ...base, ...(tn && t === 'context-mode' && { skipIfExists: path.join(tn.modules, 'context-mode', 'package.json') }) });
+      else out.push({ ...base, desc: `install context-mode on Node ${runner.version}`, run: [[runner.node, runner.npmCli, 'install', '-g', npmSpec('context-mode')]], undo: [[runner.node, runner.npmCli, 'uninstall', '-g', 'context-mode']] });
       continue;
     }
     const p = prereqFor(t, pm);
@@ -851,7 +846,7 @@ async function install(o) {
   if (noGit) console.log(noGit);
   // #839: what lean-agents installs but never removes is said once, when it installs an owned tool and when --doctor
   // reports on one (with --update: only when that run leaves something installed beyond it).
-  const installsOwned = commands.some((c) => OWNED.has(c.tool) && c.run?.length && !prereqSkip(c, behind, o.prior));
+  const installsOwned = commands.some((c) => OWNED.has(c.tool) && c.run?.length && !prereqSkip(c, behind));
   if (installsOwned && (o.command !== 'update' || behindPins(saved ?? { pins: {} }).some((b) => !OWNED.has(pinTool(b.tool))))) (o.json ? console.error : console.log)(`Note: ${UNOWNED_NOTE}.`);
   const retiring = retiringPaths(saved, o);
   if (o.json && o.dryRun) { p.close(); return printJson(o, planned, commands.filter((c) => !pinSkip(c, behind, done)), saved ? behindPins(saved) : undefined, retiring); }
@@ -890,7 +885,7 @@ async function install(o) {
   }
   const tail = [];
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
-  const total = logFile && o.exec ? commands.filter((c) => !c.manual && c.run?.length && !prereqSkip(c, behind, o.prior) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
+  const total = logFile && o.exec ? commands.filter((c) => !c.manual && c.run?.length && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
   const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
   const previous = readState(o.home);
@@ -995,7 +990,7 @@ async function install(o) {
     };
     if (o.exec) {
       for (const [i, c] of commands.entries()) {
-        if (prereqSkip(c, behind, o.prior) || pinSkip(c, behind, done)) continue;
+        if (prereqSkip(c, behind) || pinSkip(c, behind, done)) continue;
         if (c.manual) { console.log(`! ${c.desc}`); if (!c.optional) { failed++; errors.push(c.desc); } continue; }
         if (c.migratedFromNpm && !ran.some((r) => r.harness === c.migratedFromNpm && r.ok)) {
           console.log(`  - kept the old npm ${c.migratedFromNpm}: the native install failed`);

@@ -18,8 +18,9 @@ const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 function sandbox() {
   const home = tmp('lean-839-again-');
   const bin = tmp('lean-839-again-bin-');
-  const rtkBin = path.join(home, 'rtk-bin');
-  fs.mkdirSync(rtkBin);
+  // The installed copy lands here, off PATH: the engine adds it after `brew install`, and an rtk already on PATH would
+  // read as the user's.
+  const rtkBin = tmp('lean-839-again-rtk-');
   const body = WIN
     ? '@echo off\r\nexit /b 0\r\n'
     : `#!/bin/sh\nif [ "$1" = "install" ]; then printf '#!/bin/sh\\necho "rtk ${PINS.rtk.version}"\\n' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'; fi\nexit 0\n`;

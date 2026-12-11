@@ -46,8 +46,9 @@ function brewSandbox(prefix, { tool, pm = 'brew', rtkBin }) {
 function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   const home = tmp('lean-fix2-');
   const brew = tmp('lean-fix2-brew-');
-  const rtkBin = path.join(home, 'rtk-bin');
-  fs.mkdirSync(rtkBin);
+  // The installed copy lands here, off PATH: the engine adds it after `brew install`, and an rtk already on PATH would
+  // read as the user's.
+  const rtkBin = tmp('lean-fix2-rtk-');
   const install = `mkdir -p '${rtkBin}' && printf '#!/bin/sh\\necho "rtk ${rtkVersion}"\\n' > '${rtkBin}/rtk' && chmod +x '${rtkBin}/rtk'`;
   if (WIN) {
     fs.writeFileSync(path.join(brew, 'brew.cmd'), '@echo off\r\nexit /b 0\r\n');

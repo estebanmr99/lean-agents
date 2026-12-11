@@ -486,7 +486,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       // --update only moves a copy lean-agents installed on this Node; any other copy is the user's to update (#702).
       // #839: a lean-owned copy below the pin is a warn with the fix; one lean-agents does not own is left to the user.
       const ours = ownsTool(state, 'context-mode');
-      if (ctxHave && ctxHave !== ctxPin) add('context-mode', ours ? 'warn' : 'changed', ours ? `context-mode ${ctxHave} is below the ${ctxPin} pin; --update reinstalls the copy lean-agents installed` : `context-mode ${ctxHave} behind pin ${ctxPin} (installed by you: update it yourself)`);
+      if (ctxHave && ctxHave !== ctxPin) add('context-mode', 'warn', ours ? `context-mode ${ctxHave} is below the ${ctxPin} pin; --update reinstalls the copy lean-agents installed` : `context-mode ${ctxHave} behind pin ${ctxPin} (not installed by lean-agents, which does not own it: update it yourself)`);
     }
     for (const c of state.commands ?? []) {
       if (!c.ok || !c.tool) continue;
@@ -540,8 +540,9 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         const v = p.version;
         if (bin === 'rtk' && rtkTooOld(v)) { add('rtk on PATH', 'error', `${v}, older than ${rtkPin().min} (lean-agents min): update it and make it first on PATH`); continue; }
         // #839: below the pin is a warn, with the fix: lean-agents reinstalls its own copy, anyone else's stays theirs.
-        // Every tool compares against its own pin only: uvx's version was compared against Serena's git tag.
-        const fresh = v && compare(v, PINS[tool].version) >= 0;
+        // Only the owned tools (rtk, context-mode) compare against their pin: uvx's version is not Serena's.
+        const owned = tool === 'rtk' || tool === 'context-mode';
+        const fresh = !owned || (v && compare(v, PINS[tool].version) >= 0);
         const leap = v && !fresh && ownsTool(state, tool);
         const detail = v && !fresh ? `${v} is below the ${PINS[tool].version} pin${leap ? '; --update reinstalls the copy lean-agents installed' : ' and lean-agents does not own this copy, so it stays: update it yourself'}` : null;
         add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, detail ? 'warn' : v ? 'ok' : 'error', detail ?? v ?? 'not found');
