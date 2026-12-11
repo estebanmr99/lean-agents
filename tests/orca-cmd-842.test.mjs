@@ -27,7 +27,7 @@ test('#842: a .cmd that only forwards %* keeps one token per argument', { skip: 
   fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   // quiet() filters the environment and isWin passes no PATH: cmd.exe would not find node.exe without the test's own.
   const base = { PATH: process.env.PATH };
-  const all = !process.env.LEAN_CMD_MODE || process.env.LEAN_CMD_MODE === 'node' ? TRICKY : process.env.LEAN_CMD_MODE === 'call' ? ['call', ...TRICKY] : [...TRICKY, '--x'];
+  const all = process.env.LEAN_CMD_MODE === 'call' ? ['call', ...TRICKY] : process.env.LEAN_CMD_MODE === 'dash' ? [...TRICKY, '--x'] : TRICKY;
   if (process.env.LEAN_CMD_MODE === 'call') fs.writeFileSync(cmd, ['@echo off', `call node "${path.join(dir, 'echo.js')}" %*`, ''].join('\r\n'));
   if (process.env.LEAN_CMD_MODE === 'dash') fs.writeFileSync(cmd, ['@echo off', `node "${path.join(dir, 'echo.js')}" %* --x`, ''].join('\r\n'));
   const line = spawnArgs(cmd, all, 'win32', () => { throw new Error('no'); }).args[3];
