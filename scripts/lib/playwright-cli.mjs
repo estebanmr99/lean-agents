@@ -28,8 +28,8 @@ export const skillFile = (home, agent) => path.join(skillRoot(home, agent), 'ski
 
 // #148/#777: the skill folder is ours only if an earlier run recorded it or it was not there before; a folder of the user's own
 // with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
-// time (`-a`), so the undo names that agent only and a folder another agent shares is left as it was. OpenCode's undo names no
-// agent, as caveman's does (#832), because the CLI keeps the shared `~/.agents/skills` folder while any agent that reads it is detected.
+// time (`-a`), so the undo names that agent only, as lean-team's does (#832). --uninstall and --remove-tools drop the `-a`, and so the
+// shared `~/.agents/skills` copy OpenCode reads, only while no other agent keeps a copy (lean.mjs undoAll).
 export function skillCommand({ agent, home, prior = [] }) {
   const desc = `${SKILL} skill for ${SKILLS_AGENT[agent]}`;
   const mine = prior.some((c) => c.desc === desc && c.undo?.some((u) => u.includes(SKILL)));
@@ -44,9 +44,7 @@ export function skillCommand({ agent, home, prior = [] }) {
     // The Skills CLI writes the agent's own `-g` folder from any cwd, so no `cd` step is needed (and none can be spawned).
     run: [['npx', '-y', skillsCli(), 'add', skillSource(SKILL), '--skill', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
     filesOnly: true, // #546: the add and its remove only copy skill files; no running OpenCode to wait for
-    undo: [agent === 'opencode-v2'
-      ? ['npx', '-y', skillsCli(), 'remove', SKILL, '-g', '-y']
-      : ['npx', '-y', skillsCli(), 'remove', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
+    undo: [['npx', '-y', skillsCli(), 'remove', SKILL, '-a', SKILLS_AGENT[agent], '-g', '-y']],
   };
 }
 
@@ -56,8 +54,9 @@ export function skillCommand({ agent, home, prior = [] }) {
 // Every agent shares one global CLI. `undo` is set only for the run that installs it, so a copy that was already there (the step
 // runs without one) is never uninstalled by lean. `source` is the package npm installs; `installed` marks whose record it is,
 // and --remove-tools takes it out once no agent that uses it is left.
-export const cliCommands = (agents, { present = false } = {}) => (agents.some((a) => CLI_AGENTS.includes(a))
-  ? [{ tool: 'playwright', source: PACKAGE, bin: CLI_TOOL, desc: `install ${CLI_TOOL} ${PINS[SKILL].version}`, installed: true, run: [['npm', 'install', '-g', npmSpec(SKILL)]], ...(present ? {} : { undo: [['npm', 'uninstall', '-g', PACKAGE]] }) }]
+// `prefix` is the global npm prefix the install uses, so the undo uninstalls from it even after `nvm use` or a prefix change.
+export const cliCommands = (agents, { present = false, prefix = null } = {}) => (agents.some((a) => CLI_AGENTS.includes(a))
+  ? [{ tool: 'playwright', source: PACKAGE, bin: CLI_TOOL, desc: `install ${CLI_TOOL} ${PINS[SKILL].version}`, installed: true, run: [['npm', 'install', '-g', npmSpec(SKILL)]], ...(present ? {} : { undo: [['npm', 'uninstall', '-g', ...(prefix ? ['--prefix', prefix] : []), PACKAGE]] }) }]
   : []);
 
 // #777 migration, step 1: the `playwright` MCP entries an earlier release recorded in a JSON config, when they still hold
@@ -97,5 +96,7 @@ export function migratePlaywrightMcp({ files, read, revert, dryRun = false }) {
   }
   const gone = [...new Set(legacy.map((e) => e.file))];
   const kept = [...classify].filter(([, c]) => c.keptTools.has('playwright-mcp')).map(([fp]) => fp);
-  return { files: next, gone, kept };
+  // An entry the user changed stays theirs: --uninstall keeps it while it differs from lean's value (fsops keepIfChanged).
+  const keep = (f) => (kept.includes(f.path) ? { ...f, applied: f.applied?.map((e) => (isPlaywrightMcpEntry(e) && !e.tool ? { ...e, keepIfChanged: true } : e)) } : f);
+  return { files: next.map(keep), gone, kept };
 }

@@ -37,7 +37,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, SKILL, cliCommands, migratePlaywrightMcp, PACKAGE } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, SKILL, cliCommands, migratePlaywrightMcp, PACKAGE, skillFile } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -562,7 +562,9 @@ function prereqCommands(o, behind = new Set()) {
   const pm = packageManager();
   // #777: the Playwright CLI is a global npm install at the pin, like context-mode's; it goes before the agent steps.
   // A pin that moved reinstalls, even where a copy is on PATH (a re-run keeps the copy the user has).
-  const out = o.tools.includes('playwright') ? cliCommands(o.agents, { present: which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright') }) : [];
+  // The undo names the prefix this install uses (npm's env setting, or `npm prefix -g` on a real run).
+  const npmPrefix = () => process.env.NPM_CONFIG_PREFIX || process.env.npm_config_prefix || (o.exec && !o.dryRun && ((r) => r.ok && r.out.trim().split(/\r?\n/)[0])(quiet(['npm', 'prefix', '-g']))) || null;
+  const out = o.tools.includes('playwright') ? cliCommands(o.agents, { present: which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'), prefix: npmPrefix() }) : [];
   const tn = o.toolNode;
   const oc = o.agents.some((a) => a.startsWith('opencode'));
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
@@ -929,6 +931,8 @@ async function install(o) {
       else {
         if (c.kept) console.log(c.kept);
         if (total && c.run?.length) total--;
+        // The server is the user's now: the earlier record's undo must not remove it on --uninstall.
+        if (previous?.commands) previous.commands = previous.commands.filter((p) => p.desc !== c.desc);
       }
     }
   }
@@ -1192,14 +1196,18 @@ function summaryPage(o) {
 // agent's folder exists. --uninstall removes every agent, so it drops -a once per skill (`remove <name> -g -y`, the 2.6.0
 // shape); the shared -g key then runs one command for all agents. Every other record (a custom skill) keeps its undo.
 const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-slate']);
-function undoAll(c) {
-  if (!LEAN_SKILLS.has(c.tool)) return c;
+// #777: the playwright-cli skill drops -a too, but only while every agent's copy on disk is one this run undoes: a copy
+// lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
+const PW_SKILL = `${SKILL} skill for `;
+const undoAll = (home) => (c, _, all) => {
+  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.agent === a && x.desc?.startsWith(PW_SKILL)) || !fs.existsSync(skillFile(home, a)));
+  if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
     return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
   });
   return { ...c, undo };
-}
+};
 
 // #839: an owned tool's install (brew, winget, npm) is undone only while state.json says lean-agents installed it: its
 // record carries `owner: 'lean'` under an `install <tool>` desc. Its setup steps (`rtk init`, the Context Mode plugin) keep
@@ -1209,7 +1217,7 @@ const ownedUndo = (c, S) => !OWNED.has(c.tool) || !/^install /.test(c.desc ?? ''
 async function uninstall(o) {
   const S = readState(o.home);
   if (!S) return console.log('Nothing to uninstall (no state.json found).');
-  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length && ownedUndo(c, S)).map(undoAll);
+  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length && ownedUndo(c, S)).map(undoAll(o.home));
   const cmds = [...priorCommands.filter((c) => !c.harness).reverse(), ...priorCommands.filter((c) => c.harness).reverse()];
   if (o.dryRun) {
     console.log(`This restores ${S.files.length} files and undoes ${cmds.length} commands.`);
@@ -1371,7 +1379,7 @@ async function removeTools(o) {
   // #777: the `playwright` CLI is one global install shared by every agent: removing the tool removes it, `playwright-mcp` never does.
   // A record with no undo (the CLI that was already on PATH) runs nothing: lean did not install it, so it stays on the machine.
   const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S));
-  const cmds = owned.map(undoAll);
+  const cmds = owned.map(undoAll(o.home));
   // A CLI install with no undo (copied from PATH) goes as a record only, with the `playwright` tool.
   const cliCopied = removable.includes('playwright') && (S.commands ?? []).some((c) => c.source && !c.undo?.length);
   // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.

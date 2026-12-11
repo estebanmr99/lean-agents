@@ -147,8 +147,8 @@ test('#777 a fresh install writes the pinned CLI and one skill per terminal agen
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(planned[0].run, [['npm', 'install', '-g', `@playwright/cli@${PINS[CLI].version}`]], 'npm installs the pinned package');
     assert.ok(step(home, `${CLI} skill for claude-code`), `the Claude Code skill step is planned\n${r.stdout.slice(r.stdout.indexOf('  Commands:'))}`);
-    // Its undo is the Skills CLI's own removal.
-    assert.match(skillCommand({ agent: 'opencode-v2', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -g -y$`));
+    // Its undo is the Skills CLI's own removal, of that agent's copy only (review-862-r4).
+    assert.match(skillCommand({ agent: 'opencode-v2', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -a opencode -g -y$`));
     assert.match(skillCommand({ agent: 'claude', home }).undo[0].join(' '), new RegExp(`skills@[\\d.]+ remove ${CLI} -a claude-code -g -y$`));
     // Run as `npx` itself, never through a `cd` (spawnFor runs argv[0] without a shell: `cd` exits 0 and npx never starts), and
     // `-a opencode -g` is the agent id the Skills CLI knows, writing `~/.agents/skills`.
@@ -688,5 +688,97 @@ test('#777 --doctor with --tools playwright-mcp checks the OpenCode `playwright`
     };
     assert.equal(row({ playwright: { type: 'local' } })?.status, 'ok', 'the entry is found in the resolved config');
     assert.equal(row({})?.status, 'error', 'a missing entry is an error');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// Round 5 (#777, review-862-r4): each test below failed on 714cd2c.
+test('#777 --remove-agents opencode-v2 keeps Claude Code\'s playwright-cli skill: OpenCode\'s undo names its own agent', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude,opencode-v2');
+    seedPlaywright(home, 'claude,opencode-v2');
+    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    // stub: false keeps the undo the run saved; a dry run only prints it.
+    const r = run(home, ['--remove-agents', 'opencode-v2', '--dry-run'], { stub: false });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /remove playwright-cli -a opencode -g -y/, r.stdout);
+    assert.doesNotMatch(r.stdout, /remove playwright-cli -g -y/, 'no agent-less remove, which takes Claude Code\'s copy too');
+    assert.doesNotMatch(r.stdout, /playwright-cli skill for claude-code/, 'Claude Code\'s skill is not undone');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and drops -a only when every copy is lean\'s', () => {
+  for (const [label, userCopy] of [['user copy', true], ['all lean', false]]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, 'claude,opencode-v2');
+      const mine = path.join(home, '.claude', 'skills', CLI, 'SKILL.md');
+      if (userCopy) { fs.mkdirSync(path.dirname(mine), { recursive: true }); fs.writeFileSync(mine, 'user skill\n'); }
+      seedPlaywright(home, 'claude,opencode-v2');
+      const r0 = run(home, ['--tools', 'playwright,rtk,context-mode'], { exec: true });
+      assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+      // Every other undo is a no-op; the skill undos run the npx stub, which logs them.
+      const s = readState(home);
+      for (const c of s.commands ?? []) if (c.undo?.length && !String(c.desc).startsWith(`${CLI} skill for `)) c.undo = [NOOP];
+      writeState(home, s);
+      fs.rmSync(path.join(home, 'npx.log'), { force: true });
+      const r = run(home, ['--uninstall'], { exec: true, stub: false });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const removes = lines(home, 'npx.log').filter((l) => l.includes(`remove ${CLI}`));
+      if (userCopy) assert.ok(removes.length > 0 && removes.some((l) => / -a opencode /.test(l)) && removes.every((l) => / -a /.test(l) && !/ -a claude-code /.test(l)), `${label}: only OpenCode's own copy is removed\n${removes.join('\n')}`);
+      else assert.ok(removes.some((l) => !/ -a /.test(l)), `${label}: one agent-less remove also takes the shared .agents/skills copy\n${removes.join('\n')}`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#777 a Claude Code `playwright` server kept on --update leaves no undo for --uninstall', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    const s = readState(home);
+    s.options.tools.push('playwright');
+    s.commands.push({ tool: 'playwright', desc: 'playwright MCP server (user scope)', undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']], ok: true });
+    writeState(home, s);
+    // stub: false keeps the 2.6.0 record's real undo; --update runs no undo.
+    const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], { exec: true, stub: false, env: { OPENCODE: '0', CLAUDE_MCP_GET: getOutput('my-own-playwright') } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /Kept your existing Playwright MCP server in Claude Code/, r.stdout);
+    assert.ok(!(readState(home).commands ?? []).some((c) => (c.undo ?? []).some((u) => u.includes('mcp') && u.includes('remove'))), 'no `claude mcp remove` undo is left in state.json');
+    const u = run(home, ['--uninstall', '--dry-run'], { stub: false });
+    assert.equal(u.status, 0, u.stdout + u.stderr);
+    assert.doesNotMatch(u.stdout, /undo: playwright MCP server \(user scope\)/, u.stdout);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 an OpenCode `playwright` entry the user changed, kept on --update, survives --uninstall', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home);
+    const mine = { type: 'local', command: ['my-own-playwright'] };
+    seedLegacy(home, mine);
+    const r = run(home, ['--update', '--agents', 'opencode-v2', '--tools', 'playwright,rtk,context-mode'], UPDATE);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /kept your Playwright MCP entry/, r.stdout);
+    const u = run(home, ['--uninstall'], { exec: true });
+    assert.equal(u.status, 0, u.stdout + u.stderr);
+    assert.deepEqual(open(opencodeFile(home))?.mcp?.servers?.playwright, mine, 'the user\'s entry is still there');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#777 the CLI install record uninstalls from the npm prefix the install used', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    seedPlaywright(home, 'claude');
+    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    const [cli] = cmds(home, (c) => c.desc === `install ${CLI} ${PINS[CLI].version}` && c.ok !== false);
+    assert.deepEqual(cli?.undo, [['npm', 'uninstall', '-g', '--prefix', path.join(home, '.npm-prefix'), '@playwright/cli']], JSON.stringify(cli));
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
