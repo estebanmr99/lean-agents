@@ -4,6 +4,53 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-11
+
+### Added
+- The `clean-slate` skill: a guided reset that inventories what lean-agents owns and what you own, asks for a yes per group, backs up the config files, removes lean's items with `--uninstall` and shows the diff; it never touches sessions, logins or project files. Ships with `setup-doctor` for every agent; there is no `--clean-slate` flag (#734)
+- `--doctor --json` now marks every row `lean` or `yours` and adds `owned` (the state.json files, JSON edits and commands with their undo), so a skill can plan a removal from one document (#734)
+
+### Changed
+- `playwright` is now the pinned Playwright CLI (`@playwright/cli` 0.1.26) plus its `playwright-cli` skill for Claude Code, OpenCode 2 and Antigravity, instead of the MCP server (#777)
+- `playwright-mcp` is the opt-in Playwright MCP server, for VS Code chat and Cursor; the entry is unchanged (#777)
+- `--update` removes a Playwright MCP entry lean wrote in 2.6.0 and its state record, and keeps (and reports) one the user changed (#777)
+- `--uninstall` and `--remove-tools playwright` remove the skill of each agent and uninstall the CLI only when lean installed it (#777)
+- `--doctor` reads `playwright-cli --version` against the pin and checks each terminal agent's skill file (#777)
+- `--update` keeps a Claude Code `playwright` server you changed (no `claude mcp remove` runs for it), and a dry run asks Claude Code nothing (#777)
+- With both `playwright` and `playwright-mcp` installed, `--remove-tools playwright` leaves the MCP entries and `--remove-tools playwright-mcp` leaves the CLI and skills (#777)
+- `--doctor --tools playwright-mcp` checks the `playwright` server in OpenCode 2's resolved config (#777)
+- `scripts/verify-pins.mjs` checks the `v0.1.26` tag of the Playwright CLI pin (`tag` in `core/pins.json`) (#777)
+- CI runs `npm test` hermetically on Linux and macOS: `env -i` with PATH, a fresh temp HOME, NVM_DIR and `CI=true` on Node 22, and the `pwsh` directory on PATH when the runner has it, so CI-required PowerShell tests skip no more than in a normal run (#811)
+- `rtk` and `context-mode` are lean-owned: `rtk` installs from its pinned Homebrew formula (macOS, Linux) or the pinned `rtk-ai.rtk` winget package (Windows), `--uninstall` and `--remove-tools` remove only the copy lean-agents installed itself, an `rtk` already on `PATH` stays, and `--update` reinstalls a lean-installed `rtk` that fell behind the pin (#839)
+- `playwright-extension` for Claude Code and Antigravity installs the pinned Playwright CLI + skill and attaches with `playwright-cli attach --extension=chrome` instead of skipping Claude Code; `--doctor`, `--remove-tools` and `--uninstall` treat it as its own tool (#843)
+
+### Docs
+- README (EN and ES) gains a short clean slate section pointing at `skills/clean-slate` (#734)
+- Safety section: `gh`, `git`, `uv`, `bun` and the tool Node are installed if missing, never removed, version not enforced (#839)
+
+### Fixed
+- The setup-doctor tests pass in a hermetic Node 22 run (`env -i` with PATH, HOME and NVM_DIR only): a real-run sandbox stubs `rtk`, `agy` and `gh`, so a host without them no longer fails three tests (#811)
+- `tests/retry-ps.test.mjs`: the PowerShell timeout is 90 s for a single start and scales with the number of pwsh starts a parallel case makes (240 s for four), so the parallel case no longer times out on a loaded machine (#821)
+- `--doctor` names the leftover open-gsd-core files `open-gsd-core` (the name the tool goes by today) in both its rows, and the OpenCode subagent row reads `OpenCode leftover open-gsd-core agents` (#828)
+- No model profile lists the removed OpenCode 1.x or Copilot CLI agents; `github-copilot` lists `vscode-copilot` and says so in its note (#828)
+- `install.ps1` says why it downloads Node.js 24 without naming a pruned tool, and `check-stale` no longer allowlists the files cleaned in 2.7.0 (#828)
+- `--remove-agents <agent>` undoes the lean-team, lean-update and setup-doctor skills for that agent only (`skills remove -a <agent>`), so the other agents keep their copy (#832)
+- `--uninstall` still removes those skills for every agent in one `skills remove <skill> -g -y` per skill, so nothing stays behind in the shared skills folder
+- `--remove-tools lean-team` removes the skill for every agent in one `skills remove lean-team -g -y` and drops its records, so `~/.agents/skills/lean-team` no longer stays behind for `--uninstall` to orphan
+- `scripts/pr-green.mjs` lists a cancelled job that never got a runner (empty runner name, zero steps) as "cancelled, no runner (steps=0)" with its URL, apart from real failures; the run still exits non-zero (#836)
+- A job lookup that is not a job object (`[]`, `{}`, null fields) keeps the plain `not green: <name> (cancel)` wording instead of claiming a missing runner (#836)
+- `check-stale` skips a tracked file that was deleted but not staged, instead of failing with ENOENT (#837)
+- `--doctor` warns instead of reporting ok when `rtk` or `context-mode` is below its pin: a lean-owned copy names `--update`, any other copy says lean-agents does not own it (#839)
+- `--update` never reinstalls, nor undoes, a lean-installed `rtk` or `context-mode` that is still at its pin, and never plans an install over a copy you installed yourself (#839)
+- A state.json written by 2.6 or earlier never claims an `rtk` binary, so `--uninstall` leaves it where it is (#839)
+- `--remove-tools` removes the tool's MCP entry from every agent config lean wrote (OpenCode 2, Antigravity, VS Code, the Copilot harness file), including state.json written by 2.6.0 (#840)
+- `--remove-tools` keeps each other server in those files (a team server such as `jira`, the user's own entry) and says `Removed:` only for a tool whose entries it actually took out; an entry the user replaced is left alone and its tool stays installed (#840)
+- `--remove-tools` reverts an edit only while the file still holds the value lean wrote, in every state shape: an entry you replaced is never deleted. When only some of a tool's entries are kept it prints `Kept: <tool> in <file> (changed after lean wrote it)`, keeps the record of the ones it left, and drops the rest, so a second `--remove-tools` after you restore lean's value finishes the job (#840)
+- `--remove-tools` prints one `edited <file>` line per shared config it reverted (#840)
+- `--remove-tools` no longer wedges when you already deleted a key or config file by hand, when a tool recorded an `arrayRemove` edit (such as `copilot-usage` on a shared `cli.json`), or when `--update` bumped a pin across multiple state entries (only the latest entry in a superseded chain decides, so older values are never written back and untagged non-tool entries are never touched) (#840)
+- Windows: `orca` on the PATH is Orca's `orca.cmd`, which only checks its arguments and then runs the `orca.exe` beside it; wording in that batch file broke when lean-agents ran it through `cmd.exe`, so `--update` failed with "The syntax of the command is incorrect." (exit 255). lean-agents now runs that `orca.exe` directly whenever it exists next to the found `orca.cmd` (#842)
+- Installed rules name only Context Mode tools the pinned version has (`ctx_batch`, `ctx_index`); EN and ES stay in sync (#860)
+
 ## [2.6.0] - 2026-12-09
 
 ### Added
