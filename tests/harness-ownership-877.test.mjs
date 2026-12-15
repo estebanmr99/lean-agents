@@ -123,8 +123,6 @@ test('#877: --doctor says a lean-owned harness newer than its pin updated itself
     try {
       doctor({ home, exec: true, json: true, state: state({ claude: { owner: 'lean', source: 'native', path: local, version: pin } }), fsx: { ...fs, existsSync: (f) => f === local }, run: q });
     } finally { process.stdout.write = write; }
-    const dbg = detectHarnesses({ home, platform: process.platform, env: {}, q, exists: (f) => f === local, system: true });
-    assert.fail(`DBG home=${home} local=${local} q=${JSON.stringify(q([process.platform === 'win32' ? 'C:/Windows/System32/where.exe' : 'which', 'claude']))} det=${JSON.stringify(dbg)} state=${JSON.stringify(JSON.parse(out).harnesses)}`);
     const row = JSON.parse(out).rows.find((x) => x.item === 'claude');
     assert.equal(row.status, 'ok');
     assert.equal(row.detail, `2.1.400, newer than the pin (${pin}): updated itself`);
