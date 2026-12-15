@@ -159,9 +159,9 @@ test('doctor harness rows compare versions without treating user drift as an err
     claude: { version: '2.1.335', path: 'claude', source: 'native', owner: 'yours' },
     'opencode-v2': { version: '2.2.0', path: 'opencode', source: 'npm', owner: 'lean' },
   });
-  assert.match(rows[0].detail, new RegExp(`native, yours, CI tested ${PINS['claude-code'].version} \\(older\\)`));
+  assert.match(rows[0].detail, new RegExp(`native, yours, CI tested ${PINS['claude-code'].version.replace(/\./g, '\\.')} \\(older\\)`));
   assert.equal(rows[0].status, 'note');
-  assert.match(rows[1].detail, new RegExp(`CI tested ${PINS['opencode-v2'].version} \\(older\\)`));
+  assert.match(rows[1].detail, new RegExp(`CI tested ${PINS['opencode-v2'].version.replace(/\./g, '\\.')} \\(older\\)`));
   assert.equal(harnessDoctorRows({ vscode: { version: null } }, PINS, new Set(['vscode']))[0].status, 'error');
 });
 
