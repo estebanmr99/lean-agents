@@ -803,7 +803,7 @@ export function undo(entries, roots = []) {
       report.push(['restored', e.path]);
     } else if (e.kind === 'json') {
       // #846: a key lean wrote that the user has since replaced is theirs (the same rule --remove-tools applies): keep it and say so.
-      const mine = (e.applied ?? []).filter((a) => ['arrayAdd', 'arrayRemove', 'remove'].includes(a.mode) || !editChanged(now, a));
+      const mine = (e.applied ?? []).filter((a) => !editChanged(now, a));
       let text = revertJsonEdits(now, mine);
       // A tool that rejects a file without its container key (Copilot: "mcpServers: Required") keeps it empty.
       for (const key of e.keepEmpty ?? []) if (getAt(text, key) === undefined) text = applyEdits(text, modify(text, key, {}, FORMAT));
@@ -814,8 +814,10 @@ export function undo(entries, roots = []) {
         removeEmptyDirs(e.dirs);
         continue;
       }
-      fs.writeFileSync(e.path, text);
-      report.push(['reverted our keys', e.path]);
+      if (text !== now) {
+        fs.writeFileSync(e.path, text);
+        report.push(['reverted our keys', e.path]);
+      }
       for (const a of (e.applied ?? []).filter((x) => !mine.includes(x))) {
         const line = [`kept your value for ${a.path.join('.')} in`, e.path];
         if (!report.some(([w, p]) => w === line[0] && p === line[1])) report.push(line);
