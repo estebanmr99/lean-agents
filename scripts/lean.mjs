@@ -234,8 +234,6 @@ async function prompter(yes) {
 const yesNo = (a) => /^(y|yes|s|si|sí)$/i.test(a);
 
 let project = null;
-// #870: the one line naming the saved choices a plain re-run kept.
-let keptLines = null;
 function stateDir(home) {
   if (project) return projectStateDir(home, project);
   return path.join(home, '.config', 'lean-agents');
@@ -251,9 +249,10 @@ const NODE_TOOLS = [['context-mode', 'context-mode']];
 
 const NETWORK_INFO = { telemetry: 'telemetry and error reports', autoUpdate: 'auto-updates', outbound: 'other outbound calls (session sharing, feedback, built-in providers)' };
 
-async function chooseNetwork(o, saved, p, keptNetwork) {
+async function chooseNetwork(o, saved, p, keptNetwork, keptLines) {
   const typed = fromPrivacy(o.privacy);
-  const keptBase = !o.networkPreset && !typed && keptNetwork?.network ? keptNetwork.network : null;
+  const keptNet = keptNetwork?.network ?? fromPrivacy(keptNetwork?.privacy);
+  const keptBase = !o.networkPreset && !typed && keptNet ? keptNet : null;
   let base = o.networkPreset ? preset(o.networkPreset) : typed ?? keptBase ?? saved?.network ?? fromPrivacy(saved?.privacy);
   if (!base && !Object.keys(o.networkFlags).length) {
     const a = await p.select({
@@ -276,7 +275,7 @@ async function chooseNetwork(o, saved, p, keptNetwork) {
   o.keepUpdater = o.network.autoUpdate === 'on';
   o.privacy = privacyOf(o.network);
   // #870: a plain re-run keeps the saved network instead of the "on" default, so name it in the kept line.
-  if (base === keptBase && keptLines) {
+  if (keptBase && base === keptBase && CATEGORIES.some((c) => !(c in o.networkFlags))) {
     const sameAll = CATEGORIES.every((c) => o.network[c] === o.network[CATEGORIES[0]]);
     keptLines.push(`network ${sameAll ? o.network[CATEGORIES[0]] : CATEGORIES.map((c) => `${c} ${o.network[c]}`).join(', ')}`);
   }
@@ -286,7 +285,7 @@ async function chooseNetwork(o, saved, p, keptNetwork) {
 // Settings keys an older release wrote for a tool that is gone; --update takes each back only while its value is still ours.
 const RETIRED_KEYS = { 'code-mode': [['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE']] };
 
-async function choose(o, saved, kept) {
+async function choose(o, saved, kept, keptLines) {
   const p = await prompter(o.yes || (o.dryRun && (o.json || !process.stdin.isTTY)));
   const agentsGiven = Boolean(o.agents);
   if (!o.agents) {
@@ -348,12 +347,12 @@ async function choose(o, saved, kept) {
   // #870: a plain re-run has no saved state to choose from, so these four come from `kept` (the previous run's
   // options) instead: agents, tools and everything else are chosen again exactly as a first run would.
   if (o.tools.includes('i-have-adhd')) {
-    if (o.adhdAlways == null && kept != null) keptLines?.push(`adhdAlways ${kept.adhdAlways ?? false}`);
-    o.adhdAlways ??= kept?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
+    if (o.adhdAlways == null && kept?.adhdAlways != null) keptLines.push(`adhdAlways ${kept.adhdAlways}`);
+    o.adhdAlways ??= kept?.adhdAlways ?? saved?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
   }
   if (o.tools.includes('ponytail')) {
-    if (o.ponytailMode == null && kept != null) keptLines?.push(`ponytailMode ${kept.ponytailMode ?? 'lite'}`);
-    o.ponytailMode ??= kept?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
+    if (o.ponytailMode == null && kept?.ponytailMode != null) keptLines.push(`ponytailMode ${kept.ponytailMode}`);
+    o.ponytailMode ??= kept?.ponytailMode ?? saved?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
   }
 
   const needs = Object.fromEntries(NODE_TOOLS.filter(([tool]) => o.tools.includes(tool)).map(([tool, pin]) => [tool, { node: nodeRange(pin) }]));
@@ -493,7 +492,7 @@ async function choose(o, saved, kept) {
     for (const t of o.installTerminals) console.log(`! ${t} app: not installed (${o.home === REAL_HOME ? `unsupported platform ${process.platform}` : 'temp home'})`);
   }
 
-  await chooseNetwork(o, saved, p, kept);
+  await chooseNetwork(o, saved, p, kept, keptLines);
   if (o.network.outbound === 'off' && o.tools.includes('copilot-usage')) {
     console.log('copilot-usage skipped: it calls api.github.com, which --outbound off blocks.');
     o.tools = o.tools.filter((t) => t !== 'copilot-usage');
@@ -774,7 +773,7 @@ async function install(o) {
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
   // #870: a plain re-run keeps the saved network and mode choices; agents and tools are chosen again as on a first run.
   const keptChoice = o.command !== 'update' && !o.project ? state?.options : null;
-  keptLines = keptChoice ? [] : null;
+  const keptLines = keptChoice ? [] : null;
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
   // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
   const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -790,7 +789,7 @@ async function install(o) {
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
   if (trackService) { try { opencodeBefore = new Set(opencodePids()); } catch { /* cannot list */ } }
-  const p = await choose(o, saved?.options, keptChoice);
+  const p = await choose(o, saved?.options, keptChoice, keptLines);
   // #870: one line naming every saved choice this re-run kept.
   if (keptLines?.length) (o.json ? console.error : console.log)(`kept your saved choices: ${keptLines.join(', ')}; flags such as --network and --profile change them`);
 

@@ -134,3 +134,29 @@ test('install -> plain re-run -> --update -> --uninstall leaves no state file', 
   ok(lean(home, '--no-exec', '--yes', '--uninstall'));
   assert.ok(!fs.existsSync(stateFile(home)), 'state.json left behind');
 });
+
+test('--update keeps the saved adhdAlways false and ponytailMode ultra', (t) => {
+  const home = tempHome(t);
+  ok(lean(home, '--no-exec', '--yes', ...AGENT, ...TOOLS, '--no-adhd-always', '--ponytail-mode', 'ultra'));
+  ok(lean(home, '--no-exec', '--yes', '--update'));
+  assert.equal(options(home).adhdAlways, false);
+  assert.equal(options(home).ponytailMode, 'ultra');
+});
+
+test('a plain re-run over a 2.6 state with only privacy strict keeps network off', (t) => {
+  const home = tempHome(t);
+  ok(lean(home, '--no-exec', '--yes', ...AGENT, '--network', 'off'));
+  // 2.6 saved only `privacy`, no `network`.
+  const state = JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
+  delete state.options.network;
+  fs.writeFileSync(stateFile(home), JSON.stringify(state));
+  const r = lean(home, '--no-exec', '--yes', ...AGENT);
+  ok(r);
+  assert.deepEqual(options(home).network, OFF);
+  assert.match(r.stdout, /kept your saved choices: [^;]*network off/);
+  // Every category from a flag: nothing was kept, so no network in the kept line.
+  const flags = lean(home, '--no-exec', '--yes', ...AGENT, '--telemetry', 'on', '--auto-update', 'on', '--outbound', 'on');
+  ok(flags);
+  assert.deepEqual(options(home).network, ON);
+  assert.doesNotMatch(flags.stdout, /kept your saved choices: [^;]*network/);
+});

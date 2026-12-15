@@ -91,7 +91,7 @@ test('install keeps user values and comments, and is idempotent', () => {
   assert.match(fs.readFileSync(path.join(home, '.config', 'opencode', 'agents', 'planner.md'), 'utf8'), /model: github-copilot\/claude-opus-5\.5/);
 
   const after = snapshot(home);
-  const plan = lean(home, ['--update', '--yes', '--no-exec', '--dry-run', ...ALL.slice(2)]);
+  const plan = lean(home, ['--update', '--yes', '--no-exec', '--dry-run']);
   assert.doesNotMatch(plan, /^\s+(create|modify)\s/m, 'second run must change nothing');
   assert.deepEqual(snapshot(home), after);
 });
@@ -1084,8 +1084,7 @@ test('playwright-extension: opt-in, written for agents without a browser, never 
 test('re-run (#304): --add-tools keeps the saved agents and profile, a plain re-run says it changes them', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(home, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--tools', 'serena', '--profile', 'github-copilot', '--lang', 'en']);
-  // #870: a plain re-run detects and chooses again, so it repeats the flags it wants (here the profile too).
-  const add = lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'claude,opencode-v2', '--tools', 'serena', '--profile', 'github-copilot', '--lang', 'en', '--add-tools', 'caveman']);
+  const add = lean(home, ['--yes', '--no-exec', '--dry-run', '--add-tools', 'caveman']);
   assert.match(add, /plan for claude, opencode-v2\n/);
   assert.match(add, /tools: rtk, context-mode, serena, caveman \| .*profile: github-copilot/);
   assert.ok(!add.includes('Note: your saved setup'));
@@ -1093,7 +1092,7 @@ test('re-run (#304): --add-tools keeps the saved agents and profile, a plain re-
   assert.match(rerun, /Note: your saved setup is claude, opencode-v2 with profile github-copilot; this run changes it/);
   assert.ok(!lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2,claude', '--tools', 'serena', '--profile', 'github-copilot']).includes('Note: your saved setup'), 'same agents in another order');
 
-  lean(home, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--tools', 'serena', '--profile', 'github-copilot', '--add-tools', 'caveman']);
+  lean(home, ['--yes', '--no-exec', '--add-tools', 'caveman']);
   const { options } = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
   assert.deepEqual([options.agents, options.tools, options.profile], [['claude', 'opencode-v2'], ['rtk', 'context-mode', 'serena', 'caveman'], 'github-copilot']);
   const run = (h, args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', h, ...args], { encoding: 'utf8' });
