@@ -126,10 +126,11 @@ jobs:
           if [ -n "${NVM_SYMLINK:-}" ]; then ENVS+=(NVM_SYMLINK="$NVM_SYMLINK"); fi
           echo "Node $(node -v); USERPROFILE=$H"
           echo "PATH=$TEST_PATH"
-          echo "--- diag: find cmd"; command -v cmd; which cmd 2>/dev/null; ls "$SYSTEMROOT/System32/cmd.exe" 2>&1; env | grep -i '^PATHEXT\|^COMSPEC'
-          echo "--- diag: env -i with System32 only"; env -i PATH="$SYSTEMROOT\\System32" "${ENVS[@]}" cmd //c echo hi 2>&1; echo "diag1 rc=$?"
-          echo "--- diag: env -i with the full test PATH"; env -i PATH="$TEST_PATH" "${ENVS[@]}" cmd //c echo hi 2>&1; echo "diag2 rc=$?"
-          echo "--- diag: env -i with the full test PATH, slash form"; env -i PATH="$(cygpath -u "$SYSTEMROOT")\\System32" "${ENVS[@]}" cmd //c echo hi 2>&1; echo "diag3 rc=$?"
+          echo "--- diag: find cmd"; which cmd; ls -l "$COMSPEC"
+          echo "--- diagA: env -i, POSIX PATH of System32"; env -i PATH="/c/Windows/system32" PATHEXT="$PATHEXT" COMSPEC="$COMSPEC" SYSTEMROOT="$SYSTEMROOT" cmd //c echo hiA 2>&1; echo "diagA rc=$?"
+          echo "--- diagB: env -i, posix command name"; env -i PATH="/c/Windows/system32" PATHEXT="$PATHEXT" COMSPEC="$COMSPEC" SYSTEMROOT="$SYSTEMROOT" /c/Windows/system32/cmd.exe //c echo hiB 2>&1; echo "diagB rc=$?"
+          echo "--- diagC: env -i via MSYS_NO_PATHCONV"; MSYS_NO_PATHCONV=1 env -i PATH="$SYSTEMROOT\\System32" PATHEXT="$PATHEXT" COMSPEC="$COMSPEC" SYSTEMROOT="$SYSTEMROOT" cmd //c echo hiC 2>&1; echo "diagC rc=$?"
+          echo "--- diagD: env -i, which cmd output as PATH"; env -i PATH="$(dirname "$(which cmd)" | sed 's#^/c#C:#')" PATHEXT="$PATHEXT" COMSPEC="$COMSPEC" SYSTEMROOT="$SYSTEMROOT" cmd //c echo hiD 2>&1; echo "diagD rc=$?"
           # Before the suite: a fake .cmd tool made only of PATH, PATHEXT and COMSPEC. If those are dropped it fails here,
           # one clear line, instead of losing dozens of tests to a shim that cannot be found or started.
           PROBE="$(cygpath -w "$(mktemp -d)")"
