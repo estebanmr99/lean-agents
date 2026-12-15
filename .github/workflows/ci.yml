@@ -108,28 +108,29 @@ jobs:
         shell: bash
         run: |
           H="$(cygpath -w "$(mktemp -d)")"
-          # Git Bash's cygpath already prints Windows paths; plain bash has none, so the `/x` folders get a drive prefix.
-          TOWIN() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1" | sed -E 's#^/([a-zA-Z])/#\1:/#'; fi; }
-          NODE_BIN="$(dirname "$(TOWIN "$(command -v node)")")"
-          GIT_USR="$(TOWIN /usr/bin)"
+          NODE_BIN="$(dirname "$(command -v node)")"
+          NODE_BIN="$(cygpath -w "$NODE_BIN")"
+          GIT_USR="$(cygpath -w /usr/bin)"
           # pwsh lives in its own folder on the image; the tests that need it would skip without it, and CI requires them.
-          PWSH_BIN="$(dirname "$(TOWIN "$(command -v pwsh)")")"
+          PWSH_BIN="$(dirname "$(cygpath -w "$(command -v pwsh)")")"
+          # COMSPEC/SYSTEMROOT/SystemDrive are already Windows paths in Git Bash; RUNNER_TEMP arrives as a POSIX one.
+          TEMP_DIR="$(cygpath -w "$RUNNER_TEMP")"
           # PATH is not in here: the probe and the suite each pass their own, so `env -i` gets exactly one.
           ENVS=("PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
-            COMSPEC="$(TOWIN "$COMSPEC")" SYSTEMROOT="$(TOWIN "$SYSTEMROOT")"
-            SystemDrive="$SYSTEMDRIVE" SystemRoot="$(TOWIN "$SYSTEMROOT")"
-            TEMP="$(TOWIN "$RUNNER_TEMP")" TMP="$(TOWIN "$RUNNER_TEMP")"
+            COMSPEC="$COMSPEC" SYSTEMROOT="$SYSTEMROOT" SystemRoot="$SYSTEMROOT"
+            SystemDrive="$SYSTEMDRIVE" TEMP="$TEMP_DIR" TMP="$TEMP_DIR"
             USERPROFILE="$H" HOME="$H" CI=true)
           TEST_PATH="$NODE_BIN;$GIT_USR;$PWSH_BIN;$SYSTEMROOT\\System32;$SYSTEMROOT;$SYSTEMROOT\\System32\\Wbem"
           # nvm-windows keeps Node under %NVM_HOME%; without these a test that reads the host's Node install would see none.
           if [ -n "${NVM_HOME:-}" ]; then ENVS+=(NVM_HOME="$NVM_HOME"); fi
           if [ -n "${NVM_SYMLINK:-}" ]; then ENVS+=(NVM_SYMLINK="$NVM_SYMLINK"); fi
           echo "Node $(node -v); USERPROFILE=$H"
+          echo "PATH=$TEST_PATH"
           # Before the suite: a fake .cmd tool made only of PATH, PATHEXT and COMSPEC. If those are dropped it fails here,
           # one clear line, instead of losing dozens of tests to a shim that cannot be found or started.
-          PROBE="$(mktemp -d)"
-          printf '@echo off\r\necho probe-ok\r\n' > "$PROBE/probe.cmd"
-          OUT="$(env -i PATH="$(TOWIN "$PROBE");$TEST_PATH" "${ENVS[@]}" cmd //c probe)"; RC=$?
+          PROBE="$(cygpath -w "$(mktemp -d)")"
+          printf '@echo off\r\necho probe-ok\r\n' > "$(cygpath -u "$PROBE")/probe.cmd"
+          OUT="$(env -i PATH="$PROBE;$TEST_PATH" "${ENVS[@]}" cmd //c probe)"; RC=$?
           [ "$RC" -eq 0 ] && [ "$OUT" = "probe-ok" ] || { echo "::error::the hermetic env cannot find or run a .cmd tool (probe exit $RC, output '$OUT'): PATH, PATHEXT or COMSPEC is missing or wrong"; exit 1; }
           echo "probe: fake .cmd found and ran ($OUT)"
           env -i PATH="$TEST_PATH" "${ENVS[@]}" npm test
