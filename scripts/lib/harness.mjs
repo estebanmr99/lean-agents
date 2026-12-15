@@ -121,7 +121,8 @@ export function detectHarnesses({ home = os.homedir(), platform = process.platfo
     const sameRecord = (h) => state[id]?.source === h.source
       || (state[id]?.source === 'unknown' && h.source === 'npm' && samePath(h))
       || ((state[id]?.source === 'managed' || state[id]?.source === 'native') && (h.source === 'managed' || h.source === 'native') && samePath(h));
-    if (hit) { hit.owner = state[id]?.owner === 'lean' && sameRecord(hit) ? 'lean' : 'yours'; found[id] = hit; }
+    // An organization's system package is never lean's, whatever the record says (#877).
+    if (hit) { hit.owner = !hit.org && state[id]?.owner === 'lean' && sameRecord(hit) ? 'lean' : 'yours'; found[id] = hit; }
   }
   const terminals = detectTerminals(home, { platform, env, system, exists, find });
   const appVersions = installedAppVersions({ home, platform, system, run: q, exists, env });
@@ -295,13 +296,10 @@ export function harnessDoctorRows(harnesses = {}, pins = PINS, required = new Se
     if (!pin) return { item: id, status: 'ok', detail: `${h.version ?? 'unknown'}, ${h.source ?? 'unknown'}, ${h.owner ?? 'yours'}` };
     // #877: say why lean skipped an organization's Claude Code system package, and when a lean-owned one moved past its pin.
     if (h.org && h.owner !== 'lean') return { item: id, status: 'note', detail: `${h.version ?? 'unknown'}, yours: managed by your organization (system install); lean keeps managing ~/.claude` };
-    // A lean-owned harness that updated itself past the pin (#877): say so plainly, never a failure.
-    if (INSTALLABLE_HARNESSES.includes(id) && h.owner === 'lean' && /^\d+\.\d+\.\d+/.test(h.version ?? '') && compare(h.version, pin.version) > 0) {
-      return { item: id, status: 'ok', detail: `${h.version}, newer than the pin (${pin.version}): updated itself` };
-    }
     const delta = /^\d+\.\d+\.\d+/.test(h.version ?? '') ? compare(h.version, pin.version) : null;
+    // A lean-owned harness that updated itself past the pin (#877): say so plainly, never a failure.
     if (INSTALLABLE_HARNESSES.includes(id) && h.owner === 'lean' && delta !== null && delta > 0) {
-      return { item: id, status: 'ok', detail: `${id === 'antigravity' ? 'agy' : id} updated itself to ${h.version} (newer than pin ${pin.version}): left as it is` };
+      return { item: id, status: 'ok', detail: `${h.version}, newer than the pin (${pin.version}): updated itself` };
     }
     const relation = delta === null ? 'unknown' : delta > 0 ? 'newer' : delta < 0 ? 'older' : 'same';
     return {

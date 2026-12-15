@@ -25,7 +25,7 @@ function winProbe({ managed, version = '2.1.345' }) {
     return { ok: false, out: '' };
   };
   const files = new Set([ORG, LOCAL, ...(managed ? [MANAGED] : [])]);
-  return { q, exists: (file) => files.has(file) };
+  return { q, exists: (file) => files.has(file), realpath: (f) => f };
 }
 
 const state = (harnesses) => ({
@@ -39,7 +39,7 @@ function runDoctor(home, opts) {
   const write = process.stdout.write;
   process.stdout.write = (s) => { out += s; return true; };
   try {
-    doctor({ home, nodeVersion: process.versions.node, json: true, run: () => ({ ok: false, out: '' }), ...opts });
+    doctor({ home, nodeVersion: process.versions.node, json: true, run: () => { throw new Error('doctor probed the host'); }, ...opts });
   } finally {
     process.stdout.write = write;
   }
@@ -50,14 +50,18 @@ test('#878: a lean record survives a managed -> native switch at the same path, 
   const local = LOCAL;
   const q = (argv) => (/where\.exe$/i.test(argv[0]) ? { ok: true, out: `${local}\r\n` } : { ok: true, out: '2.1.345 (Claude Code)\r\n' });
   const files = new Set([local]);
-  const run = (saved) => detectHarnesses({ home: HOME, platform: 'win32', env: {}, q, exists: (f) => files.has(f), state: saved, system: true }).claude;
+  const run = (saved) => detectHarnesses({ home: HOME, platform: 'win32', env: {}, q, exists: (f) => files.has(f), realpath: (f) => f, state: saved, system: true }).claude;
   const lean = { owner: 'lean', source: 'managed', path: local, version: '2.1.345' };
   const switched = run({ claude: lean });
   assert.equal(switched.source, 'native');
   assert.equal(switched.owner, 'lean');
   assert.equal(run({ claude: { ...lean, path: local.toUpperCase() } }).owner, 'lean');
-  // A native record switched the other way keeps it too.
-  assert.equal(run({ claude: { owner: 'lean', source: 'native', path: local } }).owner, 'lean');
+  // A native record switched the other way (managed-settings.json added) keeps it too.
+  files.add(MANAGED);
+  const back = run({ claude: { owner: 'lean', source: 'native', path: local } });
+  files.delete(MANAGED);
+  assert.equal(back.source, 'managed');
+  assert.equal(back.owner, 'lean');
   // Another path is not the same copy.
   assert.equal(run({ claude: { ...lean, path: OLD_LOCAL } }).owner, 'yours');
   // A different source is still a different copy (unchanged).
@@ -65,7 +69,7 @@ test('#878: a lean record survives a managed -> native switch at the same path, 
 });
 
 test('#877: the organization Claude Code system package stays yours and --doctor says why, text and json', () => {
-  const home = os.homedir();
+  const home = HOME;
   const found = detectHarnesses({ home, platform: 'win32', env: {}, ...winProbe({ managed: true }), system: true }).claude;
   assert.equal(found.path, ORG);
   assert.equal(found.org, true);
@@ -84,16 +88,26 @@ test('#877: the organization Claude Code system package stays yours and --doctor
     const rows = harnessDoctorRows({ claude: detectHarnesses({ home, platform: 'win32', env: {}, ...probe, system: true }).claude }, PINS, new Set(['claude']), 'win32', home);
     assert.deepEqual(rows.find((r) => r.item === 'claude'), { item: 'claude', status: 'note', detail: ORG_DETAIL }, `managed-settings.json present: ${managed}`);
   }
-  // Same finding through --doctor: its harness detection reads the same probe and records the row (collect is the row list).
-  const text = [];
-  const write = process.stdout.write;
-  process.stdout.write = () => true;
+
+  // A record lean made for the per-user copy is never applied to the organization's copy.
+  for (const managed of [true, false]) {
+    for (const source of ['native', 'managed']) {
+      const hit = detectHarnesses({ home, platform: 'win32', env: {}, ...winProbe({ managed }), state: { claude: { owner: 'lean', source, path: LOCAL } }, system: true }).claude;
+      assert.equal(hit.path, ORG);
+      assert.equal(hit.org, true);
+      assert.equal(hit.owner, 'yours', `record ${source}, managed-settings.json ${managed}`);
+    }
+  }
+
+  // Same row through --doctor --json, against a temp HOME; exec off, so nothing on the host is probed.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-877-'));
   try {
-    const probe = winProbe({ managed: false });
-    doctor({ home, platform: 'win32', exec: true, noMcp: true, collect: text, state: state({}), cwd: 'C:\\work', fsx: { ...fs, existsSync: probe.exists }, run: probe.q });
-  } finally { process.stdout.write = write; }
-  const claude = text.find((x) => x.item === 'claude');
-  assert.equal(claude.detail, ORG_DETAIL);
+    const hit = detectHarnesses({ home, platform: 'win32', env: {}, ...winProbe({ managed: false }), state: { claude: { owner: 'lean', source: 'native', path: LOCAL } }, system: true }).claude;
+    const out = runDoctor(tmp, { platform: 'win32', exec: false, noMcp: true, env: {}, cwd: tmp, state: state({ claude: hit }) });
+    assert.equal(out.harnesses.claude.org, true);
+    assert.equal(out.harnesses.claude.owner, 'yours');
+    assert.equal(out.rows.find((r) => r.item === 'claude').detail, ORG_DETAIL);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('#877: --doctor says a lean-owned harness newer than its pin updated itself, text and json', () => {
@@ -102,26 +116,17 @@ test('#877: --doctor says a lean-owned harness newer than its pin updated itself
   const rows = harnessDoctorRows({ claude: newer }, PINS, new Set(['claude']), 'win32');
   assert.deepEqual(rows.map((r) => [r.status, r.detail]), [['ok', `2.1.400, newer than the pin (${pin}): updated itself`]]);
   // Same version, older version and a user-owned copy keep the plain row.
-  assert.match(harnessDoctorRows({ claude: { ...newer, version: pin } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin} \\(same\\)`));
-  assert.match(harnessDoctorRows({ claude: { ...newer, version: '2.1.300' } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin} \\(older\\)`));
-  assert.match(harnessDoctorRows({ claude: { ...newer, owner: 'yours' } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin} \\(newer\\)`));
+  assert.match(harnessDoctorRows({ claude: { ...newer, version: pin } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin.replace(/\./g, '\\.')} \\(same\\)`));
+  assert.match(harnessDoctorRows({ claude: { ...newer, version: '2.1.300' } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin.replace(/\./g, '\\.')} \\(older\\)`));
+  assert.match(harnessDoctorRows({ claude: { ...newer, owner: 'yours' } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin.replace(/\./g, '\\.')} \\(newer\\)`));
 
-  // --doctor finds a harness at ~/.local/bin (win32: claude.exe) only when home is the real home; nothing is written there.
-  const home = os.homedir();
-  const local = path.join(home, '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
-  // The probe finds the copy through which (win32: where.exe) and asks it for --version; the row says it updated itself.
-  const finder = process.platform === 'win32' ? /^where\.exe$/i : /^which$/;
-  const q = (argv) => (finder.test(String(argv[0]).split(/[\\/]/).at(-1)) && ['claude', 'claude.exe'].includes(argv[1]) ? { ok: true, out: `${local}\n` }
-    : argv[0] === local && argv.at(-1) === '--version' ? { ok: true, out: '2.1.400 (Claude Code)\n' } : { ok: false, out: '' });
-  {
-    let out = '';
-    const write = process.stdout.write;
-    process.stdout.write = (s) => { out += s; return true; };
-    try {
-      doctor({ home, exec: true, json: true, state: state({ claude: { owner: 'lean', source: 'native', path: local, version: pin } }), fsx: { ...fs, existsSync: (f) => f === local }, run: q });
-    } finally { process.stdout.write = write; }
-    const row = JSON.parse(out).rows.find((x) => x.item === 'claude');
+  // Same row through --doctor --json, against a temp HOME; exec off, so nothing on the host is probed.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-877-'));
+  try {
+    const local = path.join(tmp, '.local', 'bin', 'claude');
+    const out = runDoctor(tmp, { exec: false, noMcp: true, env: {}, cwd: tmp, state: state({ claude: { ...newer, path: local } }) });
+    const row = out.rows.find((x) => x.item === 'claude');
     assert.equal(row.status, 'ok');
     assert.equal(row.detail, `2.1.400, newer than the pin (${pin}): updated itself`);
-  }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
