@@ -79,6 +79,13 @@ const STATELESS_TOOLS = ['codeburn', 'egm'];
 
 const REAL_HOME = os.homedir();
 
+// PowerShell passes a leading ~ literally (#872). Expand only ~, ~/ and ~\ (not ~user); other values are left as they are.
+function expandTilde(value, home = null) {
+  if (value !== '~' && !value.startsWith('~/') && !value.startsWith('~\\')) return value;
+  const rest = value.length > 2 ? value.slice(2) : '';
+  return home === null ? rest : path.join(home, rest);
+}
+
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
@@ -116,8 +123,8 @@ function parseArgs(argv) {
       case '--outbound': o.networkFlags.outbound = onOff(a, next()); break;
       case '--profile': o.profile = next(); break;
       case '--lang': o.lang = next(); break;
-      case '--home': o.home = path.resolve(next()); break;
-      case '--project': o.project = fs.realpathSync(path.resolve(next())); break;
+      case '--home': o.home = path.resolve(expandTilde(next(), os.homedir())); break;
+      case '--project': o.project = next(); break;
       case '--node': o.node = next().replace(/^v/, ''); break;
       case '--no-exec': o.exec = false; break;
       case '--shell': o.shell = next(); if (!['default', 'git-bash'].includes(o.shell)) throw new Error('--shell takes default or git-bash'); break;
@@ -131,13 +138,16 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); o.customFile = path.resolve(o.customFile); break;
+      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); o.customFile = expandTilde(o.customFile); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
       default: throw new Error(`unknown option ${a} (see --help)`);
     }
   }
+  // --custom-file and --project resolve --home first, which may come before or after them, then a leading ~ under it.
+  if (o.customFile) o.customFile = path.resolve(o.home, o.customFile);
+  if (o.project) o.project = fs.realpathSync(o.project.startsWith('~') ? path.resolve(o.home, expandTilde(o.project)) : path.resolve(o.project));
   if (o.installHarnesses) {
     const unknown = o.installHarnesses.filter((h) => !INSTALLABLE_HARNESSES.includes(h));
     if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
