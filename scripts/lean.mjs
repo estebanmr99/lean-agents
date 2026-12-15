@@ -110,7 +110,7 @@ function parseArgs(argv) {
       case '--no-gh': o.gh = false; break;
       case '--json': o.json = true; break;
       case '--verbose': o.verbose = true; break;
-      case '--network': o.networkPreset = onOff(a, next()); break;
+      case '--network': o.networkPreset = onOff(a, next()); o.networkTyped = true; break;
       case '--telemetry': o.networkFlags.telemetry = onOff(a, next()); break;
       case '--auto-update': o.networkFlags.autoUpdate = onOff(a, next()); break;
       case '--outbound': o.networkFlags.outbound = onOff(a, next()); break;
@@ -234,6 +234,8 @@ async function prompter(yes) {
 const yesNo = (a) => /^(y|yes|s|si|sí)$/i.test(a);
 
 let project = null;
+// #870: the saved choices a plain re-run keeps, and the one line naming those it actually used.
+let keptChoice = null;
 function stateDir(home) {
   if (project) return projectStateDir(home, project);
   return path.join(home, '.config', 'lean-agents');
@@ -271,6 +273,15 @@ async function chooseNetwork(o, saved, p) {
   o.network = { ...(base ?? preset('on')), ...o.networkFlags };
   o.keepUpdater = o.network.autoUpdate === 'on';
   o.privacy = privacyOf(o.network);
+  // #870: a plain re-run with no network flag keeps the saved network instead of the "on" default.
+  // A state.json has no such key, so this is the saved network; a typed preset ('on' by default) is not.
+  if (!o.networkTyped && !o.networkPreset && !o.privacy && !Object.keys(o.networkFlags).length && saved?.network && Object.keys(saved.network).length) {
+    o.network = { ...saved.network };
+    o.keepUpdater = o.network.autoUpdate === 'on';
+    o.privacy = privacyOf(o.network);
+    const sameAll = CATEGORIES.every((c) => o.network[c] === o.network[CATEGORIES[0]]);
+    keptChoice?.lines.push(`network ${sameAll ? o.network[CATEGORIES[0]] : CATEGORIES.map((c) => `${c} ${o.network[c]}`).join(', ')}`);
+  }
   if (o.network.autoUpdate === 'on') o.retiredKeys = [...(o.retiredKeys ?? []), ['env', 'DISABLE_AUTOUPDATER'], ['update']];
 }
 
@@ -336,8 +347,14 @@ async function choose(o, saved) {
     }
   }
   o.chosenTools = o.tools;
-  if (o.tools.includes('i-have-adhd')) o.adhdAlways ??= saved?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
-  if (o.tools.includes('ponytail')) o.ponytailMode ??= saved?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
+  if (o.tools.includes('i-have-adhd')) {
+    if (o.adhdAlways == null && saved?.adhdAlways != null) keptChoice?.lines.push(`adhdAlways ${saved.adhdAlways}`);
+    o.adhdAlways ??= saved?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
+  }
+  if (o.tools.includes('ponytail')) {
+    if (o.ponytailMode == null && saved?.ponytailMode != null) keptChoice?.lines.push(`ponytailMode ${saved.ponytailMode}`);
+    o.ponytailMode ??= saved?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
+  }
 
   const needs = Object.fromEntries(NODE_TOOLS.filter(([tool]) => o.tools.includes(tool)).map(([tool, pin]) => [tool, { node: nodeRange(pin) }]));
   const nvm = findNvm({ env: process.env, home: o.home, platform: process.platform, realHome: REAL_HOME });
@@ -487,6 +504,7 @@ async function choose(o, saved) {
   o.lang ??= saved?.lang ?? (await p.select({ ask: 'Language for rules and replies (en/es)?', message: 'Language for rules and replies', options: [{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }], def: 'en' }));
   if (o.agents.includes('opencode-v2') && !o.profile) {
     const profiles = OPENCODE_PROFILES;
+    if (saved?.agents?.includes('opencode-v2')) keptChoice?.lines.push(`profile ${saved.profile ?? 'none'}`);
     o.profile = saved?.agents?.includes('opencode-v2') ? saved.profile ?? 'none' : (await p.select({ ask: `OpenCode model profile (${profiles.join(', ')})?`, message: 'OpenCode model profile', options: profiles.map((v) => ({ value: v })), def: 'none' }));
   }
   // Passed, typed or saved by an older release: stop before anything is written, so no subagent silently loses its model.
@@ -752,10 +770,13 @@ async function install(o) {
   if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
   let saved = o.command === 'update' ? readState(o.home) : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
+  // #870: a plain re-run (not --update, not --project) keeps the saved network and mode choices as its defaults.
+  const savedChoice = o.command === 'install' && !o.project ? readState(o.home)?.options : null;
+  keptChoice = savedChoice && { lines: [], ...savedChoice };
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
   // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
   const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t]
+  const retiredLeft = o.command === 'update' && saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t]
     && ((saved.files ?? []).some((f) => f.tool === t) || (saved.commands ?? []).some((c) => c.tool === t && c.undo?.length))) : [];
   if (retiredLeft.length) {
     const q = await prompter(o.yes);
@@ -767,7 +788,9 @@ async function install(o) {
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
   if (trackService) { try { opencodeBefore = new Set(opencodePids()); } catch { /* cannot list */ } }
-  const p = await choose(o, saved?.options);
+  const p = await choose(o, keptChoice ?? saved?.options);
+  // #870: one line naming every saved choice this re-run kept.
+  if (keptChoice?.lines.length) (o.json ? console.error : console.log)(`kept your saved choices: ${keptChoice.lines.join(', ')}; flags such as --network and --profile change them`);
 
   const prior = o.command !== 'update' && !o.json && !o.project ? readState(o.home)?.options : null;
   const dropped = (prior ?? saved?.options)?.agents?.filter((a) => ADAPTERS[a] && !o.agents.includes(a)) ?? [];
