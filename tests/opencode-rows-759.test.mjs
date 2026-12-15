@@ -117,14 +117,15 @@ test('antigravity keeps serena args intact: --project-from-cwd stays last', (t) 
   const want = localServer(CORE, 'serena').command;
   assert.deepEqual(value, { command: 'uvx', args: want.slice(1) });
   assert.equal(value.args.at(-1), '--project-from-cwd');
-  assert.deepEqual(value.args.slice(-3, -1), ['--context', CORE.mcp.serena.context.default]);
+  // #873: --context follows start-mcp-server, then the dashboard flag; the project flag stays last.
+  assert.deepEqual(value.args.slice(-5, -1), ['--context', CORE.mcp.serena.context.default, '--enable-web-dashboard', 'false']);
 });
 
 test('cursor serena entry splits the shared localServer command into command and args', () => {
   const [edit] = cursorServers(CORE, ['serena']);
   const [command, ...args] = localServer(CORE, 'serena').command;
   assert.deepEqual(edit.value, { command, args });
-  assert.deepEqual(args.slice(-3), ['--context', CORE.mcp.serena.context.default, '--project-from-cwd']);
+  assert.deepEqual(args.slice(-5), ['--context', CORE.mcp.serena.context.default, '--enable-web-dashboard', 'false', '--project-from-cwd']);
 });
 
 // Row 5 (P3): %APPDATA% must follow the real home, and isolate() moves HOME before adapters run, so comparing

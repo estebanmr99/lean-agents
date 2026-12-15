@@ -388,7 +388,11 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     const cmd = name === 'playwright-mcp' ? [...core.mcp.playwright.command] : localServer(core, name, 'opencode').command;
     // #777: the `playwright-mcp` tool writes the core `playwright` server under its own tool name and with its own command.
     const owner = name === 'playwright-mcp' ? 'playwright-mcp' : (core.mcp[name] ? name : undefined);
-    edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, core.mcp[name === 'playwright-mcp' ? 'playwright' : name].legacy, true, undefined, owner));
+    // #873: serena is upgraded too, so a lean-written 2.7 entry (same launch, no dashboard flag) moves to the new one. The
+    // wildcards keep the pin and the client's `--context` open, so the launch lean writes now never matches this shape.
+    const legacy = core.mcp[name === 'playwright-mcp' ? 'playwright' : name].legacy
+      ?? (name === 'serena' ? [['uvx', '-p', '3.13', '--from', '*', 'serena', 'start-mcp-server', '--context', '*', '--project-from-cwd']] : undefined);
+    edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, legacy, name !== 'serena', undefined, owner));
   }
   // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.
   edits.push(...customMcpEdits(['mcp', 'servers'], opts.customMcp, (s) => {

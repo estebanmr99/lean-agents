@@ -76,7 +76,10 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   // core `playwright` server. [server in the file, lean tool that writes it], filtered on the tool, as Cursor does.
   for (const [name, owner] of [['serena', 'serena'], ['playwright', 'playwright-mcp']].filter(([, owner]) => tools.includes(owner))) {
     const [command, ...args] = localServer(core, name).command;
-    edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent', tool: owner });
+    // #873: serena's lean-written 2.7 entry (no dashboard flag) is upgraded in place; an entry the user changed is kept.
+    const legacy = name === 'serena' ? [{ command, args: ['-p', '3.13', '--from', '*', 'serena', 'start-mcp-server', '--context', 'ide', '--project-from-cwd'] }] : undefined;
+    edits.push(legacy ? { path: ['mcpServers', name], value: { command, args }, mode: 'upgradeIf', legacy, restorePrevious: true, tool: owner }
+      : { path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent', tool: owner });
   }
   // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
   edits.push(...customMcpEdits(['mcpServers'], opts.customMcp, (s) => {
