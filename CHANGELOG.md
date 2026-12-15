@@ -4,6 +4,30 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-15
+
+### Added
+- Shared `tests/helpers/hermetic.mjs` builds a temp PATH, HOME, nvm and npm for every test that runs the engine for real (#868)
+
+### Changed
+- CI runs the Windows test job under a hermetic environment (throwaway `USERPROFILE`, only the variables Windows needs), with a fake `.cmd` probe before the suite (#851)
+- Every test that references `scripts/lean.mjs` takes its child env from `hermeticEnv` (no per-spawn `--no-exec` exemption), and a static test fails when one builds an env from `process.env` or puts the host Node folder on PATH (#868)
+- The hermetic CI run makes `HOME` and the Node/npm prefix read-only, so a test that writes there fails with `EACCES` (#868)
+- Harness pins bumped to upstream releases checked on 2026-12-15: `claude-code` 2.1.345 (npm `stable`), `opencode-v2` 2.5.1, `antigravity-cli-win` 1.5.30 and `antigravity-cask` 1.5.31 (with sha256 per arch) (#877)
+- `--doctor` names an organization's Claude Code system package in PATH as the user's, with why lean keeps managing `~/.claude`; text and `--json` (#877)
+- A lean-owned harness newer than its pin reads `<version>, newer than the pin (<pin>): updated itself`, status `ok`, in `--doctor` (#877)
+- Refreshed every non-harness pin in `core/pins.json` to its current upstream (skills 1.11.0, Playwright MCP 0.0.87, Context Mode 2.2.20, codeburn 0.9.29, ponytail 5.4.0, Orca 1.4.310, Warp app 0.2026.12.09.08.19.stable_01, Bun 1.4.5, uv 0.13.15, gh 2.107.0, refreshed installer commits) (#879)
+- Pins re-checked and left at the latest stable now carry a `why` line and a fresh `verified` date; a test fails when a refreshed pin has neither (#879)
+
+### Fixed
+- `--uninstall` keeps an MCP entry (or any key lean wrote) that you replaced after install, and lists it as "kept your value for <key> in <file>"; entries lean wrote unchanged are still removed (#846)
+- `scripts/pr-green.mjs` ignores a cancelled job that never got a runner (steps=0) when a newer run of the same workflow on the PR head passed all of its checks (#869)
+- A plain re-run with `--yes` keeps your saved network (off/on), ponytail mode, i-have-adhd choice and OpenCode profile instead of resetting them to defaults; a command-line flag still wins (#870)
+- `--network off` no longer drops a requested `copilot-usage`: it stays in the plan and in `state.json`, and one note says it calls api.github.com with your `gh` login (#871)
+- Path flags expand a leading `~`: `--custom-file ~/.config/lean-agents/custom.json`, `--project ~/repo` and `--home ~` work in PowerShell, which passes `~` literally (#872)
+- Serena starts with `--enable-web-dashboard false`, so no session opens a dashboard, app window or tray icon (on Windows the default is one tray icon per Serena process); `--update` moves a lean-written entry to the new launch and keeps one you changed (#873)
+- A lean record keeps its ownership when the same path switches `managed` to `native` (the organization's installer drops the local `managed-settings.json`) or back, case-insensitive on Windows (#878)
+
 ## [2.7.0] - 2026-12-11
 
 ### Added
