@@ -63,7 +63,7 @@ const TOOL_INFO = {
   'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
   'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
-  'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; off with --outbound off)',
+  'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; uses api.github.com even with --outbound off)',
   ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
   'i-have-adhd': 'i-have-adhd: skimmable, action-first formatting for every answer',
   dcp: 'DCP: prunes stale tool output so OpenCode 2 sessions stay short (AGPL-3.0)',
@@ -78,6 +78,12 @@ const AGENT_SUPPORT = { egm: ['claude', 'antigravity'] };
 const STATELESS_TOOLS = ['codeburn', 'egm'];
 
 const REAL_HOME = os.homedir();
+
+// PowerShell passes a leading ~ literally (#872). Expand only ~, ~/ and ~\ (not ~user); other values are left as they are.
+function expandTilde(value, home) {
+  if (value !== '~' && !value.startsWith('~/') && !value.startsWith('~\\')) return value;
+  return path.join(home, value.slice(2));
+}
 
 function parseArgs(argv) {
   const o = {
@@ -116,8 +122,8 @@ function parseArgs(argv) {
       case '--outbound': o.networkFlags.outbound = onOff(a, next()); break;
       case '--profile': o.profile = next(); break;
       case '--lang': o.lang = next(); break;
-      case '--home': o.home = path.resolve(next()); break;
-      case '--project': o.project = fs.realpathSync(path.resolve(next())); break;
+      case '--home': o.home = path.resolve(expandTilde(next(), os.homedir())); break;
+      case '--project': o.project = next(); if (!o.project?.trim()) throw new Error('--project needs a path: the value is empty'); break;
       case '--node': o.node = next().replace(/^v/, ''); break;
       case '--no-exec': o.exec = false; break;
       case '--shell': o.shell = next(); if (!['default', 'git-bash'].includes(o.shell)) throw new Error('--shell takes default or git-bash'); break;
@@ -131,13 +137,16 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); o.customFile = path.resolve(o.customFile); break;
+      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
       default: throw new Error(`unknown option ${a} (see --help)`);
     }
   }
+  // Tilde goes under --home, which may come before or after these flags; a relative path stays relative to the cwd.
+  if (o.customFile) o.customFile = path.resolve(expandTilde(o.customFile, o.home));
+  if (o.project) o.project = fs.realpathSync(path.resolve(expandTilde(o.project, o.home)));
   if (o.installHarnesses) {
     const unknown = o.installHarnesses.filter((h) => !INSTALLABLE_HARNESSES.includes(h));
     if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
@@ -249,8 +258,11 @@ const NODE_TOOLS = [['context-mode', 'context-mode']];
 
 const NETWORK_INFO = { telemetry: 'telemetry and error reports', autoUpdate: 'auto-updates', outbound: 'other outbound calls (session sharing, feedback, built-in providers)' };
 
-async function chooseNetwork(o, saved, p) {
-  let base = o.networkPreset ? preset(o.networkPreset) : fromPrivacy(o.privacy) ?? saved?.network ?? fromPrivacy(saved?.privacy);
+async function chooseNetwork(o, saved, p, keptNetwork, keptLines) {
+  const typed = fromPrivacy(o.privacy);
+  const keptNet = keptNetwork?.network ?? fromPrivacy(keptNetwork?.privacy);
+  const keptBase = !o.networkPreset && !typed && keptNet ? keptNet : null;
+  let base = o.networkPreset ? preset(o.networkPreset) : typed ?? keptBase ?? saved?.network ?? fromPrivacy(saved?.privacy);
   if (!base && !Object.keys(o.networkFlags).length) {
     const a = await p.select({
       ask: 'Network: off (enterprise PC: no telemetry, auto-updates or sharing), on (personal PC), or choose per category?',
@@ -271,13 +283,18 @@ async function chooseNetwork(o, saved, p) {
   o.network = { ...(base ?? preset('on')), ...o.networkFlags };
   o.keepUpdater = o.network.autoUpdate === 'on';
   o.privacy = privacyOf(o.network);
+  // #870: a plain re-run keeps the saved network instead of the "on" default, so name it in the kept line.
+  if (keptBase && base === keptBase && CATEGORIES.some((c) => !(c in o.networkFlags))) {
+    const sameAll = CATEGORIES.every((c) => o.network[c] === o.network[CATEGORIES[0]]);
+    keptLines.push(`network ${sameAll ? o.network[CATEGORIES[0]] : CATEGORIES.map((c) => `${c} ${o.network[c]}`).join(', ')}`);
+  }
   if (o.network.autoUpdate === 'on') o.retiredKeys = [...(o.retiredKeys ?? []), ['env', 'DISABLE_AUTOUPDATER'], ['update']];
 }
 
 // Settings keys an older release wrote for a tool that is gone; --update takes each back only while its value is still ours.
 const RETIRED_KEYS = { 'code-mode': [['env', 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE']] };
 
-async function choose(o, saved) {
+async function choose(o, saved, kept, keptLines) {
   const p = await prompter(o.yes || (o.dryRun && (o.json || !process.stdin.isTTY)));
   const agentsGiven = Boolean(o.agents);
   if (!o.agents) {
@@ -336,8 +353,16 @@ async function choose(o, saved) {
     }
   }
   o.chosenTools = o.tools;
-  if (o.tools.includes('i-have-adhd')) o.adhdAlways ??= saved?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
-  if (o.tools.includes('ponytail')) o.ponytailMode ??= saved?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
+  // #870: a plain re-run has no saved state to choose from, so these four come from `kept` (the previous run's
+  // options) instead: agents, tools and everything else are chosen again exactly as a first run would.
+  if (o.tools.includes('i-have-adhd')) {
+    if (o.adhdAlways == null && kept?.adhdAlways != null) keptLines.push(`adhdAlways ${kept.adhdAlways}`);
+    o.adhdAlways ??= kept?.adhdAlways ?? saved?.adhdAlways ?? yesNo(await p.ask('Use i-have-adhd on every answer?', 'y'));
+  }
+  if (o.tools.includes('ponytail')) {
+    if (o.ponytailMode == null && kept?.ponytailMode != null) keptLines.push(`ponytailMode ${kept.ponytailMode}`);
+    o.ponytailMode ??= kept?.ponytailMode ?? saved?.ponytailMode ?? (await p.select({ ask: 'Ponytail default mode (lite/full/ultra/off)?', message: 'Ponytail default mode', options: ['lite', 'full', 'ultra', 'off'].map((v) => ({ value: v })), def: 'lite' }));
+  }
 
   const needs = Object.fromEntries(NODE_TOOLS.filter(([tool]) => o.tools.includes(tool)).map(([tool, pin]) => [tool, { node: nodeRange(pin) }]));
   const nvm = findNvm({ env: process.env, home: o.home, platform: process.platform, realHome: REAL_HOME });
@@ -476,10 +501,9 @@ async function choose(o, saved) {
     for (const t of o.installTerminals) console.log(`! ${t} app: not installed (${o.home === REAL_HOME ? `unsupported platform ${process.platform}` : 'temp home'})`);
   }
 
-  await chooseNetwork(o, saved, p);
+  await chooseNetwork(o, saved, p, kept, keptLines);
   if (o.network.outbound === 'off' && o.tools.includes('copilot-usage')) {
-    console.log('copilot-usage skipped: it calls api.github.com, which --outbound off blocks.');
-    o.tools = o.tools.filter((t) => t !== 'copilot-usage');
+    console.log('copilot-usage calls api.github.com with your gh login; --outbound off does not block it.');
   }
   o.gh ??= saved?.gh ?? (!which('gh') && yesNo(await p.ask('Install GitHub CLI (gh)? You log in yourself afterwards', 'y')));
   if (o.tools.includes('copilot-usage') && !o.gh && !which('gh')) console.log('copilot-usage needs gh to read your credits: install it yourself (https://cli.github.com/) and run gh auth login.');
@@ -487,7 +511,9 @@ async function choose(o, saved) {
   o.lang ??= saved?.lang ?? (await p.select({ ask: 'Language for rules and replies (en/es)?', message: 'Language for rules and replies', options: [{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }], def: 'en' }));
   if (o.agents.includes('opencode-v2') && !o.profile) {
     const profiles = OPENCODE_PROFILES;
-    o.profile = saved?.agents?.includes('opencode-v2') ? saved.profile ?? 'none' : (await p.select({ ask: `OpenCode model profile (${profiles.join(', ')})?`, message: 'OpenCode model profile', options: profiles.map((v) => ({ value: v })), def: 'none' }));
+    const from = kept?.agents?.includes('opencode-v2') ? kept : saved?.agents?.includes('opencode-v2') ? saved : null;
+    if (from) keptLines?.push(`profile ${from.profile ?? 'none'}`);
+    o.profile = from ? from.profile ?? 'none' : (await p.select({ ask: `OpenCode model profile (${profiles.join(', ')})?`, message: 'OpenCode model profile', options: profiles.map((v) => ({ value: v })), def: 'none' }));
   }
   // Passed, typed or saved by an older release: stop before anything is written, so no subagent silently loses its model.
   if (o.profile && !OPENCODE_PROFILES.includes(o.profile)) throw new Error(`OpenCode profile "${o.profile}" is unknown or was removed: only github-copilot and none are offered. Nothing was changed. Run again with --profile github-copilot, or --profile none and set the models yourself.`);
@@ -750,8 +776,12 @@ function stopStartedOpenCode(o, before) {
 
 async function install(o) {
   if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
-  let saved = o.command === 'update' ? readState(o.home) : null;
+  const state = readState(o.home);
+  let saved = o.command === 'update' ? state : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
+  // #870: a plain re-run keeps the saved network and mode choices; agents and tools are chosen again as on a first run.
+  const keptChoice = o.command !== 'update' && !o.project ? state?.options : null;
+  const keptLines = keptChoice ? [] : null;
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
   // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
   const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -767,9 +797,11 @@ async function install(o) {
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
   if (trackService) { try { opencodeBefore = new Set(opencodePids()); } catch { /* cannot list */ } }
-  const p = await choose(o, saved?.options);
+  const p = await choose(o, saved?.options, keptChoice, keptLines);
+  // #870: one line naming every saved choice this re-run kept.
+  if (keptLines?.length) (o.json ? console.error : console.log)(`kept your saved choices: ${keptLines.join(', ')}; flags such as --network and --profile change them`);
 
-  const prior = o.command !== 'update' && !o.json && !o.project ? readState(o.home)?.options : null;
+  const prior = o.command !== 'update' && !o.json && !o.project ? state?.options : null;
   const dropped = (prior ?? saved?.options)?.agents?.filter((a) => ADAPTERS[a] && !o.agents.includes(a)) ?? [];
   if (dropped.length && !o.project && !o.json) console.log(`${dropped.join(', ')}: no longer configured; its files stay. \`--remove-agents ${dropped.join(',')}\` removes them`);
   const same = (a, b) => [...a].sort().join() === [...b].sort().join();
@@ -1438,10 +1470,9 @@ async function removeTools(o) {
   // A tool whose command could not be undone keeps its files too, so it stays whole for the next try.
   const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
   for (const f of [...fileUndo].reverse()) {
-    const [res] = undo([f], writeRoots(o));
-    if (!res) continue; // already deleted: only the record goes
-    console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
-    if (res[0].startsWith('left')) keptFiles.push(f);
+    const out = undo([f], writeRoots(o)); // empty when already deleted: only the record goes
+    for (const res of out) console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
+    if (out.some((res) => res[0].startsWith('left'))) keptFiles.push(f);
   }
   let nextFiles = (S.files ?? []).filter((f) => !fileUndo.includes(f));
   const backupDir = path.join(stateDir(o.home), 'backups', new Date().toISOString().replace(/[:.]/g, '-'));

@@ -131,12 +131,12 @@ flowchart LR
 <details>
 <summary>Tool details: the experimental tools and <code>lean-team</code> choices</summary>
 
-- `serena`: symbol-level code navigation so agents read symbols instead of whole files.
+- `serena`: symbol-level code navigation so agents read symbols instead of whole files. Dashboard off: no tray icon per session.
 - `playwright` (opt-in): browser automation for agents with a shell loop (Claude Code, OpenCode 2, Antigravity): the pinned `@playwright/cli` plus the `playwright-cli` skill, installed per agent with the Skills CLI. No MCP server is written. `--update` replaces a Playwright MCP entry an earlier release wrote (an entry you changed stays and is reported).
 - `playwright-mcp` (opt-in): the Playwright MCP server, for agents without a shell loop (VS Code chat, Cursor). Same entry as before, under its own tool name.
 - `playwright-extension` (opt-in): your signed-in Chrome through the Playwright Extension. Claude Code and Antigravity get the Playwright CLI + skill and attach with `playwright-cli attach` in extension mode; OpenCode 2, VS Code chat and Cursor get the extension-mode MCP server (see [docs/browser-extension.md](docs/browser-extension.md)).
 - `caveman`: terse, token-compressed response skills.
-- `copilot-usage`: GitHub Copilot credit meter in the OpenCode 2 TUI sidebar and `/copilot-usage` (plus `npx lean-agents --usage`, one `gh` call, zero LLM tokens).
+- `copilot-usage`: GitHub Copilot credit meter in the OpenCode 2 TUI sidebar and `/copilot-usage` (plus `npx lean-agents --usage`, one `gh` call, zero LLM tokens). It calls api.github.com with your `gh` login; `--outbound off` does not block it.
 - `ponytail` (experimental, not CI-proven on every agent; not in `--all-tools`): fix-first coding plugin for Claude Code and OpenCode 2; `--ponytail-mode lite|full|ultra|off` sets its default mode (default: `lite`).
 - `i-have-adhd` (experimental, not CI-proven; not in `--all-tools`): short, scannable answers (Claude Code, OpenCode 2, Antigravity, VS Code Copilot, Cursor); on top of Caveman on every answer unless `--no-adhd-always`.
 - `dcp`: Dynamic Context Pruning for OpenCode 2 (prunes stale tool output during a session; skipped without `opencode-v2`).
@@ -192,6 +192,7 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | `--verbose` | Print full command output instead of one line per step |
 | `--json` | With `--dry-run`, `--doctor`, or `--yes`: print one JSON object on stdout |
 | `--update` | Re-apply saved choices and update all managed configs/pins in one command |
+| re-run without `--update` | A plain re-run with `--yes` keeps your saved network, ponytail mode, i-have-adhd and OpenCode profile (agents and tools are chosen again); a flag such as `--network on` changes it |
 | `--add-tools a,b` | `--update` that also adds these tools to your saved setup |
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |
 | `--remove-agents a,b` | Undo and remove specific agents' files and commands; what another agent still uses stays |
