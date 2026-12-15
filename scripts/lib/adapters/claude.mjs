@@ -190,13 +190,28 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const server = core.mcp.serena;
     const cmd = [...server.command];
     cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', server.context['claude-code']);
-    commands.push({
-      tool: 'serena',
-      desc: `${serverName('serena')} MCP server (user scope)`,
-      run: [['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd]],
-      undo: [['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')]],
-      skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true },
-    });
+    const remove = ['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')];
+    const add = ['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd];
+    const desc = `${serverName('serena')} MCP server (user scope)`;
+    const entry = mcpServers(path.join(home, '.claude.json'), ['mcpServers']).find((s) => s.name === 'serena');
+    // #873: the launch lean added last time, from the recorded serena step (its undo names the server). Exact, no wildcards.
+    const before = (opts.prior ?? []).find((c) => c.ok && c.desc === desc && (c.undo ?? []).some((a) => JSON.stringify(a) === JSON.stringify(remove)))?.run?.[0];
+    // The argv after the `--` separator (`--scope` comes before it).
+    const priorCmd = before?.slice(before.indexOf('--', 4) + 1);
+    if (!entry) {
+      commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
+    } else if (JSON.stringify(entry.command) === JSON.stringify(cmd)) {
+      // Already the new launch: `claude mcp get` answers, so today's add would be skipped anyway.
+      commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
+    } else if (priorCmd && JSON.stringify(entry.command) === JSON.stringify(priorCmd)) {
+      // lean added it in an earlier run and the user did not change it: replace it, so --update moves it to the new launch.
+      commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
+    } else if (before && JSON.stringify(entry.command) === JSON.stringify([...server.command])) {
+      // A 2.7 record whose add carried no `--context`: lean's, so replaced. Any user edit differs from this launch.
+      commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
+    } else {
+      console.log('Kept your existing Serena MCP entry: it was not added by lean-agents, or you changed it.');
+    }
   }
   // #730: Claude Code keeps user-scope MCP servers in ~/.claude.json, which holds auth and is never edited directly, so a
   // team server goes through the CLI (code.claude.com/docs/en/mcp). add-json is in the pinned 2.1.332 (docs/compatibility.md).
