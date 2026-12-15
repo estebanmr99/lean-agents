@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PINS, pinInUse } from '../scripts/lib/pins.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -36,7 +37,7 @@ function sandbox() {
 }
 // LEAN_AGENTS_SKILL_SOURCE is deleted, not blanked, so the pin (not the checkout) is planned.
 function childEnv(s) {
-  const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
+  const env = hermeticEnv(tempRoot(), { PATH: s.bin, LEAN_AGENTS_NODE: process.execPath });
   delete env.LEAN_AGENTS_SKILL_SOURCE;
   return env;
 }

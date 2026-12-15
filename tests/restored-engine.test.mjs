@@ -7,14 +7,14 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'lean-no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
 const run = (home, args, extra = {}) => {
   const { input, ...vars } = extra;
   return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], {
-    encoding: 'utf8', input, env: { ...env, HOME: home, ...vars },
+    encoding: 'utf8', input, env: hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE, ...vars }),
   });
 };
 const statePath = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
@@ -143,7 +143,7 @@ test('a pin bump leaves an i-have-adhd checkout lean-agents did not install', ()
     fs.writeFileSync(path.join(stubs, name), name === 'ps' ? '#!/bin/sh\necho zsh\necho node\n' : `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(stubs, `${name}.cmd`), name === 'ps' ? '@echo zsh\r\n@echo node\r\n' : `@exit /b ${code}\r\n`);
   }
-  const PATH = [stubs, path.dirname(process.execPath)].join(path.delimiter);
+  const PATH = stubs;
   assert.equal(run(home, [...base, '--tools', 'i-have-adhd', '--no-core'], { PATH }).status, 0);
   const s = state(home);
   s.pins['i-have-adhd'] = 'v0.0.1';

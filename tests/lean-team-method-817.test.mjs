@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['claude', 'opencode-v2', 'cursor', 'vscode-copilot', 'antigravity'];
@@ -46,10 +47,7 @@ test('the review agent ships the method rules to all 5 adapters', () => {
     fs.mkdirSync(emptyBin, { recursive: true });
     // HOME is left alone: --home is what makes the engine isolate every home variable (system.mjs isolate()); an inherited
     // COPILOT_HOME would be used when HOME already equals --home.
-    const env = {
-      ...process.env,
-      PATH: `${emptyBin}${path.delimiter}${path.dirname(process.execPath)}`,
-    };
+    const env = hermeticEnv(tempRoot(), { PATH: emptyBin });
     const res = spawnSync(
       process.execPath,
       [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--agents', ALL.join(','), '--no-tools', '--lang', 'en'],

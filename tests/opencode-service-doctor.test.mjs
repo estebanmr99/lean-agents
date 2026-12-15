@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -41,8 +42,7 @@ function fixture() {
   for (const [name, body] of [['opencode', OPENCODE], ['ps', PS], ['npx', NPX]]) fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
-  const env = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home };
-  if (process.env.NVM_DIR) env.NVM_DIR = process.env.NVM_DIR;
+  const env = hermeticEnv(home, { PATH: bin, NVM_DIR: path.join(home, '.nvm') });
   const lean = (args) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', env, input: '' });
   // A saved OpenCode 2 setup without tools (no git clone, no network), installed without running any command.
   const setup = () => {

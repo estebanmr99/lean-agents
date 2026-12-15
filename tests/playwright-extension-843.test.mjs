@@ -9,6 +9,7 @@ import childProcess from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { cliCommands, cliTool } from '../scripts/lib/playwright-cli.mjs';
@@ -50,13 +51,12 @@ function stubBin(home, { get = '' } = {}) {
   for (const c of ['claude', 'opencode', 'agy', 'rtk', 'brew', 'git']) agent(c, c === 'claude' ? 'if [ "$1 $2" = "mcp get" ] && [ -s "$HOME/claude-mcp-get.txt" ]; then /bin/cat "$HOME/claude-mcp-get.txt"; fi\n' : '');
   return { bin, env: isolated(home, bin) };
 }
-const isolated = (home, bin) => ({
-  PATH: [bin, ...(process.platform === 'win32' ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : [])].join(path.delimiter),
-  HOME: home, USERPROFILE: home, NVM_DIR: path.join(home, 'no-nvm'),
+const isolated = (home, bin) => hermeticEnv(tempRoot(), {
+  PATH: bin,
+  HOME: home, USERPROFILE: home,
+  // The engine's npm global prefix, which its uninstall command carries; a temp prefix here would leak into the state.
   NPM_CONFIG_PREFIX: path.join(home, '.npm-prefix'), npm_config_prefix: path.join(home, '.npm-prefix'),
-  NPM_CONFIG_CACHE: path.join(home, '.npm-cache'), npm_config_cache: path.join(home, '.npm-cache'),
   LEAN_AGENTS_NODE: TOOL_NODE, LEAN_AGENTS_APP_VERSIONS: '{}', OPENCODE: '0',
-  ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT }),
 });
 const sandbox = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-843-'));
 const run = (home, args, { stub = true, real = false, exec = real, env: extra = {}, args: flags = [] } = {}) => {

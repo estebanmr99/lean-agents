@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -25,8 +26,8 @@ function writeRaw(file, text) {
 }
 
 function lean(h, args, extra = {}) {
-  // Full env minus the real HOME, like tests/adhd.test.mjs: the engine still needs PATH and NVM_DIR.
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config'), ...extra };
+  // Hermetic env, like tests/engine.test.mjs: the engine gets a temp HOME, PATH and NVM_DIR, never the host's.
+  const env = hermeticEnv(h, { XDG_CONFIG_HOME: path.join(h, '.config'), ...extra });
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
 }
 

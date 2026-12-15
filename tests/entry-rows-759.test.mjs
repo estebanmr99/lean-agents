@@ -10,11 +10,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { availableTools, judge, plan } from '../scripts/check.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { previousTag, SHALLOW_NOTE, notesMarkdown, SHALLOW_MARK, toolVersionsSection, pinsAtPreviousTag } from '../scripts/release.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = (home) => ({ PATH: process.env.PATH, HOME: home, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE });
+const env = (home) => hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE });
 const run = (home, args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--no-exec', '--yes', '--network', 'on', ...args], { encoding: 'utf8', env: env(home) });
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 
@@ -59,7 +60,8 @@ function seedFailedUndo(root) {
   const { bin, nvmDir } = fakeNvm(home);
   // The stub node reads LEAN_TEST_STEPS: the second run (--verbose) names the new copy without moving the old one, so
   // the old copy is still there to be undone.
-  const e = { PATH: bin, HOME: home, USERPROFILE: home, USER, NVM_DIR: nvmDir, LEAN_AGENTS_NODE: '22.20.0', LEAN_TEST_STEPS: 'context-mode' };
+  // PATH is only the stub bin, as before: with /bin on it the real Orca app CLI (#!/usr/bin/env bash) would run and print its JSON.
+  const e = { ...hermeticEnv(home, { USER, LEAN_AGENTS_NODE: '22.20.0', LEAN_TEST_STEPS: 'context-mode', NVM_DIR: nvmDir }), PATH: bin };
   const lean = (...args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', '--network', 'on', ...args], { encoding: 'utf8', env: e });
   const init = lean('--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk,context-mode');
   assert.equal(init.status, 0, init.stderr);
@@ -188,7 +190,7 @@ test('#759: an old Node copy that is still there is still a step to run, not ski
     const home = path.join(root, USER);
     fs.mkdirSync(home, { recursive: true });
     fakeNvm(home);
-    const e = { PATH: path.join(home, 'bin'), HOME: home, USERPROFILE: home, USER, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: '22.20.0' };
+    const e = { ...hermeticEnv(home, { USER, LEAN_AGENTS_NODE: '22.20.0', NVM_DIR: path.join(home, '.nvm') }), PATH: path.join(home, 'bin') };
     const lean = (...args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--yes', '--network', 'on', '--agents', 'opencode-v2', '--tools', 'rtk,context-mode', ...args], { encoding: 'utf8', env: e });
     // The state an earlier release leaves when its context-mode copy sits under Node 22.20.0, which it no longer runs:
     // leanNode and toolNode name 22.20.0, and the step there is recorded as ok with its undo.

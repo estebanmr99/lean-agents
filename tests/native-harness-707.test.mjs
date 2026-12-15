@@ -263,7 +263,7 @@ test('fix 2: migration skips npm removal and keeps npm record when native instal
     const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: [stubBin, hermeticEnv(home).PATH].join(path.delimiter) }),
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: stubBin }),
     });
     assert.match(res.stdout, /  - kept the old npm claude: the native install failed/);
     assert.equal(fs.existsSync(logFile), false, 'npm rm -g was not executed');
@@ -280,7 +280,7 @@ test('fix 3: after successful migration, state.commands has no npm rm -g undo re
     const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: [stubBin, hermeticEnv(home).PATH].join(path.delimiter) }),
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: stubBin }),
     });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     assert.equal(fs.existsSync(logFile), true, 'npm rm -g executed');
@@ -318,7 +318,7 @@ test('round2 fix 2: native install ok + npm rm fails keeps the npm record in sta
     const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: [stubBin, hermeticEnv(home).PATH].join(path.delimiter) }),
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: stubBin }),
     });
     assert.notEqual(res.status, 0);
     assert.equal(fs.existsSync(logFile), true, 'npm rm -g was attempted');

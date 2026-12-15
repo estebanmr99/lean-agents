@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { terminalCommands, orcaCliPath, orcaSkillsToReplace, parseOrcaPlan, orcaPlannedChanges, stillNeeded } from '../scripts/lib/terminals.mjs';
 import * as system from '../scripts/lib/system.mjs';
 import { undo, digestPath } from '../scripts/lib/fsops.mjs';
@@ -65,8 +66,8 @@ function lay(home, x, onWin = win) {
 
 // The engine with a throwaway HOME; PATH holds the fake `orca` first (and the real node), unless `path` says otherwise.
 const HIDE_APP = `data:text/javascript,${encodeURIComponent("import fs from 'node:fs'; const real = fs.existsSync; fs.existsSync = (p) => !/Orca\\.app|Programs.orca.resources/.test(String(p)) && real(p);")}`;
-const lean = (home, args, { bin, path: pathVar = `${bin}${path.delimiter}${path.dirname(process.execPath)}`, env = {} } = {}) => spawnSync(process.execPath, ['--import', HIDE_APP, LEAN, '--home', home, '--yes', ...args], {
-  encoding: 'utf8', timeout: 60000, env: { ...process.env, HOME: home, USERPROFILE: home, NVM_DIR: path.join(home, '.nvm'), PATH: pathVar, ...env },
+const lean = (home, args, { bin, env = {} } = {}) => spawnSync(process.execPath, ['--import', HIDE_APP, LEAN, '--home', home, '--yes', ...args], {
+  encoding: 'utf8', timeout: 60000, env: hermeticEnv(home, { NVM_DIR: path.join(home, '.nvm'), ...(bin && { PATH: bin }), ...env }),
 });
 const state = (home) => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
 
@@ -122,7 +123,8 @@ test('orca skills install: the three default skills, Orca --agent names, no Skil
 test('orca missing: every Orca step is skipped with one clear row, and a bare `orca` is never spawned', () => {
   const home = tmp();
   // A PATH with node and nothing else: the real lookup must not fall back to this machine's Orca.app (#728).
-  const env = { PATH: path.dirname(process.execPath) };
+  // hermeticEnv's PATH holds only a temp node shim.
+  const env = hermeticEnv(tmp());
   try {
     const rows = terminalCommands({ home, terminals: ['orca'], agents: ['claude'], network: {}, env, find: (b, e) => whereFirst(b, e), exists: () => false })
       .filter((x) => x.tool === 'orca');
@@ -184,8 +186,9 @@ test('orca skills install: --force only when the dry run says the shared copy is
     for (const s of ['orchestration', 'orca-computer-use']) assert.ok(!fs.existsSync(path.join(home, '.agents', 'skills', s)), `${s}: the unchanged copy goes`);
     // No Orca: run with the real `find` on a PATH that cannot hold it (a bare `sh` swallows a minimal env, #728).
     const saved = process.env;
-    process.env = { ...saved, PATH: path.dirname(process.execPath) };
-    try { assert.deepEqual(argv({ PATH: path.dirname(process.execPath) }, { find: (b, e) => whereFirst(b, e) }), [], 'no Orca: no install row, so nothing to force'); } finally { process.env = saved; }
+    const bare = hermeticEnv(tmp()).PATH;
+    process.env = { ...saved, PATH: bare };
+    try { assert.deepEqual(argv({ PATH: bare }, { find: (b, e) => whereFirst(b, e) }), [], 'no Orca: no install row, so nothing to force'); } finally { process.env = saved; }
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 

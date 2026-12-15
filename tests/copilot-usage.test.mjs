@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -31,7 +32,7 @@ function fakeGh(json) {
 }
 
 const usage = (json) => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage'], { encoding: 'utf8', env: { ...process.env, PATH: fakeGh(json) } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { PATH: fakeGh(json).split(path.delimiter)[0] }) });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
@@ -43,7 +44,7 @@ test('--usage: limited, unlimited, failure (never zero)', () => {
 });
 
 const engine = (home, args) => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', home, '--no-exec', '--yes', '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: '' } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', home, '--no-exec', '--yes', '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { XDG_CONFIG_HOME: '' }) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;
 };
@@ -279,7 +280,7 @@ test('tui.js: percent left shows exactly one decimal and never rounds up (#190)'
 });
 
 test('--usage under --outbound off prints a skip note and makes no call', () => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage', '--outbound', 'off'], { encoding: 'utf8', env: { ...process.env, PATH: fakeGh(LIMITED) } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage', '--outbound', 'off'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { PATH: fakeGh(LIMITED).split(path.delimiter)[0] }) });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /usage skipped/);
   assert.ok(!/credits left/.test(r.stdout));

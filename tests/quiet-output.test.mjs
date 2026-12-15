@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, tilde } from '../scripts/lib/fsops.mjs';
 import { run } from '../scripts/lib/system.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const LEAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lean.mjs');
 const posix = process.platform !== 'win32';
@@ -23,7 +24,7 @@ function sandbox() {
   return { home, bin };
 }
 const lean = (s, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--agents', 'claude', '--tools', 'context-mode,caveman', ...args], {
-  encoding: 'utf8', timeout: 60000, env: { ...process.env, PATH: `${s.bin}${path.delimiter}${process.env.PATH}`, ...env },
+  encoding: 'utf8', timeout: 60000, env: { ...hermeticEnv(s.home, { PATH: s.bin }), ...env },
 });
 const logOf = (s) => { const d = path.join(s.home, '.config', 'lean-agents', 'logs'); return fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join(''); };
 
@@ -147,7 +148,7 @@ test('#489: rtk init gets no stdin either', { skip: !posix }, async () => {
   fs.writeFileSync(path.join(dir, 'w.mjs'), `import { run } from ${JSON.stringify(new URL(`file://${sys}`).href)};
 process.exit(run(['rtk', 'init', '-g', '--opencode'], { log() {} }) ? 0 : 1);`);
   const { spawn } = await import('node:child_process');
-  const child = spawn(process.execPath, [path.join(dir, 'w.mjs')], { stdio: ['pipe', 'ignore', 'inherit'], env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+  const child = spawn(process.execPath, [path.join(dir, 'w.mjs')], { stdio: ['pipe', 'ignore', 'inherit'], env: hermeticEnv(tempRoot(), { PATH: dir }) });
   const code = await new Promise((res) => {
     const t = setTimeout(() => { child.kill(); res('timeout'); }, 15000);
     child.on('exit', (c) => { clearTimeout(t); res(c); });

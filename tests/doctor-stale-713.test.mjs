@@ -5,13 +5,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const lean = path.join(import.meta.dirname, '..', 'scripts', 'lean.mjs');
 
 test('doctor: an old failed agy update is a note while agy is installed, an error when it is gone', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-713-'));
   try {
-    const run = (...a) => spawnSync(process.execPath, [lean, '--home', home, '--yes', '--no-exec', ...a], { encoding: 'utf8', input: '' });
+    const run = (...a) => spawnSync(process.execPath, [lean, '--home', home, '--yes', '--no-exec', ...a], {
+      encoding: 'utf8',
+      input: '',
+      env: hermeticEnv(tempRoot()),
+    });
     assert.equal(run('--agents', 'claude', '--tools', 'caveman', '--privacy', 'standard', '--lang', 'en').status, 0);
     const file = path.join(home, '.config', 'lean-agents', 'state.json');
     const state = JSON.parse(fs.readFileSync(file, 'utf8'));

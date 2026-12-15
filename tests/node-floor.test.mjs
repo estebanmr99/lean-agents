@@ -6,13 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const floor = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node.replace(/^>=/, '');
 
 function run(node, args, extra = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-floor-'));
-  const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: home, LEAN_AGENTS_NODE: node, ...extra };
+  const env = hermeticEnv(home, { LEAN_AGENTS_NODE: node, ...extra });
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', ...args], { encoding: 'utf8', env });
   fs.rmSync(home, { recursive: true, force: true });
   return r;
@@ -58,7 +59,7 @@ test('below the floor, --usage runs and warns', () => {
 test('LEAN_AGENTS_NODE=99.0.0 on an old real Node still stops writing paths', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-floor-'));
   const fake = "data:text/javascript,Object.defineProperty(process.versions,'node',{value:'22.12.0'})";
-  const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: home, LEAN_AGENTS_NODE: '99.0.0' };
+  const env = hermeticEnv(home, { LEAN_AGENTS_NODE: '99.0.0' });
   const r = spawnSync(process.execPath, ['--import', fake, path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--agents', 'claude'], { encoding: 'utf8', env });
   fs.rmSync(home, { recursive: true, force: true });
   assert.equal(r.status, 1, r.stderr);

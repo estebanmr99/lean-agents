@@ -1,49 +1,49 @@
-// #868: every test that runs scripts/lean.mjs without --no-exec gets its env from here. The run sees only a temp stub bin,
-// a temp `node` that links to this process's own binary, and a temp HOME/npm prefix/npm cache/NVM_DIR. No host Node folder,
+// #868: every test that starts the engine gets its child env from here. The run sees only a temp stub bin,
+// a temp `node` that runs this process's own binary, and a temp HOME, npm prefix, npm cache and NVM_DIR. No host Node folder,
 // no host PATH and no host npm prefix, so a step that skips its plan cannot write into the developer's real Node install.
-// `extra` merges last and a key set to undefined (or null, so a conditional entry can drop it inline) removes it.
+// `extra` merges last, and its PATH goes in front of the hermetic PATH.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
 const WIN = process.platform === 'win32';
 
 // The process env Windows needs to start a child at all, and nothing else.
 const winKeep = ['PATHEXT', 'COMSPEC', 'SYSTEMROOT', 'TEMP', 'TMP'];
 
-// A link to this binary, never its folder: the host Node's global prefix stays off PATH.
-function linkNode(dir) {
+// The `node` a run gets: a script that execs this binary, never a link. A link resolves to the real folder, whose global
+// modules the run would load, and older Node versions resolve it differently from newer ones.
+function nodeShim(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const link = path.join(dir, WIN ? 'node.exe' : 'node');
-  if (fs.existsSync(link)) return;
-  try {
-    fs.symlinkSync(process.execPath, link, WIN ? 'file' : undefined);
-  } catch {
-    // Windows without the privilege to link: a shim that runs this Node, before .cmd in PATHEXT.
-    fs.writeFileSync(path.join(dir, 'node.cmd'), `@"${process.execPath}" %*\r\n`);
-  }
+  const shim = path.join(dir, WIN ? 'node.cmd' : 'node');
+  if (!fs.existsSync(shim)) fs.writeFileSync(shim, WIN ? `@"${process.execPath}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
 }
 
+// A fresh temp root for a run whose HOME must not be its --home: the engine only isolates XDG and COPILOT_HOME when they differ.
+export const tempRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-env-'));
+
 export function hermeticEnv(root, extra = {}) {
-  // HOME is `<root>` itself, so a test that diffs or lists it sees exactly what the engine wrote. Nothing of this helper
-  // goes in it: the link sits beside it, and PATH starts there so the npm folders are reachable from every stub bin a test
-  // puts on top.
-  const bin = `${root}-hermetic`;
-  linkNode(path.join(bin, 'bin'));
+  // HOME is `<root>`, and the helper's own folders sit in `<root>/.hermetic`, so removing root removes everything. A test
+  // that needs an empty HOME passes another root and sets HOME and USERPROFILE in `extra`.
+  const dir = path.join(root, '.hermetic');
+  const bin = path.join(dir, 'bin');
+  nodeShim(bin);
   const env = {
     PATH: [bin, ...(WIN ? (process.env.SystemRoot ? [path.join(process.env.SystemRoot, 'System32')] : []) : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(path.delimiter),
     HOME: root,
     USERPROFILE: root,
-    TMPDIR: path.join(bin, 'tmp'),
-    NVM_DIR: path.join(bin, 'nvm'),
-    NVM_HOME: WIN ? path.join(bin, 'nvm') : undefined,
-    NPM_CONFIG_PREFIX: path.join(bin, 'npm-global'),
-    npm_config_prefix: path.join(bin, 'npm-global'),
-    npm_config_cache: path.join(bin, 'npm-cache'),
+    TMPDIR: path.join(dir, 'tmp'),
+    NVM_DIR: path.join(dir, 'nvm'),
+    NVM_HOME: WIN ? path.join(dir, 'nvm') : undefined,
+    NPM_CONFIG_PREFIX: path.join(dir, 'npm-global'),
+    npm_config_prefix: path.join(dir, 'npm-global'),
+    npm_config_cache: path.join(dir, 'npm-cache'),
     ...(WIN ? Object.fromEntries(winKeep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : {}),
   };
   fs.mkdirSync(env.TMPDIR, { recursive: true });
   for (const [k, v] of Object.entries(extra)) {
-    if (v === undefined || v === null) delete env[k];
+    // A stub bin goes in front: it shadows tools, and the node shim stays reachable.
+    if (k === 'PATH') env.PATH = `${v}${path.delimiter}${env.PATH}`;
     else env[k] = v;
   }
   return env;

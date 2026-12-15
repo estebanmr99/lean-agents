@@ -5,11 +5,12 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 // LEAN_AGENTS_TEST/LEAN_TTY inject the tty probe: CI has no pty and a local terminal must not decide the test.
-const lonelyEnv = (home, extra = {}) => ({ PATH: process.env.PATH, HOME: home, LEAN_AGENTS_TEST: '1', LEAN_TTY: '0', ...(process.env.NVM_DIR ? { NVM_DIR: process.env.NVM_DIR } : {}), ...extra });
+const lonelyEnv = (home, extra = {}) => hermeticEnv(home, { LEAN_AGENTS_TEST: '1', LEAN_TTY: '0', ...extra });
 const lean = (home, args, extra = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { input: extra.input ?? '', encoding: 'utf8', env: lonelyEnv(home, extra.env) });
 const lastLine = (text) => text.trimEnd().split(/\r?\n/).at(-1);
 

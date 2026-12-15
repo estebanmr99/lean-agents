@@ -11,10 +11,11 @@ import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { editTool } from '../scripts/lib/remove-edits.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
+const env = (home) => hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE });
 // No real tool run: every command the plan undoes is replaced by a no-op that reports success, in a copy of state.json.
 const run = (home, args) => {
   const file = path.join(home, '.config', 'lean-agents', 'state.json');
@@ -23,7 +24,7 @@ const run = (home, args) => {
     for (const c of s.commands ?? []) c.undo = [[process.execPath, '-e', '0']];
     fs.writeFileSync(file, JSON.stringify(s));
   }
-  return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
+  return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: env(home) });
 };
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 const read = (p) => parse(fs.readFileSync(p, 'utf8'), [], { allowTrailingComma: true });

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 import { deferredStep, insideOpenCode, touchesOpenCode } from '../scripts/lib/opencode-service.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,7 +19,7 @@ function plan(args, env = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-plan-'));
   const r = spawnSync(process.execPath, [LEAN, '--home', home, ...args], {
     encoding: 'utf8',
-    env: { PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), ...env },
+    env: hermeticEnv(home, { NVM_DIR: path.join(home, '.nvm'), ...env }),
     input: '',
   });
   assert.equal(r.status, 0, r.stderr);
@@ -39,7 +40,7 @@ function isolatedPath() {
 }
 
 function isolatedEnv() {
-  const env = { PATH: isolatedPath(), LEAN_AGENTS_NODE: TOOL_NODE };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: isolatedPath() });
   // where.exe needs PATHEXT to find the fake winget.cmd.
   if (process.platform === 'win32') Object.assign(env, { PATHEXT: process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD', SystemRoot: process.env.SystemRoot });
   return env;

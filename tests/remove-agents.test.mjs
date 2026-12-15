@@ -7,12 +7,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
+const env = (home) => hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE });
 
-const run = (home, args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
+const run = (home, args) => spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: env(home) });
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 const readState = (home) => JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));
 const writeState = (home, state) => fs.writeFileSync(stateFile(home), JSON.stringify(state, null, 2));

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { remapUndo, refreshUndo } from '../scripts/lib/fsops.mjs';
-import { hermeticEnv } from './helpers/hermetic.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -75,7 +75,7 @@ test('#14: --uninstall runs a saved undo whose package folder is gone', () => {
   fs.mkdirSync(stateDir, { recursive: true });
   const undo = [process.execPath, '/gone/lean-agents-old/scripts/adhd-skill.mjs', 'off', home];
   fs.writeFileSync(path.join(stateDir, 'state.json'), JSON.stringify({ version: '2.1.0', files: [], commands: [{ desc: 'Let agents load the i-have-adhd skill', ok: true, undo: [undo] }] }));
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--uninstall', '--yes'], { encoding: 'utf8', env: hermeticEnv(home) });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--uninstall', '--yes'], { encoding: 'utf8', env: hermeticEnv(tempRoot()) });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /Uninstalled\./);
 });
