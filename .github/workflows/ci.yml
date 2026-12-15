@@ -101,8 +101,8 @@ jobs:
           echo "Node $(node -v); HOME=$H"
           env -i PATH="$NODE_BIN:/usr/bin:/bin$PWSH_BIN" HOME="$H" NVM_DIR="$H/.nvm" CI=true npm test
       # Hermetic on Windows too (#851): `env -i` there needs the variables Windows itself reads. PATHEXT finds .cmd/.exe
-      # shims, COMSPEC starts a shell, SYSTEMROOT/SystemDrive/TEMP/USERPROFILE are what those processes read, and
-      # ProgramFiles (defaulted, not passed) is where gitBashPath looks. A throwaway USERPROFILE and HOME keep host config out.
+      # shims, COMSPEC starts a shell, SYSTEMROOT/SystemDrive/ProgramFiles/TEMP/USERPROFILE are what those processes read.
+      # A throwaway USERPROFILE and HOME keep host config out.
       - name: Hermetic test run (Node 22)
         if: matrix.os == 'windows-latest'
         shell: bash
@@ -110,25 +110,21 @@ jobs:
           H="$(cygpath -w "$(mktemp -d)")"
           NODE_BIN="$(dirname "$(command -v node)")"
           NODE_BIN_W="$(cygpath -w "$NODE_BIN")"
-          # pwsh lives in its own folder on the image; the tests that need it would skip without it, and CI requires them.
-          # ProgramFiles stays on the environment: gitBashPath() finds Git Bash there, and a test asserts it on this runner.
           # COMSPEC/SYSTEMROOT/SystemDrive are already Windows paths in Git Bash; RUNNER_TEMP arrives as a POSIX one.
           TEMP_DIR="$(cygpath -w "$RUNNER_TEMP")"
-          # gitBashPath() finds Git Bash under ProgramFiles; the Windows-only engine test asserts it on this runner.
+          # gitBashPath() finds Git Bash under ProgramFiles, and a Windows-only engine test asserts it on this runner.
           PF="$(cygpath -w "${ProgramFiles:-C:\\Program Files}")"
           # PATH is not in here: the probe and the suite each pass their own, so `env -i` gets exactly one.
           ENVS=("PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
             COMSPEC="$COMSPEC" SYSTEMROOT="$SYSTEMROOT" SystemRoot="$SYSTEMROOT"
             SystemDrive="$SYSTEMDRIVE" TEMP="$TEMP_DIR" TMP="$TEMP_DIR" ProgramFiles="$PF"
             USERPROFILE="$H" HOME="$H" CI=true)
-          # MSYS `env` can only exec through a POSIX-form PATH, and `npm` is a shell script, so its own dir and the
-          # shell dirs Git Bash already puts on PATH go first; the Windows-form lanes follow, which is what Windows
-          # processes and the engine's PATH lookups read.
+          # MSYS `env` can only exec through a POSIX-form PATH, and npm/git/bash are scripts there, so their dirs come
+          # first; the Windows-form lanes follow, which is what Windows processes and the engine's PATH lookups read.
           NPM_BIN="$(cygpath -u "$(dirname "$(command -v npm)")")"
           BASH_BIN="$(cygpath -u "$(dirname "$(command -v bash)")")"
-          # git too: the tests shell out to it (check-stale, the changelog fold, link checks), as does gitBashPath()'s sibling check.
           GIT_CMD_BIN="$(cygpath -u "$(dirname "$(command -v git)")")"
-          # pwsh needs its folder (tests skip without it); ProgramFiles is where gitBashPath() looks for Git Bash.
+          # pwsh needs its folder too: the tests that need it would skip without it, and CI requires them.
           PS_BIN_DIR="$(dirname "$(cygpath -u "$(command -v pwsh)")")"
           TEST_PATH="$NPM_BIN:$BASH_BIN:$GIT_CMD_BIN:/usr/bin:/bin:$PS_BIN_DIR;/c/Windows/System32;$NODE_BIN_W;$(cygpath -w /usr/bin);$(cygpath -w "$GIT_CMD_BIN");$(cygpath -w "$PS_BIN_DIR");$SYSTEMROOT\\System32;$SYSTEMROOT;$SYSTEMROOT\\System32\\Wbem"
           # nvm-windows keeps Node under %NVM_HOME%; without these a test that reads the host's Node install would see none.
