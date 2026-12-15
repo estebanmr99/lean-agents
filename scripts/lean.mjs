@@ -63,7 +63,7 @@ const TOOL_INFO = {
   'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
   'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
-  'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; off with --outbound off)',
+  'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; uses api.github.com even with --outbound off)',
   ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
   'i-have-adhd': 'i-have-adhd: skimmable, action-first formatting for every answer',
   dcp: 'DCP: prunes stale tool output so OpenCode 2 sessions stay short (AGPL-3.0)',
@@ -78,6 +78,12 @@ const AGENT_SUPPORT = { egm: ['claude', 'antigravity'] };
 const STATELESS_TOOLS = ['codeburn', 'egm'];
 
 const REAL_HOME = os.homedir();
+
+// PowerShell passes a leading ~ literally (#872). Expand only ~, ~/ and ~\ (not ~user); other values are left as they are.
+function expandTilde(value, home) {
+  if (value !== '~' && !value.startsWith('~/') && !value.startsWith('~\\')) return value;
+  return path.join(home, value.slice(2));
+}
 
 function parseArgs(argv) {
   const o = {
@@ -116,8 +122,8 @@ function parseArgs(argv) {
       case '--outbound': o.networkFlags.outbound = onOff(a, next()); break;
       case '--profile': o.profile = next(); break;
       case '--lang': o.lang = next(); break;
-      case '--home': o.home = path.resolve(next()); break;
-      case '--project': o.project = fs.realpathSync(path.resolve(next())); break;
+      case '--home': o.home = path.resolve(expandTilde(next(), os.homedir())); break;
+      case '--project': o.project = next(); if (!o.project?.trim()) throw new Error('--project needs a path: the value is empty'); break;
       case '--node': o.node = next().replace(/^v/, ''); break;
       case '--no-exec': o.exec = false; break;
       case '--shell': o.shell = next(); if (!['default', 'git-bash'].includes(o.shell)) throw new Error('--shell takes default or git-bash'); break;
@@ -131,13 +137,16 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); o.customFile = path.resolve(o.customFile); break;
+      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
       default: throw new Error(`unknown option ${a} (see --help)`);
     }
   }
+  // Tilde goes under --home, which may come before or after these flags; a relative path stays relative to the cwd.
+  if (o.customFile) o.customFile = path.resolve(expandTilde(o.customFile, o.home));
+  if (o.project) o.project = fs.realpathSync(path.resolve(expandTilde(o.project, o.home)));
   if (o.installHarnesses) {
     const unknown = o.installHarnesses.filter((h) => !INSTALLABLE_HARNESSES.includes(h));
     if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
@@ -478,8 +487,7 @@ async function choose(o, saved) {
 
   await chooseNetwork(o, saved, p);
   if (o.network.outbound === 'off' && o.tools.includes('copilot-usage')) {
-    console.log('copilot-usage skipped: it calls api.github.com, which --outbound off blocks.');
-    o.tools = o.tools.filter((t) => t !== 'copilot-usage');
+    console.log('copilot-usage calls api.github.com with your gh login; --outbound off does not block it.');
   }
   o.gh ??= saved?.gh ?? (!which('gh') && yesNo(await p.ask('Install GitHub CLI (gh)? You log in yourself afterwards', 'y')));
   if (o.tools.includes('copilot-usage') && !o.gh && !which('gh')) console.log('copilot-usage needs gh to read your credits: install it yourself (https://cli.github.com/) and run gh auth login.');
@@ -1438,10 +1446,9 @@ async function removeTools(o) {
   // A tool whose command could not be undone keeps its files too, so it stays whole for the next try.
   const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
   for (const f of [...fileUndo].reverse()) {
-    const [res] = undo([f], writeRoots(o));
-    if (!res) continue; // already deleted: only the record goes
-    console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
-    if (res[0].startsWith('left')) keptFiles.push(f);
+    const out = undo([f], writeRoots(o)); // empty when already deleted: only the record goes
+    for (const res of out) console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
+    if (out.some((res) => res[0].startsWith('left'))) keptFiles.push(f);
   }
   let nextFiles = (S.files ?? []).filter((f) => !fileUndo.includes(f));
   const backupDir = path.join(stateDir(o.home), 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
