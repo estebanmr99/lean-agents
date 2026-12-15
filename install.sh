@@ -88,8 +88,8 @@ get_from() {
 }
 
 # Pinned by commit and sha256 (core/pins.json "homebrew-installer" must match; tests/install-sh-pins.test.mjs checks it).
-BREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/e5b3c5834e3932c8aaa42deef4794076c9b0cbf0/install.sh"
-BREW_INSTALL_SHA256="5f333bbe53bc490e51e7ccb1df8779b3dd6ee73a1a7379efda216edb08ccb148"
+BREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/6096e4c85b4908be92dafd6e9a49633622a0003e/install.sh"
+BREW_INSTALL_SHA256="1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
 
 # The official Homebrew installer needs a terminal (it asks for your password), so stdin comes from /dev/tty.
 install_homebrew() {
