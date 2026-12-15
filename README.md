@@ -192,6 +192,7 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | `--verbose` | Print full command output instead of one line per step |
 | `--json` | With `--dry-run`, `--doctor`, or `--yes`: print one JSON object on stdout |
 | `--update` | Re-apply saved choices and update all managed configs/pins in one command |
+| re-run without `--update` | A plain re-run with `--yes` keeps your saved network, ponytail mode, i-have-adhd and OpenCode profile (agents and tools are chosen again); a flag such as `--network on` changes it |
 | `--add-tools a,b` | `--update` that also adds these tools to your saved setup |
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |
 | `--remove-agents a,b` | Undo and remove specific agents' files and commands; what another agent still uses stays |
