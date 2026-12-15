@@ -37,7 +37,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `--remove-agents <agent>` undoes the lean-team, lean-update and setup-doctor skills for that agent only (`skills remove -a <agent>`), so the other agents keep their copy (#832)
 - `--uninstall` still removes those skills for every agent in one `skills remove <skill> -g -y` per skill, so nothing stays behind in the shared skills folder
 - `--remove-tools lean-team` removes the skill for every agent in one `skills remove lean-team -g -y` and drops its records, so `~/.agents/skills/lean-team` no longer stays behind for `--uninstall` to orphan
-- `scripts/pr-green.mjs` lists a cancelled job that never got a runner (empty runner name, zero steps) as "cancelled, no runner (steps=0)" with its URL, apart from real failures; the run still exits non-zero, unless a newer run of the same workflow passed all of its checks (#836, #869)
+- `scripts/pr-green.mjs` lists a cancelled job that never got a runner (empty runner name, zero steps) as "cancelled, no runner (steps=0)" with its URL, apart from real failures; the run still exits non-zero (#836)
 - A job lookup that is not a job object (`[]`, `{}`, null fields) keeps the plain `not green: <name> (cancel)` wording instead of claiming a missing runner (#836)
 - `check-stale` skips a tracked file that was deleted but not staged, instead of failing with ENOENT (#837)
 - `--doctor` warns instead of reporting ok when `rtk` or `context-mode` is below its pin: a lean-owned copy names `--update`, any other copy says lean-agents does not own it (#839)

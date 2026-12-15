@@ -42,12 +42,16 @@ export function noRunner(c) {
 }
 
 // A superseded no-runner check: cancelled before it started, in a run that a newer run of the same
-// workflow on the head replaced, and every check of that newer run passed (#869).
+// workflow on the head replaced, and every check of the latest of those newer runs passed (#869).
 export function superseded(c, checks) {
   if (!noRunner(c) || !c.workflow) return false;
   const id = (d) => Number(String(d.link ?? '').match(/\/runs\/(\d+)\//)?.[1]) || NaN;
   const newer = checks.filter((d) => d !== c && d.workflow === c.workflow && id(d) > id(c));
-  return newer.length > 0 && newer.every((d) => d.bucket === 'pass' || d.bucket === 'skipping');
+  if (newer.length === 0) return false;
+  // Only the latest newer run decides: an older newer run cannot vouch for the head.
+  const latest = Math.max(...newer.map(id));
+  const run = newer.filter((d) => id(d) === latest);
+  return run.every((d) => d.bucket === 'pass' || d.bucket === 'skipping');
 }
 
 // Returns { ok, pending: [...], failures: [{ name, bucket, link }], noRunner: [{ name, link }], skipped: [name], superseded: [name] }.

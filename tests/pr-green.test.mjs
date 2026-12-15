@@ -130,8 +130,8 @@ test('pr-green: a green set with job details still exits 0', { skip: win32 }, (t
   }
 });
 
-// #869: a run cancelled before its matrix expanded (no runner, no steps) is ignored when a newer run of
-// the same workflow on the head passed all of its checks. Run 100 is the stale ci.yml run, 101 the newer.
+// #869: a run cancelled before its matrix expanded (no runner, no steps) is ignored when the latest newer
+// run of the same workflow on the head passed all of its checks. Run 100 and 101 are stale, 102 is the latest.
 const wf = { workflow: 'CI' };
 const attempt = (run, name, bucket, runner_name = '', steps = []) => ({
   ...check(name, bucket),
@@ -141,7 +141,7 @@ const attempt = (run, name, bucket, runner_name = '', steps = []) => ({
   steps,
 });
 
-test('pr-green: a no-runner cancel from a superseded run is ignored', () => {
+test('pr-green: a no-runner cancel from an older run is ignored when a newer run passed', () => {
   const v = judge([
     attempt(100, 'real-macos-part', 'cancel'),
     attempt(100, 'real-windows-part', 'cancel'),
@@ -158,6 +158,36 @@ test('pr-green: a no-runner cancel from a superseded run is ignored', () => {
     '::warning::superseded: real-windows-part (a newer run of the same workflow passed)',
     '5 check(s) green',
   ]);
+});
+
+test('pr-green: a no-runner cancel is ignored when only the latest newer run counts', () => {
+  // #869 repro: runs 100 and 101 both cancelled no-runner; run 102 passed every check. Run 101 is
+  // itself stale (all cancel), so only run 102's checks may decide.
+  const v = judge([
+    attempt(100, 'real-macos-part', 'cancel'),
+    attempt(101, 'real-macos-part', 'cancel'),
+    attempt(102, 'real-macos-part (opencode)', 'pass'),
+    attempt(102, 'real-macos', 'pass'),
+  ]);
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.noRunner, []);
+  assert.deepEqual(v.superseded, ['real-macos-part', 'real-macos-part']);
+  assert.deepEqual(report(v, 4), [
+    '::warning::superseded: real-macos-part (a newer run of the same workflow passed)',
+    '::warning::superseded: real-macos-part (a newer run of the same workflow passed)',
+    '4 check(s) green',
+  ]);
+});
+
+test('pr-green: a no-runner cancel stays when the latest newer run has a pending check', () => {
+  const v = judge([
+    attempt(100, 'real-macos-part', 'cancel'),
+    attempt(101, 'real-macos-part (opencode)', 'pass'),
+    attempt(102, 'real-macos-part (opencode)', 'pending'),
+  ]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.superseded, []);
+  assert.match(report(v, 3).join('\n'), /not green: real-macos-part cancelled, no runner \(steps=0\)/);
 });
 
 test('pr-green: a no-runner cancel without a newer run still fails', () => {
