@@ -7,14 +7,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { leftovers, removeLeftovers } from '../scripts/lib/opencode1-legacy.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MARK = 'managed by lean-agents: OpenCode 1.x on its own frozen copy of the data (#80); removed by --uninstall';
 const BASE = ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
 
 function lean(home, args) {
-  const env = { ...process.env };
-  for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'COPILOT_HOME']) delete env[k];
+  const env = hermeticEnv(home, { XDG_CONFIG_HOME: undefined, XDG_DATA_HOME: undefined, COPILOT_HOME: undefined });
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   return { ...r, out: `${r.stdout}${r.stderr}` };
 }

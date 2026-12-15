@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -20,7 +21,7 @@ function home() {
 }
 
 function lean(home, agents, flags) {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--agents', agents.join(','), ...flags], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--agents', agents.join(','), ...flags], { encoding: 'utf8', env: hermeticEnv(home) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 }
 

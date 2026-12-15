@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { renderAntigravityAgent } from '../scripts/lib/adapters/antigravity.mjs';
 import { renderOpenCodeAgent } from '../scripts/lib/adapters/opencode-v2.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NAMES = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -59,7 +60,7 @@ function readAgents(home) {
 
 function plan(t, flags) {
   const home = tempHome(t);
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--agents', Object.keys(ADAPTERS).join(','), ...flags], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--agents', Object.keys(ADAPTERS).join(','), ...flags], { encoding: 'utf8', env: hermeticEnv(home) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return readAgents(home);
 }
@@ -105,7 +106,7 @@ test('--project: outbound off drops the web tools from the repository subagents 
     const home = tempHome(t);
     const repo = path.join(home, 'repo');
     fs.mkdirSync(repo);
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--project', repo, ...flags], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec', '--lang', 'en', '--no-tools', '--project', repo, ...flags], { encoding: 'utf8', env: hermeticEnv(home) });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     return [path.join(repo, '.github', 'agents'), path.join(repo, '.cursor', 'agents')].flatMap((d) => fs.readdirSync(d).filter((f) => AGENT_FILE.test(f)).map((f) => fs.readFileSync(path.join(d, f), 'utf8')));
   };

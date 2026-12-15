@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { parse } from 'jsonc-parser';
 import { applyJsonEdits, revertJsonEdits, plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
 import { releaseNotes } from '../scripts/release.mjs';
@@ -29,7 +30,7 @@ process.env.LEAN_AGENTS_NODE ??= TOOL_NODE;
 // The Claude adapter respects an exported DISABLE_AUTOUPDATER (#284); a developer shell must not change what these tests expect.
 delete process.env.DISABLE_AUTOUPDATER;
 
-function lean(home, args, env = process.env) {
+function lean(home, args, env = hermeticEnv(home)) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;
@@ -268,7 +269,7 @@ test('a failed install command exits 1 and still records state', { skip: process
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\nexit 1\n', { mode: 0o755 });
   const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...hermeticEnv(home), PATH: `${bin}${path.delimiter}${hermeticEnv(home).PATH}` } });
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /2 step\(s\) failed/);
   assert.ok(fs.existsSync(path.join(home, '.config', 'lean-agents', 'state.json')));
@@ -424,7 +425,9 @@ test('the Antigravity RTK step is described as a rules file (#784)', { skip: pro
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 1.2.1"\n', { mode: 0o755 });
   const args = ['--yes', '--dry-run', '--json', '--agents', 'antigravity', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  // The stub bin shadows the tool shims; the helper's own folder keeps the run's node and npm reachable.
+  const env = { ...hermeticEnv(home), PATH: `${bin}${path.delimiter}${hermeticEnv(home).PATH}` };
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
   const step = JSON.parse(r.stdout).commands.find((c) => c.run.some((a) => a[0] === 'rtk'));
   assert.ok(step);
@@ -438,7 +441,8 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
     fs.writeFileSync(path.join(bin, 'rtk'), `#!/bin/sh\necho "rtk ${v}"\n`, { mode: 0o755 });
     const args = ['--yes', '--dry-run', '--json', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+    // The stub bin shadows the tool shims; the helper's own folder keeps the run's node and npm reachable.
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...hermeticEnv(home), PATH: `${bin}${path.delimiter}${hermeticEnv(home).PATH}` } });
     assert.equal(r.status, 0, r.stderr);
     return { rtkSteps: JSON.parse(r.stdout).commands.filter((c) => c.run.some((a) => a[0] === 'rtk')).length, err: r.stderr };
   };
@@ -452,7 +456,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 0.42.0"\n', { mode: 0o755 });
   lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
-  const doc = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor'], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  const doc = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor'], { encoding: 'utf8', env: { ...hermeticEnv(home), PATH: `${bin}${path.delimiter}${hermeticEnv(home).PATH}` } });
   assert.match(doc.stdout, /rtk on PATH.*0\.42\.0, older than v1\.2\.0/);
 });
 
@@ -665,20 +669,32 @@ test('a Node that nvm has to install is planned with nvm install <major>, an unc
 });
 
 test('--home reaches child tools, and a failed undo exits 1', { skip: process.platform === 'win32' }, () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-real-'));
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  const rtk = path.join(bin, 'rtk');
-  fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
-  const env = { ...process.env, HOME: real, XDG_CONFIG_HOME: path.join(real, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  // One temp root holds everything; the stub tool writes the HOME it was given, which is the run's --home.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  const tool = path.join(bin, 'lean-agents-rtk');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(tool, `#!/bin/sh\necho "$HOME" > "${path.join(root, 'calls')}"\nexit 0\n`, { mode: 0o755 });
+  // HOME and USERPROFILE stay paired on a second temp dir, so the run's real HOME stays out of reach; the skills and the tool
+  // shims come from this checkout, as in CI. PATH holds only this Node, no host npm folder: nothing here reaches the network.
+  const env = { ...hermeticEnv(bin, { LEAN_AGENTS_SKILL_SOURCE: ROOT, HOME: path.join(root, 'real'), USERPROFILE: path.join(root, 'real') }), XDG_CONFIG_HOME: path.join(root, 'real', '.config') };
   const engine = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
-  const r = engine(['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(!fs.existsSync(path.join(real, 'rtk-ran')));
-  assert.equal(fs.readFileSync(path.join(home, 'rtk-ran'), 'utf8').trim(), path.join(home, '.config'));
-
+  // A lean-owned record is what this test undoes, so the plan is the steps a real install leaves: no package manager, no network.
+  const record = { version: '2.7.0', options: { agents: ['opencode-v2'], tools: ['rtk'], home, lang: 'en' }, files: [] };
+  const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
+  const step = { desc: 'RTK plugin for OpenCode', ok: true, owner: 'lean', tool: 'rtk', undo: [[tool, 'init', '-g', '--opencode', '--uninstall']] };
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  fs.writeFileSync(stateFile, JSON.stringify({ ...record, commands: [step] }, null, 2));
   assert.notEqual(engine(['--uninstall', '--yes', '--no-exec']).status, 0, 'undo commands would be lost');
-  fs.writeFileSync(rtk, '#!/bin/sh\nexit 1\n');
+  const undoRun = engine(['--uninstall', '--yes']);
+  assert.equal(undoRun.status, 0, undoRun.stdout + undoRun.stderr);
+  // --home reaches the child: it runs with --home as HOME, never the host's.
+  assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8').trim(), home);
+  // The same tool, failing, makes the undo fail the run.
+  fs.writeFileSync(tool, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(stateFile, JSON.stringify({ ...record, commands: [step] }, null, 2));
   assert.equal(engine(['--uninstall', '--yes']).status, 1);
 });
 
@@ -810,11 +826,11 @@ test('one category flag overrides the preset', () => {
   lean(kept2, ['--update', '--yes', '--no-exec']);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(kept2, '.claude', 'settings.json'), 'utf8')).env));
   const envHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: envHome, DISABLE_AUTOUPDATER: '0' } });
+  const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: hermeticEnv(envHome, { DISABLE_AUTOUPDATER: '0' }) });
   assert.equal(kept.status, 0, kept.stderr);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(envHome, '.claude', 'settings.json'), 'utf8')).env));
   assert.deepEqual(switchesFor(['claude'], ['--telemetry', 'off']).claude, ['DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
-  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--outbound', 'maybe'], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--outbound', 'maybe'], { encoding: 'utf8', env: hermeticEnv(envHome) });
   assert.match(bad.stderr, /--outbound takes on or off/);
 });
 
@@ -983,7 +999,7 @@ test('--project writes the team files into the repo, keeps user content, and und
   assert.equal(fs.readdirSync(path.join(home, '.config', 'lean-agents', 'projects')).length, 1);
 
   // Another spelling of the same folder finds the same state.
-  const spelled = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--project', '.', '--doctor'], { encoding: 'utf8', cwd: repo });
+  const spelled = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--project', '.', '--doctor'], { encoding: 'utf8', cwd: repo, env: hermeticEnv(home) });
   assert.equal(spelled.status, 0, spelled.stdout);
   assert.match(spelled.stdout, /AGENTS\.md/);
   lean(home, ['--project', repo, '--uninstall', '--yes']);
@@ -1515,17 +1531,17 @@ test('pinned OpenCode plugins: an old unversioned entry is replaced in place, a 
 
 test('--version prints the package.json version and writes nothing', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-version-'));
-  const out = lean(home, ['--version']);
+  const env = hermeticEnv(home);
+  const out = lean(env.HOME, ['--version'], env);
   assert.equal(out.trim(), JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
-  assert.deepEqual(fs.readdirSync(home), []);
+  assert.deepEqual(fs.readdirSync(env.HOME), []);
 });
 
 
 const teamHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-team-'));
 const runTeam = (home, args) => {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(ASKPASS|CONFIG_)/.test(key) && key !== 'LEAN_AGENTS_SKILL_SOURCE'));
   return spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
-    encoding: 'utf8', env: { ...env, HOME: home, USERPROFILE: home, LEAN_AGENTS_NODE: process.execPath },
+    encoding: 'utf8', env: hermeticEnv(home, { LEAN_AGENTS_NODE: process.execPath }),
   });
 };
 
@@ -1597,7 +1613,7 @@ test('--all-tools excludes experimental EGM and its help hint is explicit', () =
     const r = runTeam(home, ['--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--all-tools']);
     assert.equal(r.status, 0, r.stderr || r.stdout);
     assert.ok(!JSON.parse(r.stdout).commands.some((command) => command.tool === 'egm'));
-    const help = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--help'], { encoding: 'utf8' });
+    const help = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--help'], { encoding: 'utf8', env: hermeticEnv(home) });
     assert.match(help.stdout, /--all-tools leaves out .*egm/);
   } finally { cleanTeamHome(home); }
 });

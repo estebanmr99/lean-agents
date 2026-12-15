@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,9 +46,8 @@ const userFiles = (home) => ({
 });
 
 // Only PATH, NVM_DIR and HOME reach the engine; LEAN_AGENTS_NODE stops the host Node from deciding the Context Mode plan.
-const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR, LEAN_AGENTS_NODE: TOOL_NODE };
 const lean = (home, args) => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE }) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 };
 

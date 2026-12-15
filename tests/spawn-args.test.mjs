@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { spawnArgs, quiet, versionFull } from '../scripts/lib/system.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,6 +63,6 @@ test('#507: versionFull reads a real .cmd shim, including from a folder with a s
 
 test('#475: no DEP0190 warning from the engine', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--dry-run', '--agents', 'claude,opencode-v2', '--all-tools', '--lang', 'en', '--profile', 'none'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--dry-run', '--agents', 'claude,opencode-v2', '--all-tools', '--lang', 'en', '--profile', 'none'], { encoding: 'utf8', env: hermeticEnv(home) });
   assert.doesNotMatch(r.stderr, /DEP0190/);
 });

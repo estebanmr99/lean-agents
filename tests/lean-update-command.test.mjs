@@ -6,11 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const lean = (home, ...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
   encoding: 'utf8',
-  env: { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR, HOME: home, USERPROFILE: home },
+  env: hermeticEnv(home),
 });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-update-cmd-'));
 const file = (home) => path.join(home, '.config', 'opencode', 'commands', 'lean-update.md');

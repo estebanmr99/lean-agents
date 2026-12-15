@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = 'context-mode-plugin';
@@ -50,7 +51,7 @@ function seed(entryRepo = REPO, { ref = OLD_REF, run, ok = true } = {}) {
 }
 
 function lean(home, ...args) {
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
+  const env = hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE });
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;

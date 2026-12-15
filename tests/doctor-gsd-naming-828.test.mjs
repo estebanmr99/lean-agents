@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `lean-${p}-`));
@@ -16,7 +17,7 @@ test('#828: --doctor names a leftover GSD Core skill open-gsd-core, never GSD', 
   try {
     fs.mkdirSync(path.join(home, '.claude', 'skills', 'gsd-ship'), { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', 'skills', 'gsd-ship', 'SKILL.md'), 'x\n');
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor', '--no-mcp'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor', '--no-mcp'], { encoding: 'utf8', env: hermeticEnv(home) });
     const rows = r.stdout;
     assert.match(rows, /leftover open-gsd-core/, rows);
     assert.doesNotMatch(rows, /\bGSD\b/, rows);

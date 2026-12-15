@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { parse } from 'jsonc-parser';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { opencodeV2Adapter } from '../scripts/lib/adapters/opencode-v2.mjs';
@@ -17,9 +18,8 @@ import { plan, apply, undo } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CORE = loadCore(ROOT);
-const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR, LEAN_AGENTS_NODE: TOOL_NODE };
 const lean = (home, args, expect = 0) => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE }) });
   assert.equal(r.status, expect, r.stderr || r.stdout);
   return r;
 };

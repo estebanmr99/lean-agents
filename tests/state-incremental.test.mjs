@@ -7,13 +7,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.env.LEAN_AGENTS_NODE ??= TOOL_NODE;
 const posix = process.platform !== 'win32';
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
-const lean = (home, args, env = process.env) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
+const lean = (home, args, env = hermeticEnv(home)) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
 const state = (home) => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
 const walk = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
 // Everything except lean-agents' own state dir (state, backups).
@@ -45,7 +46,7 @@ test('a failing command still leaves state.json with the applied files, and a re
   const bin = tmp('lean-bin-');
   // claude fails (the Context Mode plugin step is not optional); rtk is a no-op so no host tool runs.
   for (const [cmd, code] of [['claude', 1], ['npx', 1], ['rtk', 0]]) fs.writeFileSync(path.join(bin, cmd), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const env = { ...hermeticEnv(home), PATH: `${bin}${path.delimiter}${hermeticEnv(home).PATH}` };
   const args = ['--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'none'];
   const first = lean(home, args, env);
   assert.equal(first.status, 1, first.stderr);
