@@ -192,6 +192,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--verbose` | Muestra la salida completa de cada comando |
 | `--json` | Con `--dry-run`, `--doctor` o `--yes`: imprime un objeto JSON en stdout |
 | `--update` | Vuelve a aplicar tus opciones y actualiza configs y pins en un comando |
+| volver a ejecutar sin `--update` | Una nueva ejecución con `--yes` conserva tu red, modo de ponytail, i-have-adhd y perfil de OpenCode guardados (agentes y herramientas se eligen de nuevo); una opción como `--network on` lo cambia |
 | `--add-tools a,b` | `--update` que además agrega estas herramientas a tu configuración guardada |
 | `--remove-tools a,b` | Deshace y quita herramientas opcionales específicas sin desinstalar todo |
 | `--remove-agents a,b` | Deshace y quita los archivos y comandos de agentes específicos; lo que otro agente aún usa se queda |
