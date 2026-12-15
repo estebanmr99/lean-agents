@@ -121,7 +121,9 @@ jobs:
             USERPROFILE="$H" HOME="$H" CI=true)
           # MSYS `env` can only exec through a POSIX-form PATH, so those lanes come first (as for the macOS job); the
           # rest is Windows-form, which is what Windows processes and the engine's PATH lookups read.
-          TEST_PATH="$NODE_BIN:$PWSH_BIN:/c/Windows/System32;$NODE_BIN_W;$(cygpath -w /usr/bin);$(cygpath -w "$PWSH_BIN");$SYSTEMROOT\\System32;$SYSTEMROOT;$SYSTEMROOT\\System32\\Wbem"
+          # npm is a shell script: Git Bash's own bin and usr/bin must be on the POSIX lanes for its shebang.
+          GIT_ROOT="$(cd /usr/bin/.. && pwd)"
+          TEST_PATH="$NODE_BIN:/usr/bin:/bin:$GIT_ROOT/usr/bin:$GIT_ROOT/bin:$PWSH_BIN;/c/Windows/System32;$NODE_BIN_W;$(cygpath -w /usr/bin);$(cygpath -w "$PWSH_BIN");$SYSTEMROOT\\System32;$SYSTEMROOT;$SYSTEMROOT\\System32\\Wbem"
           # nvm-windows keeps Node under %NVM_HOME%; without these a test that reads the host's Node install would see none.
           if [ -n "${NVM_HOME:-}" ]; then ENVS+=(NVM_HOME="$NVM_HOME"); fi
           if [ -n "${NVM_SYMLINK:-}" ]; then ENVS+=(NVM_SYMLINK="$NVM_SYMLINK"); fi
@@ -131,6 +133,12 @@ jobs:
           # one clear line, instead of losing dozens of tests to a shim that cannot be found or started.
           PROBE="$(mktemp -d)"
           printf '@echo off\r\necho probe-ok\r\n' > "$PROBE/probe.cmd"
+          OUT="$(env -i PATH="$PROBE:/usr/bin:/bin:/c/Windows/System32" "${ENVS[@]}" npm --version 2>&1)"; RC=$?
+          echo "diag npm --version rc=$RC out=$OUT"
+          OUT="$(env -i PATH="$PROBE:/usr/bin:/bin:/c/Windows/System32" "${ENVS[@]}" bash -c 'echo bash ok; command -v npm; node -v' 2>&1)"; RC=$?
+          echo "diag bash rc=$RC out=$OUT"
+          OUT="$(env -i PATH="$(cygpath -u "$(cygpath -w /usr/bin)")" "${ENVS[@]}" npm --version 2>&1)"; RC=$?
+          echo "diag npm via cygpath -u rc=$RC out=$OUT"
           OUT="$(env -i PATH="$PROBE:/c/Windows/System32" "${ENVS[@]}" cmd //c probe)"; RC=$?
           [ "$RC" -eq 0 ] && [ "$OUT" = "probe-ok" ] || { echo "::error::the hermetic env cannot find or run a .cmd tool (probe exit $RC, output '$OUT'): PATH, PATHEXT or COMSPEC is missing or wrong"; exit 1; }
           echo "probe: fake .cmd found and ran ($OUT)"
