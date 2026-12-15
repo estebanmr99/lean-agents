@@ -80,10 +80,9 @@ const STATELESS_TOOLS = ['codeburn', 'egm'];
 const REAL_HOME = os.homedir();
 
 // PowerShell passes a leading ~ literally (#872). Expand only ~, ~/ and ~\ (not ~user); other values are left as they are.
-function expandTilde(value, home = null) {
+function expandTilde(value, home) {
   if (value !== '~' && !value.startsWith('~/') && !value.startsWith('~\\')) return value;
-  const rest = value.length > 2 ? value.slice(2) : '';
-  return home === null ? rest : path.join(home, rest);
+  return path.join(home, value.slice(2));
 }
 
 function parseArgs(argv) {
