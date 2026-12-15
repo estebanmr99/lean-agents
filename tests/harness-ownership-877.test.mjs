@@ -106,18 +106,15 @@ test('#877: --doctor says a lean-owned harness newer than its pin updated itself
   assert.match(harnessDoctorRows({ claude: { ...newer, version: '2.1.300' } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin} \\(older\\)`));
   assert.match(harnessDoctorRows({ claude: { ...newer, owner: 'yours' } }, PINS, new Set(), 'win32')[0].detail, new RegExp(`CI tested ${pin} \\(newer\\)`));
 
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-877-updated-'));
-  try {
-    // win32 detection only accepts .exe hits from where.exe and probes the user copy at ~/.local/bin/claude.exe.
-    const local = path.join(home, '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
-    fs.mkdirSync(path.dirname(local), { recursive: true });
-    fs.writeFileSync(local, '#!/bin/sh\necho 2.1.400\n');
-    fs.chmodSync(local, 0o755);
+  // --doctor finds a harness at ~/.local/bin (win32: claude.exe) only when home is the real home; nothing is written there.
+  const home = os.homedir();
+  const local = path.join(home, '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
+  // The probe finds the copy through which (win32: where.exe) and asks it for --version; the row says it updated itself.
+  const finder = process.platform === 'win32' ? /^where\.exe$/i : /^which$/;
+  const q = (argv) => (finder.test(String(argv[0]).split(/[\\/]/).at(-1)) && ['claude', 'claude.exe'].includes(argv[1]) ? { ok: true, out: `${local}\n` }
+    : argv[0] === local && argv.at(-1) === '--version' ? { ok: true, out: '2.1.400 (Claude Code)\n' } : { ok: false, out: '' });
+  {
     let out = '';
-    // The probe finds the copy through which (win32: where.exe) and asks it for --version; the row says it updated itself.
-    const finder = process.platform === 'win32' ? /^where\.exe$/i : /^which$/;
-    const q = (argv) => (finder.test(String(argv[0]).split(/[\\/]/).at(-1)) && ['claude', 'claude.exe'].includes(argv[1]) ? { ok: true, out: `${local}\n` }
-      : argv[0] === local && argv.at(-1) === '--version' ? { ok: true, out: '2.1.400 (Claude Code)\n' } : { ok: false, out: '' });
     const write = process.stdout.write;
     process.stdout.write = (s) => { out += s; return true; };
     try {
@@ -126,5 +123,5 @@ test('#877: --doctor says a lean-owned harness newer than its pin updated itself
     const row = JSON.parse(out).rows.find((x) => x.item === 'claude');
     assert.equal(row.status, 'ok');
     assert.equal(row.detail, `2.1.400, newer than the pin (${pin}): updated itself`);
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
 });
