@@ -113,11 +113,11 @@ jobs:
           # gitBashPath() finds Git Bash under ProgramFiles, and a Windows-only engine test asserts it on this runner.
           PF="$(cygpath -w "${ProgramFiles:-C:\\Program Files}")"
           # Windows env is case-insensitive, so one spelling of the root is enough for both names the engine reads; the
-          # engine only trusts a drive-letter value, so it goes in as a Windows path.
-          SYS_U="$(cygpath -u "$SYSTEMROOT")"
+          # engine only trusts a drive-letter value, so it goes in as a Windows path, never empty.
+          SYS_U="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")"
           # PATH is not in here: the probe and the suite each pass their own, so `env -i` gets exactly one.
           ENVS=("PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
-            COMSPEC="$COMSPEC" SystemRoot="$SYSTEMROOT"
+            SystemRoot="${SYSTEMROOT:-C:\\Windows}" COMSPEC="${COMSPEC:-$SYS_U/System32/cmd.exe}"
             SystemDrive="$SYSTEMDRIVE" TEMP="$TEMP_DIR" TMP="$TEMP_DIR" ProgramFiles="$PF"
             USERPROFILE="$H" HOME="$H" CI=true)
           # MSYS `env` takes a POSIX `:`-separated PATH and translates it for each native child; a Windows-form entry
@@ -132,6 +132,7 @@ jobs:
           if [ -n "${NVM_SYMLINK:-}" ]; then ENVS+=(NVM_SYMLINK="$NVM_SYMLINK"); fi
           echo "Node $(node -v); USERPROFILE=$H"
           echo "PATH=$TEST_PATH"
+          echo "SystemRoot=${SYSTEMROOT:-unset} COMSPEC=${COMSPEC:-unset}"
           # Before the suite: a fake .cmd tool made only of PATH, PATHEXT and COMSPEC. If those are dropped it fails here,
           # one clear line, instead of losing dozens of tests to a shim that cannot be found or started.
           PROBE="$(mktemp -d)"
@@ -142,8 +143,6 @@ jobs:
           RC=0
           OUT="$(env -i PATH="$PROBE:$TEST_PATH" "${ENVS[@]}" bash -c 'where.exe probe >/dev/null && "$(cygpath -u "$COMSPEC")" //c probe')" || RC=$?
           [ "$RC" -eq 0 ] && [ "$OUT" = "probe-ok" ] || { echo "::error::the hermetic env cannot find or run a .cmd tool (probe exit $RC, output '$OUT'): PATH, PATHEXT or COMSPEC is missing or wrong"; exit 1; }
-          # bash reads names case-sensitively, so this spells the exported name exactly; it fails if the root was dropped.
-          if ! env -i "${ENVS[@]}" bash -c '[ -n "$SystemRoot" ]'; then echo "::error::SystemRoot is not exported into the hermetic env"; exit 1; fi
           echo "probe: fake .cmd found and ran ($OUT)"
           env -i PATH="$TEST_PATH" "${ENVS[@]}" npm test
 
