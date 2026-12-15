@@ -9,8 +9,9 @@ import { doctor } from '../scripts/lib/doctor.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 
 const ORG = 'C:\\Program Files\\ClaudeCode\\claude.exe';
-const HOME = 'C:\\Users\\dev';
-const LOCAL = 'C:\\Users\\dev\\.local\\bin\\claude.exe';
+const HOME = 'C:\\Profiles\\employee';
+const LOCAL = path.win32.join(HOME, '.local', 'bin', 'claude.exe');
+const OLD_LOCAL = path.win32.join(HOME, '.local', 'bin', 'old', 'claude.exe');
 const MANAGED = 'C:\\Program Files\\ClaudeCode\\managed-settings.json';
 const ORG_DETAIL = '2.1.345, yours: managed by your organization (system install); lean keeps managing ~/.claude';
 
@@ -49,7 +50,7 @@ test('#878: a lean record survives a managed -> native switch at the same path, 
   const local = LOCAL;
   const q = (argv) => (/where\.exe$/i.test(argv[0]) ? { ok: true, out: `${local}\r\n` } : { ok: true, out: '2.1.345 (Claude Code)\r\n' });
   const files = new Set([local]);
-  const run = (saved) => detectHarnesses({ home: 'C:\\Users\\dev', platform: 'win32', env: {}, q, exists: (f) => files.has(f), state: saved, system: true }).claude;
+  const run = (saved) => detectHarnesses({ home: HOME, platform: 'win32', env: {}, q, exists: (f) => files.has(f), state: saved, system: true }).claude;
   const lean = { owner: 'lean', source: 'managed', path: local, version: '2.1.345' };
   const switched = run({ claude: lean });
   assert.equal(switched.source, 'native');
@@ -58,7 +59,7 @@ test('#878: a lean record survives a managed -> native switch at the same path, 
   // A native record switched the other way keeps it too.
   assert.equal(run({ claude: { owner: 'lean', source: 'native', path: local } }).owner, 'lean');
   // Another path is not the same copy.
-  assert.equal(run({ claude: { ...lean, path: 'C:\\Users\\dev\\.local\\bin\\old\\claude.exe' } }).owner, 'yours');
+  assert.equal(run({ claude: { ...lean, path: OLD_LOCAL } }).owner, 'yours');
   // A different source is still a different copy (unchanged).
   assert.equal(run({ claude: { ...lean, source: 'npm' } }).owner, 'yours');
 });
