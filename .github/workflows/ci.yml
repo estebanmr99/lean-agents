@@ -88,7 +88,7 @@ jobs:
           node-version: 22
       - run: npm ci
       # Hermetic on Node 22 (#811): only PATH, a fresh HOME and NVM_DIR reach the run, so a host tool or config can never
-      # decide the result. Windows stays as it was: `env -i` drops PATHEXT and COMSPEC there (follow-up issue).
+      # decide the result.
       - name: Hermetic test run (Node 22)
         if: matrix.os != 'windows-latest'
         shell: bash
@@ -100,8 +100,51 @@ jobs:
           if command -v pwsh >/dev/null 2>&1; then PWSH_BIN=":$(dirname "$(command -v pwsh)")"; fi
           echo "Node $(node -v); HOME=$H"
           env -i PATH="$NODE_BIN:/usr/bin:/bin$PWSH_BIN" HOME="$H" NVM_DIR="$H/.nvm" CI=true npm test
-      - if: matrix.os == 'windows-latest'
-        run: npm test
+      # Hermetic on Windows too (#851): `env -i` there needs the variables Windows itself reads. PATHEXT finds .cmd/.exe
+      # shims, COMSPEC starts a shell, SystemRoot/SystemDrive/ProgramFiles/TEMP/USERPROFILE are what those processes read.
+      # A throwaway USERPROFILE and HOME keep host config out.
+      - name: Hermetic test run (Node 22)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          H="$(cygpath -w "$(mktemp -d)")"
+          # COMSPEC/SYSTEMROOT/SystemDrive are already Windows paths in Git Bash; RUNNER_TEMP arrives as a POSIX one.
+          TEMP_DIR="$(cygpath -w "$RUNNER_TEMP")"
+          # gitBashPath() finds Git Bash under ProgramFiles, and a Windows-only engine test asserts it on this runner.
+          PF="$(cygpath -w "${ProgramFiles:-C:\\Program Files}")"
+          # Windows env is case-insensitive, so one spelling of the root is enough for both names the engine reads; the
+          # engine only trusts a drive-letter value, so it goes in as a Windows path, never empty.
+          SYS_U="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")"
+          # PATH is not in here: the probe and the suite each pass their own, so `env -i` gets exactly one.
+          ENVS=("PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
+            SystemRoot="${SYSTEMROOT:-C:\\Windows}" COMSPEC="${COMSPEC:-$SYS_U/System32/cmd.exe}"
+            SystemDrive="$SYSTEMDRIVE" TEMP="$TEMP_DIR" TMP="$TEMP_DIR" ProgramFiles="$PF"
+            USERPROFILE="$H" HOME="$H" CI=true)
+          # MSYS `env` takes a POSIX `:`-separated PATH and translates it for each native child; a Windows-form entry
+          # would be split at every `:` after the drive letter. npm/git/bash are scripts, so their dirs come first.
+          NPM_BIN="$(cygpath -u "$(dirname "$(command -v npm)")")"
+          GIT_CMD_BIN="$(cygpath -u "$(dirname "$(command -v git)")")"
+          # pwsh and powershell.exe need their folders too: the tests that need them would skip without them.
+          PS_BIN_DIR="$(dirname "$(cygpath -u "$(command -v pwsh)")")"
+          TEST_PATH="$NPM_BIN:$GIT_CMD_BIN:/usr/bin:/bin:$PS_BIN_DIR:$SYS_U/System32:$SYS_U:$SYS_U/System32/Wbem:$SYS_U/System32/WindowsPowerShell/v1.0"
+          # nvm-windows keeps Node under %NVM_HOME%; without these a test that reads the host's Node install would see none.
+          if [ -n "${NVM_HOME:-}" ]; then ENVS+=(NVM_HOME="$NVM_HOME"); fi
+          if [ -n "${NVM_SYMLINK:-}" ]; then ENVS+=(NVM_SYMLINK="$NVM_SYMLINK"); fi
+          echo "Node $(node -v); USERPROFILE=$H"
+          echo "PATH=$TEST_PATH"
+          echo "SystemRoot=${SYSTEMROOT:-unset} COMSPEC=${COMSPEC:-unset}"
+          # Before the suite: a fake .cmd tool made only of PATH, PATHEXT and COMSPEC. If those are dropped it fails here,
+          # one clear line, instead of losing dozens of tests to a shim that cannot be found or started.
+          PROBE="$(mktemp -d)"
+          printf '@echo off\r\necho probe-ok\r\n' > "$PROBE/probe.cmd"
+          # A bare `probe` (no extension) run through COMSPEC, not a hardcoded cmd: exactly how npm finds and runs a shim.
+          # `|| RC=$?` keeps the diagnostic reachable: bash runs this step under -e, so a bare assignment would exit first.
+          # The probe starts bash only through PATH (as a shim would), so a broken TEST_PATH fails here by itself.
+          RC=0
+          OUT="$(env -i PATH="$PROBE:$TEST_PATH" "${ENVS[@]}" bash -c 'where.exe probe >/dev/null && "$(cygpath -u "$COMSPEC")" //c probe')" || RC=$?
+          [ "$RC" -eq 0 ] && [ "$OUT" = "probe-ok" ] || { echo "::error::the hermetic env cannot find or run a .cmd tool (probe exit $RC, output '$OUT'): PATH, PATHEXT or COMSPEC is missing or wrong"; exit 1; }
+          echo "probe: fake .cmd found and ran ($OUT)"
+          env -i PATH="$TEST_PATH" "${ENVS[@]}" npm test
 
   release-build:
     name: release-build
