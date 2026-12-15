@@ -126,6 +126,10 @@ jobs:
           if [ -n "${NVM_SYMLINK:-}" ]; then ENVS+=(NVM_SYMLINK="$NVM_SYMLINK"); fi
           echo "Node $(node -v); USERPROFILE=$H"
           echo "PATH=$TEST_PATH"
+          echo "--- diag: find cmd"; command -v cmd; which cmd 2>/dev/null; ls "$SYSTEMROOT/System32/cmd.exe" 2>&1; env | grep -i '^PATHEXT\|^COMSPEC'
+          echo "--- diag: env -i with System32 only"; env -i PATH="$SYSTEMROOT\\System32" "${ENVS[@]}" cmd //c echo hi 2>&1; echo "diag1 rc=$?"
+          echo "--- diag: env -i with the full test PATH"; env -i PATH="$TEST_PATH" "${ENVS[@]}" cmd //c echo hi 2>&1; echo "diag2 rc=$?"
+          echo "--- diag: env -i with the full test PATH, slash form"; env -i PATH="$(cygpath -u "$SYSTEMROOT")\\System32" "${ENVS[@]}" cmd //c echo hi 2>&1; echo "diag3 rc=$?"
           # Before the suite: a fake .cmd tool made only of PATH, PATHEXT and COMSPEC. If those are dropped it fails here,
           # one clear line, instead of losing dozens of tests to a shim that cannot be found or started.
           PROBE="$(cygpath -w "$(mktemp -d)")"
