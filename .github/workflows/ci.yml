@@ -98,8 +98,15 @@ jobs:
           # pwsh sits outside /usr/bin on macOS; without it the tests that need it skip even though CI requires them.
           PWSH_BIN=""
           if command -v pwsh >/dev/null 2>&1; then PWSH_BIN=":$(dirname "$(command -v pwsh)")"; fi
+          # #868: a test that reaches the real Node prefix fails here with EACCES instead of passing on a machine where it
+          # happened to work. Node and the npm global prefix go read-only, and npm keeps its cache and logs in a writable
+          # temp dir, so only a test that ignores hermeticEnv can still write outside $H.
+          PREFIX="$(npm prefix -g)"
+          chmod -R a-w "$H" "$NODE_BIN" "$PREFIX"
+          CACHE="$(mktemp -d)"
           echo "Node $(node -v); HOME=$H"
-          env -i PATH="$NODE_BIN:/usr/bin:/bin$PWSH_BIN" HOME="$H" NVM_DIR="$H/.nvm" CI=true npm test
+          env -i PATH="$NODE_BIN:/usr/bin:/bin$PWSH_BIN" HOME="$H" NVM_DIR="$H/.nvm" \
+            npm_config_cache="$CACHE/npm" npm_config_logs_dir="$CACHE/logs" CI=true npm test
       # Hermetic on Windows too (#851): `env -i` there needs the variables Windows itself reads. PATHEXT finds .cmd/.exe
       # shims, COMSPEC starts a shell, SystemRoot/SystemDrive/ProgramFiles/TEMP/USERPROFILE are what those processes read.
       # A throwaway USERPROFILE and HOME keep host config out.

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
@@ -42,7 +43,7 @@ for (const [doc, readme] of [['docs/team-rollout.md', 'README.md'], ['docs/team-
 }
 
 test('every README flag appears in --help', () => {
-  const help = execFileSync(process.execPath, [join(ROOT, 'scripts', 'lean.mjs'), '--home', mkdtempSync(join(tmpdir(), 'lean-help-')), '--help'], { encoding: 'utf8' });
+  const help = execFileSync(process.execPath, [join(ROOT, 'scripts', 'lean.mjs'), '--home', mkdtempSync(join(tmpdir(), 'lean-help-')), '--help'], { encoding: 'utf8', env: hermeticEnv(tempRoot()) });
   const inHelp = (flag) => new RegExp(`(?<![\\w-])${flag}(?![\\w-])`).test(help);
   // Not engine flags: the diagnostic ones (`--help`, `--home`, `--preset`), out-of-scope features the READMEs
   // list as unsupported (`--adopt`, `--migrate`, `--everything`), the bench fixture `--quick` and the id the

@@ -8,22 +8,23 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, tilde } from '../scripts/lib/fsops.mjs';
 import { run } from '../scripts/lib/system.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const LEAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lean.mjs');
 const posix = process.platform !== 'win32';
 
-// A temp HOME and a bin dir whose stubs write to stderr (A1). `claude` and `npx` fail when bin/fail exists (the engine passes children no custom env).
+// A temp HOME and a bin dir whose stubs write to stderr (A1). `claude` and `npx` fail when bin/fail exists (the engine passes children no custom env). `npm` is stubbed too, so the context-mode install step never runs the real npm.
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-quiet-'));
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
-  for (const name of ['claude', 'rtk', 'npx']) {
+  for (const name of ['claude', 'rtk', 'npx', 'npm']) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "stub-stderr-${name} $*" >&2\necho "stub-stdout-${name}"\n[ -e "$(dirname "$0")/fail" ] && [ "${name}" != rtk ] && exit 3\nexit 0\n`, { mode: 0o755 });
   }
   return { home, bin };
 }
 const lean = (s, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--agents', 'claude', '--tools', 'context-mode,caveman', ...args], {
-  encoding: 'utf8', timeout: 60000, env: { ...process.env, PATH: `${s.bin}${path.delimiter}${process.env.PATH}`, ...env },
+  encoding: 'utf8', timeout: 60000, env: { ...hermeticEnv(s.home, { PATH: s.bin }), ...env },
 });
 const logOf = (s) => { const d = path.join(s.home, '.config', 'lean-agents', 'logs'); return fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join(''); };
 
@@ -147,7 +148,7 @@ test('#489: rtk init gets no stdin either', { skip: !posix }, async () => {
   fs.writeFileSync(path.join(dir, 'w.mjs'), `import { run } from ${JSON.stringify(new URL(`file://${sys}`).href)};
 process.exit(run(['rtk', 'init', '-g', '--opencode'], { log() {} }) ? 0 : 1);`);
   const { spawn } = await import('node:child_process');
-  const child = spawn(process.execPath, [path.join(dir, 'w.mjs')], { stdio: ['pipe', 'ignore', 'inherit'], env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+  const child = spawn(process.execPath, [path.join(dir, 'w.mjs')], { stdio: ['pipe', 'ignore', 'inherit'], env: hermeticEnv(tempRoot(), { PATH: dir }) });
   const code = await new Promise((res) => {
     const t = setTimeout(() => { child.kill(); res('timeout'); }, 15000);
     child.on('exit', (c) => { clearTimeout(t); res(c); });

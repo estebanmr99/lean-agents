@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PINS } from '../scripts/lib/pins.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const LEAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lean.mjs');
 
@@ -24,7 +25,7 @@ function sandbox() {
 // The timeout only catches a hang: a run takes ~2 s alone but passed 60 s under the parallel suite on Windows.
 const lean = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--agents', 'claude', '--tools', 'caveman', '--no-core', '--no-bun', '--no-gh', ...args], {
   encoding: 'utf8', timeout: 180000,
-  env: { ...process.env, PATH: [s.bin, path.dirname(process.execPath)].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath },
+  env: hermeticEnv(tempRoot(), { PATH: s.bin, LEAN_AGENTS_NODE: process.execPath }),
 });
 const pins = (s) => JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'lean-agents', 'state.json'), 'utf8')).pins;
 

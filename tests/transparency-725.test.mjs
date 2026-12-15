@@ -10,6 +10,7 @@ import { doctor } from '../scripts/lib/doctor.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 import { renderSummary } from '../scripts/lib/summary-html.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -18,7 +19,7 @@ const tmp = (t) => {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   return home;
 };
-const lean = (home, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', input: '', env: { ...process.env, HOME: home, ...env } });
+const lean = (home, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', input: '', env: hermeticEnv(home, env) });
 const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -55,7 +56,7 @@ test('--doctor --no-mcp reaches doctor: a stub claude never gets `mcp list`', { 
   fs.mkdirSync(bin);
   const log = path.join(home, 'argv.log');
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "$@" >> "${log}"\necho 2.0.0\n`, { mode: 0o755 });
-  const r = lean(home, ['--doctor', '--no-mcp'], { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  const r = lean(home, ['--doctor', '--no-mcp'], { PATH: bin });
   assert.doesNotMatch(r.stderr, /unknown option/);
   const argv = fs.readFileSync(log, 'utf8');
   assert.match(argv, /--version/);

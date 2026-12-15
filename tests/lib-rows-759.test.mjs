@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { duplicateMcp, clients, treeSha } from '../scripts/lib/inventory.mjs';
 import { staleLeftovers } from '../scripts/lib/leftovers.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const tempHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-759-'));
@@ -77,7 +78,7 @@ test('lean-team roster: install and uninstall resolve team.json in the same dir 
   try {
     const run = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, LEAN_AGENTS_NODE: process.execPath },
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: xdg, LEAN_AGENTS_NODE: process.execPath }),
     });
     const base = ['--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--agents', 'claude', '--tools', 'lean-team'];
     // envDir accepts an outside XDG_CONFIG_HOME here (HOME=home makes it the real home), so configHome would put the

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bunPathCommand } from '../scripts/lib/system.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-uninstall-dry-run-')));
@@ -37,7 +38,7 @@ test('--uninstall --dry-run lists undo for bun-path and jq and leaves state.json
   const res = spawnSync(
     process.execPath,
     [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--uninstall', '--dry-run', '--no-exec'],
-    { encoding: 'utf8', env: { ...process.env, HOME: home } }
+    { encoding: 'utf8', env: hermeticEnv(home) }
   );
 
   assert.equal(res.status, 0, res.stdout + res.stderr);

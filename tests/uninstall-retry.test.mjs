@@ -6,12 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-uninstall-')));
 const lean = (home, args, exec = false) => {
-  const env = { PATH: process.env.PATH, HOME: home };
-  if (process.env.NVM_DIR) env.NVM_DIR = process.env.NVM_DIR;
+  const env = hermeticEnv(home);
   return spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...(exec ? [] : ['--no-exec']), '--yes', ...args], { encoding: 'utf8', env });
 };
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');

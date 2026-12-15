@@ -7,12 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Spread the real environment (Windows needs SystemRoot and COMSPEC), then point every home at the temp dir.
 const lean = (home, ...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
   encoding: 'utf8',
-  env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config') },
+  env: hermeticEnv(home, { USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config') }),
 });
 // --json --dry-run prints the choices the run would use, so a test sees agents and tools without writing them.
 const planned = (home, ...args) => {

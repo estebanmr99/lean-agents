@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { renderSummary, canOpen } from '../scripts/lib/summary-html.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const lean = path.join(import.meta.dirname, '..', 'scripts', 'lean.mjs');
 
@@ -31,7 +32,11 @@ test('canOpen: never under CI, --json, a dry run or without a terminal', () => {
 test('install writes summary.html in the state dir; --uninstall removes it', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-summary-'));
   try {
-    const run = (...a) => spawnSync(process.execPath, [lean, '--home', home, '--yes', '--no-exec', ...a], { encoding: 'utf8', input: '' });
+    const run = (...a) => spawnSync(process.execPath, [lean, '--home', home, '--yes', '--no-exec', ...a], {
+      encoding: 'utf8',
+      input: '',
+      env: hermeticEnv(tempRoot()),
+    });
     const r = run('--agents', 'claude', '--tools', 'caveman', '--privacy', 'standard', '--lang', 'en');
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const file = path.join(home, '.config', 'lean-agents', 'summary.html');

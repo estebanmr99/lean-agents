@@ -7,11 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-699-'));
-const engine = (home, args) => spawnSync(process.execPath, [ENGINE, '--home', home, ...args], { encoding: 'utf8' });
+const engine = (home, args) => spawnSync(process.execPath, [ENGINE, '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(tempRoot()) });
 const install = (home) => {
   const r = engine(home, ['--no-exec', '--yes', '--agents', 'claude']);
   assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -6,10 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
-const lean = (home, args) => spawnSync(process.execPath, [LEAN, '--home', home, '--no-exec', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: home } });
+const lean = (home, args) => spawnSync(process.execPath, [LEAN, '--home', home, '--no-exec', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: hermeticEnv(home) });
 
 test('--dry-run --json without --yes exits 0 and prints JSON', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-dry-json-'));

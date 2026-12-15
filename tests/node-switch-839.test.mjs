@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PINS } from '../scripts/lib/pins.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -45,7 +46,7 @@ function nodeSwitch() {
     commands: [{ tool: 'context-mode', desc: 'install context-mode on Node 24.11.0', ok: true, owner: 'lean', env: { OLD_NODE_ENV: '1' },
       undo: [[nodes['24.11.0'].node, path.join(nodes['24.11.0'].modules, 'npm', 'bin', 'npm-cli.js'), 'uninstall', '-g', '--prefix', nodes['24.11.0'].dir, 'context-mode']] }],
   }));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), NVM_DIR: nvmDir, npm_config_prefix: path.join(home, '.npm-global'), NPM_CONFIG_PREFIX: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: `${bin}${path.delimiter}/usr/bin${path.delimiter}/bin` };
+  const env = hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), NVM_DIR: nvmDir, npm_config_prefix: path.join(home, '.npm-global'), NPM_CONFIG_PREFIX: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: bin });
   const res = spawnSync(process.execPath, [LEAN, '--home', home, '--update', '--yes', '--verbose', '--node', '24.15.0'], { cwd: ROOT, encoding: 'utf8', env });
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   return { res, state, nodes };

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { which } from '../scripts/lib/system.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -24,14 +25,11 @@ function withTempHome(fn) {
 function runLean(home, args, extraEnv = {}) {
   const emptyBin = path.join(home, 'empty-bin');
   fs.mkdirSync(emptyBin, { recursive: true });
-  const env = {
-    ...process.env,
-    HOME: home,
-    USERPROFILE: home,
+  const env = hermeticEnv(home, {
     XDG_CONFIG_HOME: path.join(home, '.config'),
-    PATH: `${emptyBin}${path.delimiter}${path.dirname(process.execPath)}`,
+    PATH: emptyBin,
     ...extraEnv,
-  };
+  });
   return spawnSync(process.execPath, [LEAN, '--home', home, ...args], { cwd: ROOT, encoding: 'utf8', env });
 }
 
@@ -61,7 +59,7 @@ test('--install-harness antigravity --antigravity-ide --yes plans antigravity an
 
     const hostHasIde = fs.existsSync('/Applications/Antigravity IDE.app');
     if (process.platform === 'darwin' && !hostHasIde && which('brew')) {
-      const execDry = runLean(home, ['--dry-run', '--json', '--yes', '--install-harness', 'antigravity', '--antigravity-ide'], { PATH: process.env.PATH });
+      const execDry = runLean(home, ['--dry-run', '--json', '--yes', '--install-harness', 'antigravity', '--antigravity-ide'], { PATH: path.dirname(which('brew')) });
       assert.equal(execDry.status, 0, execDry.stderr || execDry.stdout);
       const execPlan = JSON.parse(execDry.stdout);
       assert.ok(execPlan.commands.some((c) => c.desc === 'install the Antigravity IDE app'), 'IDE install step planned');

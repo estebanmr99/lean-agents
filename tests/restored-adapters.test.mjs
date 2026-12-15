@@ -13,6 +13,7 @@ import { dcpHealthRow, doctor } from '../scripts/lib/doctor.mjs';
 import { plan } from '../scripts/lib/fsops.mjs';
 import { loadCore } from '../scripts/lib/render.mjs';
 import { PINS, npmSpec } from '../scripts/lib/pins.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -53,13 +54,7 @@ function runEngine(home, args) {
     ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', '--no-exec', ...args,
   ], {
     encoding: 'utf8',
-    env: {
-      PATH: process.env.PATH,
-      HOME: home,
-      USERPROFILE: home,
-      NVM_DIR: path.join(home, 'nvm'),
-      LEAN_AGENTS_NODE: process.versions.node,
-    },
+    env: hermeticEnv(home, { LEAN_AGENTS_NODE: process.versions.node }),
   });
 }
 
@@ -186,7 +181,7 @@ test('OpenCode undo allows an XDG_CONFIG_HOME root outside the isolated home', (
   const before = snapshot(realHome);
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', wrapper, script, vendor], {
     encoding: 'utf8',
-    env: { HOME: realHome, USERPROFILE: realHome, UNDO_SOURCE: script, XDG_CONFIG_HOME: xdg },
+    env: hermeticEnv(fs.mkdtempSync(path.join(os.tmpdir(), 'lean-env-')), { HOME: realHome, USERPROFILE: realHome, UNDO_SOURCE: script, XDG_CONFIG_HOME: xdg }),
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(snapshot(realHome), before, 'the undo touched the real HOME');

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rtkInstaller } from './helpers/fake-tools.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +27,7 @@ const fakeNpm = (dir) => {
 // real one. Nothing else inherited: a real rtk, and on this machine a Node folder that answers for context-mode.
 // An engine child resolves a bare `rtk` with the PATH it started with, not the plan's, so the target folder is there from the
 // start: anything the manager writes is what `rtk init` runs.
-const sandboxPath = (pm, rtkBin, home) => [...new Set([pm, rtkBin, path.dirname(process.execPath), ...SYSTEM, path.join(home, '.npm-global', 'bin')])].join(path.delimiter);
+const sandboxPath = (pm, rtkBin) => [pm, rtkBin].join(path.delimiter);
 
 // A sandbox PATH: a fake package manager (brew, winget on Windows) that creates an rtk stub, a fake `ps` that lists no OpenCode
 // process, this Node. No rtk is visible until the stub "installs" one, and that copy answers every later step.
@@ -42,7 +43,7 @@ function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
       : (WIN ? '@echo 2.1.332 (Claude Code)\r\n' : '#!/bin/sh\necho "2.1.332 (Claude Code)"\n'), { mode: 0o755 });
   }
   // HOME, nvm and npm all inside the sandbox: a real global install must never come from, or land in, the user's prefix.
-  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: sandboxPath(bin, rtkBin, home), NVM_HOME: '', NVM_DIR: '', OPENCODE: '' };
+  const env = hermeticEnv(home, { npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: [sandboxPath(bin, rtkBin), path.join(home, '.npm-global', 'bin')].join(path.delimiter), NVM_HOME: '', NVM_DIR: '', OPENCODE: '' });
   const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });
   const state = () => JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
   const args = ['--agents', 'claude', '--tools', 'rtk', '--no-gh', '--no-bun', '--profile', 'none'];

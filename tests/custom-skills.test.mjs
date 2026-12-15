@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -28,7 +29,7 @@ const writeRaw = (file, text) => {
 };
 // A plain engine run: full env minus the real HOME, and no npx or claude on PATH (--no-exec, --dry-run in every plan).
 function lean(h, args) {
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config') };
+  const env = hermeticEnv(h, { XDG_CONFIG_HOME: path.join(h, '.config') });
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env });
 }
 const loader = () => import('../scripts/lib/custom-mcp.mjs');
@@ -203,20 +204,19 @@ const stubNpx = (h) => {
   // goes in the script. Windows gets a .cmd launcher instead.
   if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'npx.cmd'), `@"${process.execPath}" "${path.join(bin, 'stub.mjs')}" %*\r\n`);
   else fs.writeFileSync(path.join(bin, 'npx'), `#!${process.execPath} ${path.join(bin, 'stub.mjs')}\n`, { mode: 0o755 });
-  // Windows: no inherited PATH (a .cmd is found through PATHEXT), and SystemRoot is needed to start a program at all.
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config') };
+  // Windows: the hermetic PATH plus the stub bin in front (a .cmd is found through PATHEXT), and SystemRoot is needed
+  // to start a program at all.
   if (process.platform === 'win32') {
-    for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH') delete env[k];
     const SystemRoot = process.env.SystemRoot || 'C:\\Windows';
     return {
       log,
-      env: { ...env, PATH: `${bin}${path.delimiter}${path.join(SystemRoot, 'System32')}`, PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', SystemRoot },
+      env: hermeticEnv(h, { XDG_CONFIG_HOME: path.join(h, '.config'), PATH: `${bin}${path.delimiter}${path.join(SystemRoot, 'System32')}`, PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', SystemRoot }),
       calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)) : []),
     };
   }
   return {
     log,
-    env: { ...env, PATH: `${bin}${path.delimiter}/usr/bin:/bin` },
+    env: hermeticEnv(h, { XDG_CONFIG_HOME: path.join(h, '.config'), PATH: bin }),
     // What the stub was asked, one word list per call.
     calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)) : []),
   };

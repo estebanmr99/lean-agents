@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,9 +46,8 @@ const userFiles = (home) => ({
 });
 
 // Only PATH, NVM_DIR and HOME reach the engine; LEAN_AGENTS_NODE stops the host Node from deciding the Context Mode plan.
-const env = { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR, LEAN_AGENTS_NODE: TOOL_NODE };
 const lean = (home, args) => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...env, HOME: home } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE }) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 };
 
@@ -59,6 +59,8 @@ function snapshot(root) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       const rel = path.relative(root, p).split(path.sep).join('/');
+      // #868: the hermetic env helper keeps its node shim in <HOME>/.hermetic; it is not part of what lean wrote.
+      if (rel === '.hermetic' || rel.startsWith('.hermetic/')) continue;
       if (/^\.config\/lean-agents\/state\.uninstalled-.*\.json$/.test(rel)) continue;
       if (e.isDirectory()) { dirs.push(rel); walk(p); }
       else files[rel] = fs.readFileSync(p).toString('base64');
