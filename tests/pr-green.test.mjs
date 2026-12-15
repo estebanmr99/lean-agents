@@ -130,6 +130,73 @@ test('pr-green: a green set with job details still exits 0', { skip: win32 }, (t
   }
 });
 
+// #869: a run cancelled before its matrix expanded (no runner, no steps) is ignored when a newer run of
+// the same workflow on the head passed all of its checks. Run 100 is the stale ci.yml run, 101 the newer.
+const wf = { workflow: 'CI' };
+const attempt = (run, name, bucket, runner_name = '', steps = []) => ({
+  ...check(name, bucket),
+  ...wf,
+  link: `https://example.invalid/runs/${run}/job/${run}1`,
+  runner_name,
+  steps,
+});
+
+test('pr-green: a no-runner cancel from a superseded run is ignored', () => {
+  const v = judge([
+    attempt(100, 'real-macos-part', 'cancel'),
+    attempt(100, 'real-windows-part', 'cancel'),
+    attempt(101, 'real-macos-part (opencode)', 'pass'),
+    attempt(101, 'real-windows-part (opencode)', 'pass'),
+    attempt(101, 'real-macos', 'pass'),
+  ]);
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.noRunner, []);
+  assert.deepEqual(v.failures, []);
+  assert.deepEqual(v.superseded, ['real-macos-part', 'real-windows-part']);
+  assert.deepEqual(report(v, 5), [
+    '::warning::superseded: real-macos-part (a newer run of the same workflow passed)',
+    '::warning::superseded: real-windows-part (a newer run of the same workflow passed)',
+    '5 check(s) green',
+  ]);
+});
+
+test('pr-green: a no-runner cancel without a newer run still fails', () => {
+  const v = judge([attempt(100, 'real-macos-part', 'cancel'), attempt(100, 'real-macos', 'pass')]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.superseded, []);
+  assert.deepEqual(report(v, 2), ['not green: real-macos-part cancelled, no runner (steps=0) https://example.invalid/runs/100/job/1001']);
+});
+
+test('pr-green: a no-runner cancel next to a newer run with a failure still fails', () => {
+  const v = judge([
+    attempt(100, 'real-macos-part', 'cancel'),
+    attempt(101, 'real-macos-part (opencode)', 'pass'),
+    attempt(101, 'real-macos', 'fail'),
+  ]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.superseded, []);
+  assert.match(report(v, 3).join('\n'), /not green: real-macos-part cancelled, no runner \(steps=0\)/);
+});
+
+test('pr-green: a cancelled check that ran steps is not superseded', () => {
+  const v = judge([
+    attempt(100, 'real-macos-part', 'cancel', 'GitHub Actions 1', [{ name: 'Set up job' }]),
+    attempt(101, 'real-macos-part (opencode)', 'pass'),
+  ]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.superseded, []);
+  assert.deepEqual(report(v, 2), ['not green: real-macos-part (cancel)']);
+});
+
+test('pr-green: a newer run of another workflow does not supersede', () => {
+  const v = judge([
+    attempt(100, 'real-macos-part', 'cancel'),
+    { ...attempt(101, 'codeql', 'pass'), workflow: 'CodeQL' },
+  ]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.superseded, []);
+});
+
 test('pr-green: usage errors exit 2', () => {
   const r = cli([]);
   assert.equal(r.status, 2);
@@ -293,6 +360,15 @@ test('pr-green --wait: a cancelled job with no runner exits 1 at once', { skip: 
   assert.equal(r.status, 1);
   assert.equal(r.calls, 1);
   assert.match(r.stdout, /not green: render cancelled, no runner \(steps=0\) https:\/\/example\.invalid\/runs\/1\/job\/76/);
+});
+
+test('pr-green: a superseded no-runner cancel exits 0 through gh, without a job lookup', { skip: win32 }, (t) => {
+  const posted = attempt(100, 'real-macos-part', 'cancel');
+  const r = withJobGh(t, [json([posted, attempt(101, 'real-macos-part (opencode)', 'pass'), attempt(101, 'real-macos', 'pass')])]);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /::warning::superseded: real-macos-part/);
+  assert.match(r.stdout, /3 check\(s\) green/);
+  assert.doesNotMatch(r.stdout, /no runner/);
 });
 
 test('pr-green --wait: pending then green exits 0 after more than one poll', { skip: win32 }, (t) => {
