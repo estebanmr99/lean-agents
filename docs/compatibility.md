@@ -17,7 +17,7 @@ What lean-agents configures per agent, how, and when each command or key was las
 | Playwright MCP (`--tools playwright-mcp`, #777, 2026-12-11) | `claude mcp add --scope user`: `npx -y @playwright/mcp@0.0.86 --headless` | `mcp.servers`, same command | `~/.gemini/config/mcp_config.json`, same command. `--headless` because a browser on a machine that also has a desktop should not open a window per agent ([README](https://github.com/microsoft/playwright-mcp): "run browser in headless mode, headed by default") |
 | Playwright MCP on Cursor / VS Code chat (`--tools playwright-mcp`, #777) | ➖ | ➖ | ➖ (Cursor: `~/.cursor/mcp.json` and VS Code chat: `~/.copilot/mcp-config.json`, entry unchanged from 2.6.0; Cursor phase 2 **VERIFY**) |
 | Caveman | `npx skills add … -a claude-code -g` | `npx skills add … -a opencode -g` | `npx skills add … -a antigravity-cli -g` (partial) |
-| Copilot usage | ➖ (OpenCode only) | `plugins/lean-copilot-usage/tui.js` (auto-discovered, `gh` direct execFile on Windows) | ➖ |
+| Copilot usage | ➖ (OpenCode only) | `plugins/lean-copilot-usage/tui.js` (auto-discovered, `gh` direct execFile on Windows; calls api.github.com with your `gh` login, not blocked by `--outbound off`, #871) | ➖ |
 | Ponytail | plugin `ponytail@ponytail` | `plugins` entry | ➖ |
 | i-have-adhd | plugin `i-have-adhd@i-have-adhd` + flag | vendor checkout + loader + flag | `npx skills add … -a antigravity-cli -g` (partial) |
 | Compaction | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80` | `compaction.auto` + `compaction.buffer`, optional DCP (`plugins` entry in `opencode.jsonc` only) | ➖ |

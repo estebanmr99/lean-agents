@@ -136,7 +136,7 @@ flowchart LR
 - `playwright-mcp` (opcional): el servidor MCP de Playwright, para agentes sin shell (chat de VS Code, Cursor). La misma entrada que antes, con su propio nombre de herramienta.
 - `playwright-extension` (opcional): tu Chrome con sesión iniciada mediante la Playwright Extension. Claude Code y Antigravity reciben la CLI de Playwright y su skill y se conectan con `playwright-cli attach` en modo extensión; OpenCode 2, el chat de VS Code y Cursor reciben el servidor MCP en modo extensión (ver [docs/browser-extension.md](docs/browser-extension.md)).
 - `caveman`: skills de respuestas breves y comprimidas en tokens.
-- `copilot-usage`: medidor de créditos de GitHub Copilot en la barra lateral de la TUI de OpenCode 2 y `/copilot-usage` (además `npx lean-agents --usage`, una llamada a `gh`, cero tokens de LLM).
+- `copilot-usage`: medidor de créditos de GitHub Copilot en la barra lateral de la TUI de OpenCode 2 y `/copilot-usage` (además `npx lean-agents --usage`, una llamada a `gh`, cero tokens de LLM). Llama a api.github.com con tu sesión de `gh`; `--outbound off` no lo bloquea.
 - `ponytail` (experimental, sin prueba real en CI para cada agente; no entra en `--all-tools`): plugin de programación "arreglar primero" para Claude Code y OpenCode 2; `--ponytail-mode lite|full|ultra|off` fija su modo por defecto (por defecto: `lite`).
 - `i-have-adhd` (experimental, sin prueba real en CI; no entra en `--all-tools`): respuestas cortas y fáciles de escanear (Claude Code, OpenCode 2, Antigravity, VS Code Copilot, Cursor); encima de Caveman en cada respuesta salvo con `--no-adhd-always`.
 - `dcp`: Dynamic Context Pruning para OpenCode 2 (poda salida vieja de herramientas durante la sesión; se omite sin `opencode-v2`).
