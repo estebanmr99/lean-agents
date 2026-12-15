@@ -5,11 +5,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { gitBashPath } from '../../scripts/lib/terminals.mjs';
 
 const WIN = process.platform === 'win32';
+// On Windows a bare `bash` must be Git Bash, not System32's WSL launcher, so Git's own bin dir goes before System32.
+const GIT_BIN = WIN && gitBashPath() ? path.dirname(gitBashPath()) : null;
 
-// The process env Windows needs to start a child at all, and nothing else.
-const winKeep = ['PATHEXT', 'COMSPEC', 'SYSTEMROOT', 'TEMP', 'TMP'];
+// The process env Windows needs to start a child at all, plus ProgramFiles so the engine's gitBashPath() finds Git Bash.
+const winKeep = ['PATHEXT', 'COMSPEC', 'SYSTEMROOT', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramFiles(x86)'];
 
 // The `node` a run gets: a script that execs this binary, never a link. A link resolves to the real folder, whose global
 // modules the run would load, and older Node versions resolve it differently from newer ones.
@@ -29,7 +32,7 @@ export function hermeticEnv(root, extra = {}) {
   const bin = path.join(dir, 'bin');
   nodeShim(bin);
   const env = {
-    PATH: [bin, ...(WIN ? (process.env.SystemRoot ? [path.join(process.env.SystemRoot, 'System32')] : []) : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(path.delimiter),
+    PATH: [bin, ...(WIN ? [...(GIT_BIN ? [GIT_BIN] : []), ...(process.env.SystemRoot ? [path.join(process.env.SystemRoot, 'System32')] : [])] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(path.delimiter),
     HOME: root,
     USERPROFILE: root,
     TMPDIR: path.join(dir, 'tmp'),
