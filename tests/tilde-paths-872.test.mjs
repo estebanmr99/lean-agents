@@ -53,6 +53,37 @@ test('--custom-file ./ and an absolute path are unchanged', () => {
   }
 });
 
+test('--custom-file ./ resolves against the cwd, not --home', () => {
+  const h = home();
+  const cwd = fs.realpathSync(home());
+  assert.notEqual(cwd, h);
+  write(path.join(cwd, 'x.json'));
+  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config') };
+  const r = spawnSync(process.execPath, [LEAN, '--home', h, ...dry, '--custom-file', './x.json'], { encoding: 'utf8', cwd, env });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('--project ./ resolves against the cwd, not --home', () => {
+  const h = fs.realpathSync(home());
+  const cwd = fs.realpathSync(home());
+  assert.notEqual(cwd, h);
+  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config') };
+  const args = [LEAN, '--home', h, '--yes', '--no-exec', '--project', './repo'];
+  // Base reports a missing ./repo as a cwd path; that is the absolute form of the same resolution.
+  fs.mkdirSync(path.join(cwd, 'repo'));
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8', cwd, env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(cwd, 'repo', 'AGENTS.md')), 'wrote AGENTS.md into the cwd repo');
+  assert.ok(!fs.existsSync(path.join(h, 'repo')), 'nothing written under --home');
+});
+
+test('--project with no value fails instead of resolving the cwd', () => {
+  const h = home();
+  const r = lean(h, [...dry, '--project']);
+  assert.notEqual(r.status, 0);
+  assert.ok(r.stderr.includes('--project'), r.stderr);
+});
+
 test('--project ~/repo resolves under the home it is written into', () => {
   const h = fs.realpathSync(home());
   fs.mkdirSync(path.join(h, 'repo'));
