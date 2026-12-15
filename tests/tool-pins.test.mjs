@@ -14,6 +14,15 @@ test('rtk, uv, gh, jq, the Antigravity cask and Bun are tracked with a source, v
   }
 });
 
+// #879: a refresh that re-checks a pin without moving it must say why, or the date means nothing.
+test('every non-harness pin either moved this refresh or carries a why (#879)', () => {
+  const harness = ['claude-code', 'opencode-v2', 'antigravity-cli-win', 'antigravity-cask'];
+  const stale = Object.entries(PINS)
+    .filter(([k, p]) => !harness.includes(k) && !(p.verified >= '2026-12-15' || p.why))
+    .map(([k]) => k);
+  assert.deepEqual(stale, []);
+});
+
 test('tool, cask and download pins stay out of state.json pins; the rtk release pin is tracked so --update can move it (#839)', () => {
   for (const k of KEYS.filter((x) => x !== 'rtk')) assert.equal(pinVersions()[k], undefined, k);
   assert.equal(pinVersions().rtk, PINS.rtk.version);
