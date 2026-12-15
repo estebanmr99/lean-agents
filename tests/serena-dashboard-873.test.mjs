@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 import { pinSpec } from '../scripts/lib/pins.mjs';
@@ -21,7 +22,6 @@ const SERENA = CORE_MCP.serena.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/
 const FLAG = ['--enable-web-dashboard', 'false'];
 // What an adapter writes: the core command with `--context <ctx>` after `start-mcp-server`.
 const withContext = (ctx) => { const c = [...SERENA]; c.splice(c.indexOf('start-mcp-server') + 1, 0, '--context', ctx); return c; };
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
 const j = path.join;
 const read = (p) => parse(fs.readFileSync(p, 'utf8'), [], { allowTrailingComma: true });
 const get = (doc, keys) => keys.reduce((o, k) => o?.[k], doc);
@@ -37,7 +37,7 @@ function newHome() { return fs.mkdtempSync(j(os.tmpdir(), 'lean-serena-873-')); 
 // --no-exec: the plan is rendered and written, no tool runs and no command is spawned.
 function run(home, args) {
   return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args],
-    { encoding: 'utf8', env: { ...env, HOME: home } });
+    { encoding: 'utf8', env: hermeticEnv(home, { USERPROFILE: home, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE }) });
 }
 
 // The JSON files opencode-v2 and antigravity write, with the path their serena entry lives at. Claude's MCP server is a
