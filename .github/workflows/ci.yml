@@ -138,11 +138,12 @@ jobs:
           printf '@echo off\r\necho probe-ok\r\n' > "$PROBE/probe.cmd"
           # A bare `probe` (no extension) run through COMSPEC, not a hardcoded cmd: exactly how npm finds and runs a shim.
           # `|| RC=$?` keeps the diagnostic reachable: bash runs this step under -e, so a bare assignment would exit first.
+          # The probe starts bash only through PATH (as a shim would), so a broken TEST_PATH fails here by itself.
           RC=0
-          OUT="$(env -i PATH="$PROBE:$TEST_PATH" "${ENVS[@]}" sh -c 'where.exe probe >/dev/null && "$(cygpath -u "$COMSPEC")" //c probe')" || RC=$?
+          OUT="$(env -i PATH="$PROBE:$TEST_PATH" "${ENVS[@]}" bash -c 'where.exe probe >/dev/null && "$(cygpath -u "$COMSPEC")" //c probe')" || RC=$?
           [ "$RC" -eq 0 ] && [ "$OUT" = "probe-ok" ] || { echo "::error::the hermetic env cannot find or run a .cmd tool (probe exit $RC, output '$OUT'): PATH, PATHEXT or COMSPEC is missing or wrong"; exit 1; }
-          # sh reads names case-sensitively, so this spells the exported name exactly; it fails if the root was dropped.
-          if ! env -i "${ENVS[@]}" sh -c '[ -n "$SystemRoot" ]'; then echo "::error::SystemRoot is not exported into the hermetic env"; exit 1; fi
+          # bash reads names case-sensitively, so this spells the exported name exactly; it fails if the root was dropped.
+          if ! env -i "${ENVS[@]}" bash -c '[ -n "$SystemRoot" ]'; then echo "::error::SystemRoot is not exported into the hermetic env"; exit 1; fi
           echo "probe: fake .cmd found and ran ($OUT)"
           env -i PATH="$TEST_PATH" "${ENVS[@]}" npm test
 
