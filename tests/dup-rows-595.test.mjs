@@ -9,12 +9,13 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { plan } from '../scripts/lib/fsops.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
 const INSTALL = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'copilot-usage', '--network', 'on', '--lang', 'en', '--profile', 'none'];
 const lean = (home, args) => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { HOME: home, USERPROFILE: home }) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;
 };

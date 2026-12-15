@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PINS, npmSpec } from '../scripts/lib/pins.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 import { ownedToolStep } from '../scripts/lib/owned-tools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,7 +64,7 @@ function emptyPath({ brew = false } = {}) {
 
 test('the engine plans rtk through the package manager only, never a shell or a downloaded archive', () => {
   const home = tmp('lean-fix1-run-');
-  const env = { ...process.env, PATH: emptyPath(), HOMEBREW_PREFIX: '/nonexistent-brew' };
+  const env = hermeticEnv(tempRoot(), { PATH: emptyPath(), HOMEBREW_PREFIX: '/nonexistent-brew' });
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'rtk', '--no-gh', '--no-bun', '--profile', 'none'];
   const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -85,7 +86,7 @@ test('the engine plans rtk through the package manager only, never a shell or a 
 test('a context-mode step is npm install -g at the pin when the active Node needs no tool Node', () => {
   const home = tmp('lean-fix1-cm-');
   const prefix = path.join(home, '.npm-global');
-  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: [nodeBin('lean-fix1-node-'), ...sysPath()].join(path.delimiter), NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), npm_config_prefix: prefix, NPM_CONFIG_PREFIX: prefix, npm_config_cache: path.join(home, '.npm'), LEAN_AGENTS_NODE: TOOL_NODE };
+  const env = hermeticEnv(home, { NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), npm_config_prefix: prefix, NPM_CONFIG_PREFIX: prefix, npm_config_cache: path.join(home, '.npm'), LEAN_AGENTS_NODE: TOOL_NODE });
   const args = ['--home', home, '--dry-run', '--json', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--no-gh', '--no-bun', '--profile', 'none'];
   const r = spawnSync(process.execPath, [LEAN, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, String(r.stderr));

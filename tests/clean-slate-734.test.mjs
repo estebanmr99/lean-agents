@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PINS, pinInUse } from '../scripts/lib/pins.mjs';
 import { homeRel } from '../scripts/lib/fsops.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -31,7 +32,7 @@ function sandbox() {
   return { home, bin, log: path.join(home, 'npx.log') };
 }
 const childEnv = (s) => {
-  const env = { ...process.env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: process.execPath, PATH: s.bin });
   delete env.LEAN_AGENTS_SKILL_SOURCE;
   return env;
 };

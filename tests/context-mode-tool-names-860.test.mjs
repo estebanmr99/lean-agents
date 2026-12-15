@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { renderRules } from '../scripts/lib/render.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const version = PINS['context-mode'].version;
@@ -31,7 +32,10 @@ test('#860: every ctx_* tool the rendered rules name exists in the pinned Contex
 test('#860: --update rewrites installed rules that still name stale Context Mode tools', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const lean = (...args) => {
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
+      encoding: 'utf8',
+      env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE }),
+    });
     assert.equal(r.status, 0, r.stderr || r.stdout);
   };
   const base = ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'playwright', '--privacy', 'standard'];

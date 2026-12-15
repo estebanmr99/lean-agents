@@ -12,6 +12,7 @@ import * as pins from '../scripts/lib/pins.mjs';
 import { applyJsonEdits } from '../scripts/lib/fsops.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { preset } from '../scripts/lib/network.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -30,7 +31,7 @@ function sandbox() {
 }
 const run = (s, args) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--no-core', '--no-bun', '--no-gh', ...args], {
   encoding: 'utf8', timeout: 180000,
-  env: { ...process.env, PATH: [s.bin, path.dirname(process.execPath)].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath },
+  env: hermeticEnv(s.home, { PATH: s.bin, LEAN_AGENTS_NODE: process.execPath }),
 });
 const install = (s, tools) => run(s, ['--agents', 'claude', '--tools', tools]);
 const update = (s) => run(s, ['--update']);

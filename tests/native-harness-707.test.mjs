@@ -9,6 +9,7 @@ import { detectHarnesses, harnessDoctorRows, planHarnesses } from '../scripts/li
 import { plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -190,28 +191,28 @@ test('fix 1: self-updated lean-owned claude and opencode-v2 newer than pin never
     },
     installed: {
       claude: { owner: 'lean', source: 'native', version: '2.1.400' },
-      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.4.7' },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.5.7' },
     },
   });
   assert.equal(plan.commands.length, 0);
   assert.deepEqual(plan.notes, [
     `claude updated itself to 2.1.400 (newer than pin ${claudePin}): left as it is`,
-    `opencode-v2 updated itself to 2.4.7 (newer than pin ${ocPin}): left as it is`,
+    `opencode-v2 updated itself to 2.5.7 (newer than pin ${ocPin}): left as it is`,
   ]);
 
   const rows = harnessDoctorRows(
     {
       claude: { owner: 'lean', source: 'native', version: '2.1.400' },
-      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.4.7' },
+      'opencode-v2': { owner: 'lean', source: 'zip', version: '2.5.7' },
     },
     PINS,
     new Set(['claude', 'opencode-v2']),
     'darwin',
   );
   assert.equal(rows[0].status, 'ok');
-  assert.equal(rows[0].detail, `claude updated itself to 2.1.400 (newer than pin ${claudePin}): left as it is`);
+  assert.equal(rows[0].detail, `2.1.400, newer than the pin (${claudePin}): updated itself`);
   assert.equal(rows[1].status, 'ok');
-  assert.equal(rows[1].detail, `opencode-v2 updated itself to 2.4.7 (newer than pin ${ocPin}): left as it is`);
+  assert.equal(rows[1].detail, `2.5.7, newer than the pin (${ocPin}): updated itself`);
 });
 
 function setupNpmClaudeMigration(home, { installExit, npmRmExit = 0 }) {
@@ -262,7 +263,7 @@ test('fix 2: migration skips npm removal and keeps npm record when native instal
     const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: `${stubBin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin` },
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: stubBin }),
     });
     assert.match(res.stdout, /  - kept the old npm claude: the native install failed/);
     assert.equal(fs.existsSync(logFile), false, 'npm rm -g was not executed');
@@ -279,7 +280,7 @@ test('fix 3: after successful migration, state.commands has no npm rm -g undo re
     const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: `${stubBin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin` },
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: stubBin }),
     });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     assert.equal(fs.existsSync(logFile), true, 'npm rm -g executed');
@@ -317,7 +318,7 @@ test('round2 fix 2: native install ok + npm rm fails keeps the npm record in sta
     const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--update', '--yes', '--verbose'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: `${stubBin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin` },
+      env: hermeticEnv(home, { XDG_CONFIG_HOME: path.join(home, '.config'), PATH: stubBin }),
     });
     assert.notEqual(res.status, 0);
     assert.equal(fs.existsSync(logFile), true, 'npm rm -g was attempted');

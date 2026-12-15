@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { ownsTool } from '../scripts/lib/owned-tools.mjs';
 import { rtkInstaller } from './helpers/fake-tools.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -28,7 +29,7 @@ const fakeNpm = (dir) => {
 // real one. Nothing else inherited: a real rtk, and on this machine a Node folder that answers for context-mode.
 // An engine child resolves a bare `rtk` with the PATH it started with, not the plan's, so the target folder is there from the
 // start: anything the manager writes is what `rtk init` runs.
-const sandboxPath = (pm, rtkBin, home) => [...new Set([pm, rtkBin, path.dirname(process.execPath), ...SYSTEM, path.join(home, '.npm-global', 'bin')])].join(path.delimiter);
+const sandboxPath = (pm, rtkBin) => [pm, rtkBin].join(path.delimiter);
 
 // A sandbox PATH: a fake Homebrew whose rtk lands in the sandbox's own folder (written on `brew install rtk`). No rtk is
 // visible until brew "installs" one, and that copy (the first on PATH) answers every later step.
@@ -44,7 +45,7 @@ function sandbox({ rtkVersion = PINS.rtk.version } = {}) {
   if (WIN) fs.writeFileSync(path.join(brew, 'claude.cmd'), '@echo 2.1.332 (Claude Code)\r\n');
   // No nvm: a CI runner has one under %NVM_HOME%, and `--update` would then pick its Node for context-mode.
   // HOME, nvm and npm all inside the sandbox: a real global install must never come from, or land in, the user's prefix.
-  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: sandboxPath(brew, rtkBin, home), NVM_HOME: '', NVM_DIR: '' };
+  const env = hermeticEnv(home, { npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: [sandboxPath(brew, rtkBin), path.join(home, '.npm-global', 'bin')].join(path.delimiter), NVM_HOME: '', NVM_DIR: '' });
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
   const state = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const engine = (args) => spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', timeout: 180000, env });

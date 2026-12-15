@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { antigravityPrereqs } from '../scripts/lib/system.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +39,7 @@ test('default: neither the IDE nor the agent platform app is planned on macOS or
 // --no-exec plans skip prerequisite steps entirely (lean.mjs prereqCommands runs only with exec), so the plan shows no IDE line either way.
 test('dry run: default plan has no IDE line; --antigravity-ide is accepted', () => {
   const home = tmp();
-  const run = (extra) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--dry-run', '--agents', 'claude,antigravity', '--all-tools', ...extra], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const run = (extra) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--dry-run', '--agents', 'claude,antigravity', '--all-tools', ...extra], { encoding: 'utf8', env: hermeticEnv(home) });
   const plain = run([]);
   assert.equal(plain.status, 0, plain.stderr);
   assert.doesNotMatch(plain.stdout + plain.stderr, /antigravity-ide|AntigravityIDE|Antigravity IDE/);

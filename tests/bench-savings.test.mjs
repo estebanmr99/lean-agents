@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseTokenUsage, finalText, lastText, keySpend, redactKey, checkQuotaError, isEmptyErrorRun, getStats, generateChart, renderResultsMarkdown, priceUsage, failureReason, writeArtifacts, TASKS, checkEnv, budgetReached, sessionCost, totalSessionCost, complianceChecks, summarizeCompliance, abVerdict, setupVariant, nextStop, partialFields, usageTokens, promptTokens, buildSummary, buildAbRows } from './bench-savings.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 import { renderRules } from '../scripts/lib/render.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Built at runtime so the secret scanner does not see a literal key-shaped string; not a real key.
@@ -727,7 +728,7 @@ test('lean-full setup replaces the installed rules with bench/rules-full.md', ()
   const home = path.join(os.tmpdir(), `bench-full-${Date.now()}`);
   fs.mkdirSync(home, { recursive: true });
   try {
-    const setup = setupVariant({ root: ROOT, home, variant: 'lean-full', env: { ...process.env, HOME: home, USERPROFILE: home }, noExec: true });
+    const setup = setupVariant({ root: ROOT, home, variant: 'lean-full', env: hermeticEnv(home), noExec: true });
     assert.strictEqual(setup.ok, true, setup.output);
     const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
     const rulesFile = state.files.find((f) => path.basename(f.path) === 'AGENTS.md').path;
@@ -743,7 +744,7 @@ test('lean-full setup ignores an inherited XDG_CONFIG_HOME and COPILOT_HOME', (t
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-xdg-home-'));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-xdg-outside-'));
   t.after(() => { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); });
-  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(outside, 'xdg'), COPILOT_HOME: path.join(outside, 'copilot') };
+  const env = hermeticEnv(home, { XDG_CONFIG_HOME: path.join(outside, 'xdg'), COPILOT_HOME: path.join(outside, 'copilot') });
   const setup = setupVariant({ root: ROOT, home, variant: 'lean-full', env, noExec: true });
   assert.strictEqual(setup.ok, true, setup.output);
   assert.deepStrictEqual(fs.readdirSync(outside), []);
@@ -756,7 +757,7 @@ test('lean-full setup fails clearly when the adapter config is missing', () => {
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(root, 'scripts', 'lean.mjs'), 'process.exit(0);\n');
   try {
-    const setup = setupVariant({ root, home, variant: 'lean-full', env: { ...process.env, HOME: home, USERPROFILE: home }, noExec: true });
+    const setup = setupVariant({ root, home, variant: 'lean-full', env: hermeticEnv(home), noExec: true });
     assert.strictEqual(setup.ok, false);
     assert.match(setup.output, /installed rules file not found/);
   } finally {

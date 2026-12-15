@@ -131,12 +131,12 @@ flowchart LR
 <details>
 <summary>Detalle de herramientas: las experimentales y las opciones de <code>lean-team</code></summary>
 
-- `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros.
+- `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros. Panel desactivado: sin icono en la bandeja por sesión.
 - `playwright` (opcional): automatización de navegador para agentes con shell (Claude Code, OpenCode 2, Antigravity): la `@playwright/cli` fijada más la skill `playwright-cli`, instalada por agente con el Skills CLI. No escribe servidor MCP. `--update` sustituye la entrada MCP que escribió una versión anterior (una que cambiaste tú se queda y se avisa).
 - `playwright-mcp` (opcional): el servidor MCP de Playwright, para agentes sin shell (chat de VS Code, Cursor). La misma entrada que antes, con su propio nombre de herramienta.
 - `playwright-extension` (opcional): tu Chrome con sesión iniciada mediante la Playwright Extension. Claude Code y Antigravity reciben la CLI de Playwright y su skill y se conectan con `playwright-cli attach` en modo extensión; OpenCode 2, el chat de VS Code y Cursor reciben el servidor MCP en modo extensión (ver [docs/browser-extension.md](docs/browser-extension.md)).
 - `caveman`: skills de respuestas breves y comprimidas en tokens.
-- `copilot-usage`: medidor de créditos de GitHub Copilot en la barra lateral de la TUI de OpenCode 2 y `/copilot-usage` (además `npx lean-agents --usage`, una llamada a `gh`, cero tokens de LLM).
+- `copilot-usage`: medidor de créditos de GitHub Copilot en la barra lateral de la TUI de OpenCode 2 y `/copilot-usage` (además `npx lean-agents --usage`, una llamada a `gh`, cero tokens de LLM). Llama a api.github.com con tu sesión de `gh`; `--outbound off` no lo bloquea.
 - `ponytail` (experimental, sin prueba real en CI para cada agente; no entra en `--all-tools`): plugin de programación "arreglar primero" para Claude Code y OpenCode 2; `--ponytail-mode lite|full|ultra|off` fija su modo por defecto (por defecto: `lite`).
 - `i-have-adhd` (experimental, sin prueba real en CI; no entra en `--all-tools`): respuestas cortas y fáciles de escanear (Claude Code, OpenCode 2, Antigravity, VS Code Copilot, Cursor); encima de Caveman en cada respuesta salvo con `--no-adhd-always`.
 - `dcp`: Dynamic Context Pruning para OpenCode 2 (poda salida vieja de herramientas durante la sesión; se omite sin `opencode-v2`).
@@ -192,6 +192,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--verbose` | Muestra la salida completa de cada comando |
 | `--json` | Con `--dry-run`, `--doctor` o `--yes`: imprime un objeto JSON en stdout |
 | `--update` | Vuelve a aplicar tus opciones y actualiza configs y pins en un comando |
+| volver a ejecutar sin `--update` | Una nueva ejecución con `--yes` conserva tu red, modo de ponytail, i-have-adhd y perfil de OpenCode guardados (agentes y herramientas se eligen de nuevo); una opción como `--network on` lo cambia |
 | `--add-tools a,b` | `--update` que además agrega estas herramientas a tu configuración guardada |
 | `--remove-tools a,b` | Deshace y quita herramientas opcionales específicas sin desinstalar todo |
 | `--remove-agents a,b` | Deshace y quita los archivos y comandos de agentes específicos; lo que otro agente aún usa se queda |

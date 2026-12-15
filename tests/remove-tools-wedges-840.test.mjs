@@ -14,12 +14,13 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { editChanged, sha } from '../scripts/lib/fsops.mjs';
 import { npmSpec } from '../scripts/lib/pins.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
-const env = { PATH: process.env.PATH, NVM_DIR: path.join(os.tmpdir(), 'no-nvm'), LEAN_AGENTS_NODE: TOOL_NODE };
+const env = (home) => hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE });
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 // Every undo command the plan runs is replaced by a no-op that reports success, in a copy of state.json.
 const run = (home, args) => {
@@ -30,7 +31,7 @@ const run = (home, args) => {
   }
   return spawnSync(process.execPath, [ENGINE, '--home', home, '--lang', 'en', '--profile', 'none', ...args], {
     encoding: 'utf8',
-    env: { ...env, HOME: home, USERPROFILE: home },
+    env: env(home),
   });
 };
 const state = (home) => JSON.parse(fs.readFileSync(stateFile(home), 'utf8'));

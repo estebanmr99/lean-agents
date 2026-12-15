@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -39,8 +40,7 @@ function fixture() {
   }
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
-  const env = { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, HOME: home, PS_COUNTER: path.join(dir, 'ps.count'), OPENCODE_LOG: path.join(dir, 'opencode.log') };
-  if (process.env.NVM_DIR) env.NVM_DIR = process.env.NVM_DIR;
+  const env = hermeticEnv(home, { PATH: bin, NVM_DIR: path.join(home, '.nvm'), PS_COUNTER: path.join(dir, 'ps.count'), OPENCODE_LOG: path.join(dir, 'opencode.log') });
   const lean = (args) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', env, input: '' });
   return { dir, home, lean, log: () => (fs.existsSync(env.OPENCODE_LOG) ? fs.readFileSync(env.OPENCODE_LOG, 'utf8') : '') };
 }

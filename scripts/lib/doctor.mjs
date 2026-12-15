@@ -390,7 +390,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         harnessState[id] = { ...(harnessState[id] ?? {}), owner: 'lean', source: harnessState[id]?.source && harnessState[id].source !== 'unknown' ? harnessState[id].source : 'native' };
       }
     }
-    const detectedHarnesses = exec ? detectHarnesses({ home, platform, env, state: harnessState, exists: fsx.existsSync, system: home === os.homedir(), q: (argv) => q(argv) }) : {};
+    const detectedHarnesses = exec ? detectHarnesses({ home, platform, env, state: harnessState, exists: fsx.existsSync, system: home === os.homedir(), q }) : {};
     if (exec) {
       for (const [id, h] of Object.entries(state.harnesses ?? {})) if (!detectedHarnesses[id]) harnesses[id] = { ...h, version: null, path: null };
       Object.assign(harnesses, detectedHarnesses);

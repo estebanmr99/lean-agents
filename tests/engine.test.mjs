@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 import { parse } from 'jsonc-parser';
 import { applyJsonEdits, revertJsonEdits, plan as planActions, apply as applyActions, undo as undoActions } from '../scripts/lib/fsops.mjs';
 import { releaseNotes } from '../scripts/release.mjs';
@@ -29,7 +30,7 @@ process.env.LEAN_AGENTS_NODE ??= TOOL_NODE;
 // The Claude adapter respects an exported DISABLE_AUTOUPDATER (#284); a developer shell must not change what these tests expect.
 delete process.env.DISABLE_AUTOUPDATER;
 
-function lean(home, args, env = process.env) {
+function lean(home, args, env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE })) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;
@@ -249,7 +250,7 @@ test('json edits round-trip', () => {
 test('XDG_CONFIG_HOME inside --home moves the OpenCode config', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const xdg = path.join(home, 'xdg');
-  lean(home, [...ALL, '--agents', 'opencode-v2'], { ...process.env, XDG_CONFIG_HOME: xdg });
+  lean(home, [...ALL, '--agents', 'opencode-v2'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, XDG_CONFIG_HOME: xdg }));
   assert.ok(fs.existsSync(path.join(xdg, 'opencode', 'opencode.jsonc')));
   assert.ok(fs.existsSync(path.join(xdg, 'opencode', 'agents', 'planner.md')));
   assert.ok(!fs.existsSync(path.join(home, '.config', 'opencode')));
@@ -258,7 +259,7 @@ test('XDG_CONFIG_HOME inside --home moves the OpenCode config', () => {
 test('XDG_CONFIG_HOME outside --home is ignored, so a test run cannot escape', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-outside-'));
-  lean(home, [...ALL, '--agents', 'opencode-v2'], { ...process.env, XDG_CONFIG_HOME: outside });
+  lean(home, [...ALL, '--agents', 'opencode-v2'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, XDG_CONFIG_HOME: outside }));
   assert.deepEqual(fs.readdirSync(outside), []);
   assert.ok(fs.existsSync(path.join(home, '.config', 'opencode', 'opencode.jsonc')));
 });
@@ -268,7 +269,7 @@ test('a failed install command exits 1 and still records state', { skip: process
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\nexit 1\n', { mode: 0o755 });
   const args = ['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: bin }) });
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /2 step\(s\) failed/);
   assert.ok(fs.existsSync(path.join(home, '.config', 'lean-agents', 'state.json')));
@@ -284,7 +285,7 @@ test('--doctor does not flag a file our own commands edited; user edits still sh
   // rtk init adds a hooks key to the existing file
   fs.writeFileSync(path.join(bin, 'rtk'), `#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 9.0.0" && exit 0\necho '{"model":"opus","myKey":1,"hooks":{}}' > "${settings}"\n`, { mode: 0o755 });
   for (const name of ['claude', 'npx', 'context-mode']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const env = { ...process.env, PATH: bin };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: bin });
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const inst = spawnSync(process.execPath, [main, '--home', home, '--yes', '--agents', 'claude', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'], { encoding: 'utf8', env });
   assert.equal(inst.status, 0, inst.stdout + inst.stderr);
@@ -306,7 +307,7 @@ test('--update replaces a stale settings.json hash from before #470; a user key 
   const settings = path.join(home, '.claude', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, '{"model":"opus"}\n');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
+  const env = hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: path.join(home, '.nvm') });
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
   const setup = ['--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
@@ -349,7 +350,7 @@ test('--update refreshes the user hash only when the file is exactly lean-agents
     const settings = path.join(home, '.claude', 'settings.json');
     fs.mkdirSync(path.dirname(settings), { recursive: true });
     fs.writeFileSync(settings, '{"model":"opus"}\n');
-    const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home, LEAN_AGENTS_NODE: TOOL_NODE };
+    const env = hermeticEnv(home, { LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: path.join(home, '.nvm') });
     const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
     const inst = run('--no-exec', '--yes', '--agents', 'claude', '--tools', 'context-mode', '--privacy', 'standard', '--lang', 'en', '--profile', 'none');
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
@@ -395,7 +396,7 @@ test('--update ignores plugin keys from an earlier install, even without --termi
   const settings = path.join(home, '.claude', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, '{"model":"opus"}\n');
-  const env = { PATH: process.env.PATH, NVM_DIR: path.join(home, '.nvm'), HOME: home };
+  const env = hermeticEnv(home, { NVM_DIR: path.join(home, '.nvm') });
   const main = path.join(ROOT, 'scripts', 'lean.mjs');
   const run = (...args) => spawnSync(process.execPath, [main, '--home', home, ...args], { encoding: 'utf8', env });
   const inst = run('--no-exec', '--yes', '--agents', 'claude', '--no-tools', '--privacy', 'standard', '--lang', 'en', '--profile', 'none');
@@ -424,7 +425,8 @@ test('the Antigravity RTK step is described as a rules file (#784)', { skip: pro
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 1.2.1"\n', { mode: 0o755 });
   const args = ['--yes', '--dry-run', '--json', '--agents', 'antigravity', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: bin });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
   const step = JSON.parse(r.stdout).commands.find((c) => c.run.some((a) => a[0] === 'rtk'));
   assert.ok(step);
@@ -438,7 +440,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
     fs.writeFileSync(path.join(bin, 'rtk'), `#!/bin/sh\necho "rtk ${v}"\n`, { mode: 0o755 });
     const args = ['--yes', '--dry-run', '--json', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none'];
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: bin }) });
     assert.equal(r.status, 0, r.stderr);
     return { rtkSteps: JSON.parse(r.stdout).commands.filter((c) => c.run.some((a) => a[0] === 'rtk')).length, err: r.stderr };
   };
@@ -452,7 +454,7 @@ test('an rtk older than the pinned min skips the rtk steps and says how to updat
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   fs.writeFileSync(path.join(bin, 'rtk'), '#!/bin/sh\necho "rtk 0.42.0"\n', { mode: 0o755 });
   lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'rtk', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
-  const doc = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor'], { encoding: 'utf8', env: { ...process.env, PATH: bin } });
+  const doc = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: bin }) });
   assert.match(doc.stdout, /rtk on PATH.*0\.42\.0, older than v1\.2\.0/);
 });
 
@@ -516,7 +518,7 @@ test('--update --dry-run --no-exec runs no version probe and survives an unreada
   const bin = path.join(home, 'stubs');
   fs.mkdirSync(bin);
   for (const n of ['claude', 'opencode', 'copilot']) fs.writeFileSync(path.join(bin, n), `#!/bin/sh\ntouch "${path.join(home, `probed-${n}`)}"\necho 9.9.9\n`, { mode: 0o755 });
-  const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: home, NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: process.env.LEAN_AGENTS_NODE };
+  const env = hermeticEnv(home, { LEAN_AGENTS_NODE: process.env.LEAN_AGENTS_NODE, PATH: bin, NVM_DIR: path.join(home, '.nvm') });
   lean(home, ['--update', '--yes', '--no-exec', '--dry-run'], env);
   assert.deepEqual(fs.readdirSync(home).filter((n) => n.startsWith('probed-')), []);
 });
@@ -552,11 +554,11 @@ function fakeNvm(versions, home) {
   return dir;
 }
 // An empty NVM_HOME hides a real nvm-windows, which the engine scans wherever it lives.
-const oldNode = (nvm, extra = {}) => ({ ...process.env, LEAN_AGENTS_NODE: '22.20.0', NVM_DIR: nvm, NVM_HOME: '', ...extra });
+const oldNode = (nvm, extra = {}) => hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: '22.20.0', NVM_DIR: nvm, NVM_HOME: '', ...extra });
 
 test('the engine drops Context Mode on an old Node without nvm, with the one-line reason', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const plan = (node) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: node, NVM_DIR: path.join(home, 'no-nvm'), NVM_HOME: '' });
+  const plan = (node) => lean(home, ['--yes', '--no-exec', '--dry-run', '--agents', 'opencode-v2', '--tools', 'context-mode', '--lang', 'en'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: node, NVM_DIR: path.join(home, 'no-nvm'), NVM_HOME: '' }));
   const old = plan('22.23.4');
   assert.match(old, /context-mode needs Node >=24\.15\.0, found 22\.23\.4: skipped\. Install nvm or Node 24\.15\+, then run --update\./);
   assert.ok(!/tools: .*context-mode/.test(old));
@@ -586,7 +588,7 @@ test('with nvm, Context Mode is registered with an absolute Node in every agent 
   const before = fs.readFileSync(ocFile, 'utf8');
   lean(home, args, oldNode(nvm));
   assert.equal(fs.readFileSync(ocFile, 'utf8'), before);
-  lean(home, args, { ...process.env, LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm });
+  lean(home, args, hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm }));
   assert.deepEqual(JSON.parse(fs.readFileSync(ocFile, 'utf8')).mcp.servers['context-mode'].command.slice(0, 2), [node, cli]);
   lean(home, args, oldNode(nvm));
   lean(home, ['--uninstall', '--yes'], oldNode(nvm));
@@ -628,7 +630,7 @@ test('Claude: a run on a new Node removes the absolute Context Mode MCP an earli
   const record = { desc: 'Context Mode MCP server (user scope)', ok: true, undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'context-mode']] };
   state.commands = [record];
   fs.writeFileSync(stateFile, JSON.stringify(state));
-  const plan = (rec) => { state.commands = rec; fs.writeFileSync(stateFile, JSON.stringify(state)); return lean(home, ['--yes', '--dry-run', '--agents', 'claude', '--tools', 'context-mode', '--lang', 'en'], { ...process.env, LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm }); };
+  const plan = (rec) => { state.commands = rec; fs.writeFileSync(stateFile, JSON.stringify(state)); return lean(home, ['--yes', '--dry-run', '--agents', 'claude', '--tools', 'context-mode', '--lang', 'en'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, NVM_DIR: nvm })); };
   const out = plan([record]);
   assert.match(out, /claude mcp remove --scope user context-mode/);
   assert.match(out, /Context Mode plugin/);
@@ -670,7 +672,8 @@ test('--home reaches child tools, and a failed undo exits 1', { skip: process.pl
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
   const rtk = path.join(bin, 'rtk');
   fs.writeFileSync(rtk, '#!/bin/sh\n[ "$1" = "--version" ] && echo "rtk 1.3.0" && exit 0\necho "$XDG_CONFIG_HOME" > "$HOME/rtk-ran"\n', { mode: 0o755 });
-  const env = { ...process.env, HOME: real, XDG_CONFIG_HOME: path.join(real, '.config'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  // Node 22.20 leaves context-mode unplanned: its real npm install would need the network and the host npm.
+  const env = hermeticEnv(real, { LEAN_AGENTS_NODE: '22.20.0', XDG_CONFIG_HOME: path.join(real, '.config'), PATH: bin });
   const engine = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   const r = engine(['--yes', '--agents', 'opencode-v2', '--tools', 'rtk', '--no-gh', '--no-bun', '--privacy', 'standard', '--lang', 'en', '--profile', 'none']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -686,7 +689,7 @@ test('--home drops XDG cache, data and state dirs outside it', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const inside = path.join(home, 'state');
   const code = `import('${pathToFileURL(path.join(ROOT, 'scripts/lib/system.mjs')).href}').then((m) => { m.isolate(process.argv[1]); console.log(JSON.stringify([process.env.XDG_CACHE_HOME ?? null, process.env.XDG_STATE_HOME])); })`;
-  const env = { ...process.env, XDG_CACHE_HOME: path.join(os.tmpdir(), 'real-cache'), XDG_STATE_HOME: inside };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, XDG_CACHE_HOME: path.join(os.tmpdir(), 'real-cache'), XDG_STATE_HOME: inside });
   const r = spawnSync(process.execPath, ['-e', code, home], { encoding: 'utf8', env });
   assert.deepEqual(JSON.parse(r.stdout), [null, inside]);
 });
@@ -810,11 +813,11 @@ test('one category flag overrides the preset', () => {
   lean(kept2, ['--update', '--yes', '--no-exec']);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(kept2, '.claude', 'settings.json'), 'utf8')).env));
   const envHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-net-'));
-  const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: { PATH: process.env.PATH, NVM_DIR: process.env.NVM_DIR ?? '', HOME: envHome, DISABLE_AUTOUPDATER: '0' } });
+  const kept = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', envHome, ...NET_BASE, '--agents', 'claude'], { encoding: 'utf8', env: hermeticEnv(envHome, { DISABLE_AUTOUPDATER: '0' }) });
   assert.equal(kept.status, 0, kept.stderr);
   assert.ok(!('DISABLE_AUTOUPDATER' in parse(fs.readFileSync(path.join(envHome, '.claude', 'settings.json'), 'utf8')).env));
   assert.deepEqual(switchesFor(['claude'], ['--telemetry', 'off']).claude, ['DISABLE_ERROR_REPORTING', 'DISABLE_TELEMETRY', 'DO_NOT_TRACK']);
-  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--outbound', 'maybe'], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--outbound', 'maybe'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE }) });
   assert.match(bad.stderr, /--outbound takes on or off/);
 });
 
@@ -851,7 +854,7 @@ test('--update keeps the network choice of a state file that only has privacy', 
 
 test('proxy variables are shown redacted, shared in both cases, and never written to disk', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-proxy-'));
-  const env = { ...process.env, https_proxy: 'http://lean-proxy-user-x7:s3cret@127.0.0.1:39187', NO_PROXY: 'localhost', NODE_EXTRA_CA_CERTS: '/etc/corp-ca.pem' };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, https_proxy: 'http://lean-proxy-user-x7:s3cret@127.0.0.1:39187', NO_PROXY: 'localhost', NODE_EXTRA_CA_CERTS: '/etc/corp-ca.pem' });
   delete env.HTTPS_PROXY; delete env.no_proxy;
   const out = lean(home, ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--all-tools', '--network', 'off', '--lang', 'en', '--profile', 'none'], env);
   assert.match(out, /HTTPS_PROXY=set NO_PROXY=set \(loopback missing: 127\.0\.0\.1, ::1\) NODE_EXTRA_CA_CERTS=set/);
@@ -871,7 +874,7 @@ test('proxy variables are shown redacted, shared in both cases, and never writte
 
 test('doctor network rows print only set / not set, in text and JSON', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-netrows-'));
-  const env = { ...process.env, HTTPS_PROXY: 'http://proxy.example.corp:8080', NO_PROXY: 'localhost,127.0.0.1,::1,10.1.2.3', NODE_EXTRA_CA_CERTS: '/opt/corp/ca-bundle.pem', SSL_CERT_FILE: '/srv/tls/other.pem', http_proxy: 'http://lower.example.corp:3128' };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, HTTPS_PROXY: 'http://proxy.example.corp:8080', NO_PROXY: 'localhost,127.0.0.1,::1,10.1.2.3', NODE_EXTRA_CA_CERTS: '/opt/corp/ca-bundle.pem', SSL_CERT_FILE: '/srv/tls/other.pem', http_proxy: 'http://lower.example.corp:3128' });
   for (const k of ['HTTP_PROXY', 'https_proxy', 'no_proxy', 'ALL_PROXY']) delete env[k];
   for (const args of [[], ['--json']]) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--doctor', '--no-exec', ...args], { encoding: 'utf8', env });
@@ -983,7 +986,7 @@ test('--project writes the team files into the repo, keeps user content, and und
   assert.equal(fs.readdirSync(path.join(home, '.config', 'lean-agents', 'projects')).length, 1);
 
   // Another spelling of the same folder finds the same state.
-  const spelled = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--project', '.', '--doctor'], { encoding: 'utf8', cwd: repo });
+  const spelled = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--project', '.', '--doctor'], { encoding: 'utf8', cwd: repo, env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE }) });
   assert.equal(spelled.status, 0, spelled.stdout);
   assert.match(spelled.stdout, /AGENTS\.md/);
   lean(home, ['--project', repo, '--uninstall', '--yes']);
@@ -1050,7 +1053,7 @@ test('VS Code Insiders: its user dir gets MCP and strict settings when it exists
 test('with --home, %APPDATA% outside it is never written (VS Code)', { skip: process.platform !== 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-appdata-'));
-  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2,vscode-copilot', '--tools', 'serena', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'], { ...process.env, APPDATA: appData });
+  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2,vscode-copilot', '--tools', 'serena', '--privacy', 'strict', '--lang', 'en', '--profile', 'none'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, APPDATA: appData }));
   assert.deepEqual(fs.readdirSync(appData), []);
   const roaming = path.join(home, 'AppData', 'Roaming');
   assert.ok(fs.existsSync(path.join(roaming, 'Code', 'User', 'mcp.json')));
@@ -1207,7 +1210,7 @@ test('#843 playwright-extension rules: Claude Code gets playwright-cli attach, o
 
 test('terminals: nothing detected means no integration; --terminal adds Warp and Orca and uninstall undoes it', () => {
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  const env = { ...process.env, PATH: `${bare}${path.delimiter}${path.dirname(process.execPath)}`, LOCALAPPDATA: '' };
+  const env = hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, PATH: bare, LOCALAPPDATA: '' });
   const base = ['--yes', '--no-exec', '--agents', 'claude,opencode-v2', '--tools', 'rtk'];
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-empty-'));
   const oldPath = process.env.PATH;
@@ -1321,7 +1324,7 @@ test('Git Bash: marked .bashrc block with the Cursor aliases and loopback NO_PRO
   assert.match(fs.readFileSync(rc, 'utf8'), /export FOO=1/);
   // The NO_PROXY loop appends only what is missing and keeps the user's entries.
   const body = p.after.match(/for h in[\s\S]*export NO_PROXY no_proxy/)[0];
-  const shell = spawnSync('bash', ['-c', `NO_PROXY='corp.invalid,localhost'\n${body}\necho "$NO_PROXY|$no_proxy"`], { encoding: 'utf8', env: { PATH: process.env.PATH, NO_PROXY: 'corp.invalid,localhost' } });
+  const shell = spawnSync('bash', ['-c', `NO_PROXY='corp.invalid,localhost'\n${body}\necho "$NO_PROXY|$no_proxy"`], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { NO_PROXY: 'corp.invalid,localhost' }) });
   if (!shell.error) assert.equal(shell.stdout.trim(), 'corp.invalid,localhost,127.0.0.1,::1|localhost,127.0.0.1,::1');
   undoActions(entries);
   assert.equal(fs.readFileSync(rc, 'utf8'), mine);
@@ -1386,9 +1389,9 @@ test('Cursor behind a proxy: only useHttp1ForAgent is merged into cli-config.jso
   const mine = '{\n  "editor": { "vimMode": true }\n}\n';
   fs.writeFileSync(cfg, mine);
   const base = ['--yes', '--no-exec', '--agents', 'cursor', '--tools', 'serena', '--terminal', 'none'];
-  lean(home, base, { ...process.env, ...NO_PROXY_ENV });
+  lean(home, base, hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, ...NO_PROXY_ENV }));
   assert.equal(fs.readFileSync(cfg, 'utf8'), mine, 'no proxy, no change');
-  lean(home, base, { ...process.env, ...NO_PROXY_ENV, HTTPS_PROXY: 'http://proxy.invalid:8080' });
+  lean(home, base, hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, ...NO_PROXY_ENV, HTTPS_PROXY: 'http://proxy.invalid:8080' }));
   const text = fs.readFileSync(cfg, 'utf8');
   assert.deepEqual(parse(text), { editor: { vimMode: true }, network: { useHttp1ForAgent: true } });
   assert.doesNotMatch(text, /proxy\.invalid/);
@@ -1398,12 +1401,12 @@ test('Cursor behind a proxy: only useHttp1ForAgent is merged into cli-config.jso
 
 test('Still needed from you: printed after install and by --doctor, Orca hooks found even when PowerShell-encoded', () => {
   const home = userHome();
-  const out = lean(home, ['--yes', '--no-exec', '--agents', 'cursor', '--tools', 'serena', '--terminal', 'orca'], { PATH: process.env.PATH, HOME: home, ...NO_PROXY_ENV });
+  const out = lean(home, ['--yes', '--no-exec', '--agents', 'cursor', '--tools', 'serena', '--terminal', 'orca'], hermeticEnv(home, { ...NO_PROXY_ENV }));
   assert.match(out, /Still needed from you:/);
   assert.match(out, /agent login/);
   assert.match(out, /User Rules/);
   assert.match(out, /Install CLI & Skills|first launch/);
-  const none = lean(userHome(), ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'rtk', '--terminal', 'none'], { ...process.env, ...NO_PROXY_ENV });
+  const none = lean(userHome(), ['--yes', '--no-exec', '--agents', 'claude', '--tools', 'rtk', '--terminal', 'none'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE, ...NO_PROXY_ENV }));
   assert.doesNotMatch(none, /Still needed/);
 
   const hook = Buffer.from('curl http://127.0.0.1:%ORCA_AGENT_HOOK_PORT%/hook/cursor', 'utf16le').toString('base64');
@@ -1411,7 +1414,7 @@ test('Still needed from you: printed after install and by --doctor, Orca hooks f
   assert.equal(checks(home)[0].check(), false);
   fs.writeFileSync(path.join(home, '.cursor', 'hooks.json'), JSON.stringify({ hooks: { beforeShellExecution: [{ command: `powershell -EncodedCommand ${hook}` }] } }));
   assert.equal(checks(home)[0].check(), true);
-  assert.match(lean(home, ['--doctor', '--no-exec'], { PATH: process.env.PATH, HOME: home, ...NO_PROXY_ENV }), /ok\s+still needed\s+Orca: the first launch/);
+  assert.match(lean(home, ['--doctor', '--no-exec'], hermeticEnv(home, { ...NO_PROXY_ENV })), /ok\s+still needed\s+Orca: the first launch/);
 });
 
 test('Antigravity app and CLI install only through verified ids, else print the vendor link', () => {
@@ -1515,7 +1518,7 @@ test('pinned OpenCode plugins: an old unversioned entry is replaced in place, a 
 
 test('--version prints the package.json version and writes nothing', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-version-'));
-  const out = lean(home, ['--version']);
+  const out = lean(home, ['--version'], hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE }));
   assert.equal(out.trim(), JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
   assert.deepEqual(fs.readdirSync(home), []);
 });
@@ -1523,9 +1526,8 @@ test('--version prints the package.json version and writes nothing', () => {
 
 const teamHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lean-team-'));
 const runTeam = (home, args) => {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(ASKPASS|CONFIG_)/.test(key) && key !== 'LEAN_AGENTS_SKILL_SOURCE'));
   return spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], {
-    encoding: 'utf8', env: { ...env, HOME: home, USERPROFILE: home, LEAN_AGENTS_NODE: process.execPath },
+    encoding: 'utf8', env: hermeticEnv(home, { LEAN_AGENTS_NODE: process.execPath }),
   });
 };
 
@@ -1597,7 +1599,7 @@ test('--all-tools excludes experimental EGM and its help hint is explicit', () =
     const r = runTeam(home, ['--no-core', '--no-bun', '--no-gh', '--yes', '--no-exec', '--dry-run', '--json', '--agents', 'claude', '--all-tools']);
     assert.equal(r.status, 0, r.stderr || r.stdout);
     assert.ok(!JSON.parse(r.stdout).commands.some((command) => command.tool === 'egm'));
-    const help = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--help'], { encoding: 'utf8' });
+    const help = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--help'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE }) });
     assert.match(help.stdout, /--all-tools leaves out .*egm/);
   } finally { cleanTeamHome(home); }
 });

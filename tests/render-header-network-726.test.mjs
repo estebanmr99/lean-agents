@@ -9,13 +9,13 @@ import { parse } from 'jsonc-parser';
 import { renderRules } from '../scripts/lib/render.mjs';
 import { preset, updaterMode } from '../scripts/lib/network.mjs';
 import { sha } from '../scripts/lib/fsops.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const NET_BASE = ['--yes', '--no-exec', '--no-tools', '--no-core', '--no-gh', '--no-bun', '--lang', 'en', '--profile', 'github-copilot'];
 
 function runLean(home, args) {
-  const env = { ...process.env, HOME: home };
-  delete env.DISABLE_AUTOUPDATER;
+  const env = hermeticEnv(home, { DISABLE_AUTOUPDATER: undefined });
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, `lean failed:\n${r.stderr}\n${r.stdout}`);
   return r.stdout;

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -27,8 +28,7 @@ function stubs(names, version) {
 
 // Node's own folder on PATH, then the system tools: the host's rtk, context-mode and brew stay out of view.
 function run(home, bin, args, extra = {}) {
-  const sys = WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')] : ['/usr/bin', '/bin'];
-  const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), PATH: [bin, path.dirname(process.execPath), ...sys].join(path.delimiter), NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: TOOL_NODE, OPENCODE: '', ...extra };
+  const env = hermeticEnv(home, { PATH: bin, npm_config_prefix: path.join(home, '.npm-global'), npm_config_cache: path.join(home, '.npm'), NVM_HOME: '', NVM_DIR: path.join(home, '.nvm'), LEAN_AGENTS_NODE: TOOL_NODE, OPENCODE: '', ...extra });
   return spawnSync(process.execPath, [LEAN, '--home', home, '--yes', ...args], { encoding: 'utf8', env, timeout: 180000 });
 }
 const PLAN = ['--agents', 'claude', '--tools', 'rtk,context-mode', '--no-gh', '--no-bun', '--profile', 'none', '--no-mcp'];

@@ -138,17 +138,17 @@ test('Antigravity IDE and app rows never list antigravity-cli and isolate their 
 
 test('agy self-update newer than pin is ok, never a failure, and never downgraded', () => {
   const pin = PINS['antigravity-cli-win'].version;
-  assert.equal(pin, '1.5.26');
+  assert.equal(pin, '1.5.30');
 
   const newer = planHarnesses({
     update: true,
     platform: 'win32',
     arch: 'x64',
     saved: { antigravity: { owner: 'lean', source: 'zip', version: pin } },
-    installed: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.27' } },
+    installed: { antigravity: { owner: 'lean', source: 'zip', version: '1.5.31' } },
   });
   assert.equal(newer.commands.length, 0);
-  assert.deepEqual(newer.notes, [`agy updated itself to 1.5.27 (newer than pin ${pin}): left as it is`]);
+  assert.deepEqual(newer.notes, [`agy updated itself to 1.5.31 (newer than pin ${pin}): left as it is`]);
 
   const equal = planHarnesses({
     update: true,
@@ -172,11 +172,11 @@ test('agy self-update newer than pin is ok, never a failure, and never downgrade
   assert.match(older.commands[0].desc, /^update Antigravity CLI/);
 
   const [docRow] = harnessDoctorRows(
-    { antigravity: { owner: 'lean', source: 'zip', version: '1.5.27' } },
+    { antigravity: { owner: 'lean', source: 'zip', version: '1.5.31' } },
     PINS,
     new Set(['antigravity']),
     'win32',
   );
   assert.equal(docRow.status, 'ok');
-  assert.equal(docRow.detail, `agy updated itself to 1.5.27 (newer than pin ${pin}): left as it is`);
+  assert.equal(docRow.detail, `1.5.31, newer than the pin (${pin}): updated itself`);
 });

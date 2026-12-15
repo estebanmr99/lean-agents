@@ -90,7 +90,7 @@ test('pinned lean MCP entries emit no pin note row', () => {
     writeJson(j(home, '.claude.json'), {
       mcpServers: {
         playwright: { command: 'npx', args: pwArgs },
-        serena: { command: 'uvx', args: ['-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'claude-code', '--project-from-cwd'] },
+        serena: { command: 'uvx', args: ['-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'claude-code', '--enable-web-dashboard', 'false', '--project-from-cwd'] },
       },
     });
     writeJson(j(home, '.config', 'opencode', 'opencode.jsonc'), {
@@ -98,7 +98,7 @@ test('pinned lean MCP entries emit no pin note row', () => {
         servers: {
           playwright: { type: 'local', command: ['npx', ...pwArgs] },
           'playwright-extension': { type: 'local', command: ['npx', '-y', pwPin, '--extension'] },
-          serena: { type: 'local', command: ['uvx', '-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'ide', '--project-from-cwd'] },
+          serena: { type: 'local', command: ['uvx', '-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'ide', '--enable-web-dashboard', 'false', '--project-from-cwd'] },
           'context-mode': { type: 'local', command: ['npx', '-y', ctxPin, 'server', '--agent', 'opencode'] },
         },
       },

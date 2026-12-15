@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const LEAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lean.mjs');
 const CAVEMAN = 'Caveman skills for Claude Code';
@@ -24,11 +25,9 @@ function sandbox() {
   return { home, bin, log };
 }
 const lean = (s, args) => {
-  // Keep the rest of PATH: Windows needs System32 (cmd.exe) to run the .cmd stubs. Windows spells the key `Path`.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
   const r = spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--no-core', '--no-bun', '--no-gh', ...args], {
     encoding: 'utf8', timeout: 180000,
-    env: { ...env, PATH: [s.bin, process.env.PATH].join(path.delimiter), LEAN_AGENTS_NODE: process.execPath },
+    env: hermeticEnv(s.home, { PATH: s.bin, LEAN_AGENTS_NODE: process.execPath }),
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;

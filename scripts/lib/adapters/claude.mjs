@@ -190,13 +190,23 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const server = core.mcp.serena;
     const cmd = [...server.command];
     cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', server.context['claude-code']);
-    commands.push({
-      tool: 'serena',
-      desc: `${serverName('serena')} MCP server (user scope)`,
-      run: [['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd]],
-      undo: [['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')]],
-      skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true },
-    });
+    const remove = ['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')];
+    const add = ['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd];
+    const desc = `${serverName('serena')} MCP server (user scope)`;
+    const entry = mcpServers(path.join(home, '.claude.json'), ['mcpServers']).find((s) => s.name === 'serena');
+    // #873: state records keep no `run`, so "lean wrote it" = a recorded serena step plus the exact launch 2.7 added
+    // (today's, without the dashboard flag pair). Exact, no wildcards.
+    const recorded = (opts.prior ?? []).some((c) => c.ok && c.desc === desc);
+    const cmd27 = cmd.filter((a, i) => a !== '--enable-web-dashboard' && cmd[i - 1] !== '--enable-web-dashboard');
+    if (!entry || JSON.stringify(entry.command) === JSON.stringify(cmd)) {
+      // No entry, or already the new launch: `claude mcp get` answers then, so today's add is skipped.
+      commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
+    } else if (recorded && JSON.stringify(entry.command) === JSON.stringify(cmd27)) {
+      // lean added it in 2.7 and the user did not change it: replace it, so --update moves it to the new launch.
+      commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
+    } else {
+      console.log('Kept your existing Serena MCP entry: it was not added by lean-agents, or you changed it.');
+    }
   }
   // #730: Claude Code keeps user-scope MCP servers in ~/.claude.json, which holds auth and is never edited directly, so a
   // team server goes through the CLI (code.claude.com/docs/en/mcp). add-json is in the pinned 2.1.332 (docs/compatibility.md).

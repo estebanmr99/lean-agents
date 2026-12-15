@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,15 +45,12 @@ function makeFakeNvm(home, versions) {
 function runLean(home, args, extraEnv = {}) {
   const emptyBin = path.join(home, 'empty-bin');
   fs.mkdirSync(emptyBin, { recursive: true });
-  const env = {
-    ...process.env,
-    HOME: home,
-    USERPROFILE: home,
+  const env = hermeticEnv(home, {
     XDG_CONFIG_HOME: path.join(home, '.config'),
-    NVM_DIR: '',
-    PATH: `${emptyBin}${path.delimiter}${path.dirname(process.execPath)}`,
+    PATH: emptyBin,
+    NVM_DIR: path.join(home, '.nvm'),
     ...extraEnv,
-  };
+  });
   return spawnSync(process.execPath, [LEAN, '--home', home, ...args], { cwd: ROOT, encoding: 'utf8', env });
 }
 

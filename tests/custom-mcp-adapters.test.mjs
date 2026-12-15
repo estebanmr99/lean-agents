@@ -15,6 +15,7 @@ import { antigravityAdapter } from '../scripts/lib/adapters/antigravity.mjs';
 import { vscodeCopilotAdapter, vscodeUserDir, copilotHarnessFile } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { mergeJsonActions } from '../scripts/lib/adapters/opencode-v2.mjs';
 import { resetDropWarnings } from '../scripts/lib/network.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = loadCore(ROOT);
@@ -153,13 +154,12 @@ const stubBin = (h) => {
     fs.writeFileSync(j(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${j(bin, 'stub.mjs')}" ${args} "$@"\n`, { mode: 0o755 });
   };
   if (process.platform === 'win32') {
-    // No inherited PATH: `where` finds the .cmd only through PATHEXT, and needs SystemRoot to start.
-    const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config') };
-    for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH') delete env[k];
+    // The hermetic PATH of a bare node shim and the system dirs, with the stub bin in front: `where` finds the .cmd only
+    // through PATHEXT, and needs SystemRoot to start.
     const SystemRoot = process.env.SystemRoot || 'C:\\Windows';
-    return { launcher, env: { ...env, PATH: `${bin}${path.delimiter}${j(SystemRoot, 'System32')}`, PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', SystemRoot } };
+    return { launcher, env: hermeticEnv(h, { XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${j(SystemRoot, 'System32')}`, PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', SystemRoot }) };
   }
-  return { launcher, env: { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` } };
+  return { launcher, env: hermeticEnv(h, { XDG_CONFIG_HOME: j(h, '.config'), PATH: `${bin}${path.delimiter}${FAST.PATH}` }) };
 };
 
 // A stub `claude` answers `mcp get` with what the stub says is installed, so the engine runs its steps for real
@@ -314,7 +314,7 @@ test('#730 vscode-copilot: an env ref inside an argument also becomes ${env:VAR}
 // Item 10: Windows finds the VS Code user folder through %APPDATA%/%LOCALAPPDATA%, so both point into the temp home here;
 // every expected path below comes from the same helpers the engine uses (`vscodeUserDir`, `copilotHarnessFile`).
 function lean(h, args) {
-  const env = { ...process.env, HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: j(h, '.config'), APPDATA: j(h, 'AppData', 'Roaming'), LOCALAPPDATA: j(h, 'AppData', 'Local'), TEAM_TOKEN: SECRET, ...FAST };
+  const env = hermeticEnv(h, { XDG_CONFIG_HOME: j(h, '.config'), APPDATA: j(h, 'AppData', 'Roaming'), LOCALAPPDATA: j(h, 'AppData', 'Local'), TEAM_TOKEN: SECRET });
   // windowsHide: without it a console window is created for each run, which the CI runner does not allow.
   return spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env, windowsHide: process.platform === 'win32' });
 }

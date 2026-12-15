@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { detectHarnesses, harnessDoctorRows, locate, planHarnesses } from '../scripts/lib/harness.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
 import { doctor } from '../scripts/lib/doctor.mjs';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -159,9 +160,9 @@ test('doctor harness rows compare versions without treating user drift as an err
     claude: { version: '2.1.335', path: 'claude', source: 'native', owner: 'yours' },
     'opencode-v2': { version: '2.2.0', path: 'opencode', source: 'npm', owner: 'lean' },
   });
-  assert.match(rows[0].detail, /native, yours, CI tested 2\.1\.332 \(newer\)/);
+  assert.match(rows[0].detail, new RegExp(`native, yours, CI tested ${PINS['claude-code'].version.replace(/\./g, '\\.')} \\(older\\)`));
   assert.equal(rows[0].status, 'note');
-  assert.match(rows[1].detail, /CI tested 2\.4\.6 \(older\)/);
+  assert.match(rows[1].detail, new RegExp(`CI tested ${PINS['opencode-v2'].version.replace(/\./g, '\\.')} \\(older\\)`));
   assert.equal(harnessDoctorRows({ vscode: { version: null } }, PINS, new Set(['vscode']))[0].status, 'error');
 });
 
@@ -198,7 +199,7 @@ test('--doctor --json includes tracked harness records', () => {
   }
   const out = JSON.parse(output);
   assert.equal(out.harnesses.claude.source, 'managed');
-  assert.ok(out.rows.some((row) => row.item === 'claude' && /CI tested 2\.1\.332/.test(row.detail)));
+  assert.ok(out.rows.some((row) => row.item === 'claude' && row.detail.includes(`CI tested ${PINS['claude-code'].version}`)));
 });
 
 test('planHarnesses deduplicates ids, classifies npm before brew, and does not upgrade a newer cask', () => {
@@ -215,7 +216,7 @@ test('planHarnesses deduplicates ids, classifies npm before brew, and does not u
 test('--install-harness is skipped with a temporary home', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-harness-skip-'));
   try {
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--dry-run', '--json', '--agents', 'claude', '--install-harness', 'claude'], { cwd: ROOT, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--dry-run', '--json', '--agents', 'claude', '--install-harness', 'claude'], { cwd: ROOT, encoding: 'utf8', env: hermeticEnv(tempRoot()) });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     assert.match(r.stderr, /Harness installs need the real home; skipped/);
     assert.equal((r.stderr.match(/Harness installs need the real home/g) ?? []).length, 1);
@@ -226,7 +227,7 @@ test('--install-harness is skipped with a temporary home', () => {
 test('engine dry run includes the pinned harness install command only for the real home planner', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-harness-home-'));
   try {
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--dry-run', '--json', '--agents', 'claude', '--install-harness', 'claude'], { cwd: ROOT, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--no-exec', '--yes', '--dry-run', '--json', '--agents', 'claude', '--install-harness', 'claude'], { cwd: ROOT, encoding: 'utf8', env: hermeticEnv(tempRoot()) });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     const out = JSON.parse(r.stdout);
     assert.ok(!out.commands.some((c) => c.run.some((argv) => argv.join(' ') === 'npm i -g @anthropic-ai/claude-code@' + PINS['claude-code'].version)));

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS = ['lean-team', 'lean-update'];
@@ -23,7 +24,7 @@ const writeState = (home, state) => {
 };
 const lean = (home, ...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', ...args], {
   encoding: 'utf8',
-  env: { PATH: process.env.PATH, HOME: home },
+  env: hermeticEnv(home),
 });
 // The `ran` entry a real install saves for one skill command; `undoAgent` is the Skills CLI name its undo names.
 const skillRecord = (name, cli, agent, undoAgent) => ({
@@ -106,7 +107,7 @@ for (const name of SKILLS) {
       writeState(home, state(home));
       const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', '--remove-agents', 'claude', '--yes'], {
         encoding: 'utf8',
-        env: { ...process.env, PATH: process.platform === 'win32' ? `${bin};${process.env.PATH}` : `${bin}:${process.env.PATH}`, HOME: home, USERPROFILE: home },
+        env: hermeticEnv(home, { PATH: bin }),
       });
       assert.equal(r.status, 0, r.stderr + r.stdout);
       const kept = JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).commands.map((c) => c.desc);
@@ -131,7 +132,7 @@ test('#832 --uninstall runs one agent-less removal per lean skill and no per-age
       writeState(home, state(home, records));
       const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', '--uninstall', '--yes'], {
         encoding: 'utf8',
-        env: { ...process.env, PATH: process.platform === 'win32' ? `${bin};${process.env.PATH}` : `${bin}:${process.env.PATH}`, HOME: home, USERPROFILE: home },
+        env: hermeticEnv(home, { PATH: bin }),
       });
       assert.equal(r.status, 0, r.stderr + r.stdout);
       const ran = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((argv) => argv.includes('remove'));
@@ -158,7 +159,7 @@ for (const records of [undefined, oldRecord]) {
       if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'npx.cmd'), `@"${process.execPath}" "${path.join(bin, 'stub.mjs')}" %*\r\n`);
       else fs.writeFileSync(path.join(bin, 'npx'), `#!${process.execPath} ${path.join(bin, 'stub.mjs')}\n`, { mode: 0o755 });
       writeState(home, state(home, records));
-      const env = { ...process.env, PATH: process.platform === 'win32' ? `${bin};${process.env.PATH}` : `${bin}:${process.env.PATH}`, HOME: home, USERPROFILE: home };
+      const env = hermeticEnv(home, { PATH: bin });
       const run = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--lang', 'en', ...args], { encoding: 'utf8', env });
       const plan = run('--remove-tools', 'lean-team', '--dry-run', '--no-exec', '--yes');
       assert.equal(plan.status, 0, plan.stderr + plan.stdout);

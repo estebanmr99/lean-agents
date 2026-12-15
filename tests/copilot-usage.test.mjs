@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -31,7 +32,7 @@ function fakeGh(json) {
 }
 
 const usage = (json) => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage'], { encoding: 'utf8', env: { ...process.env, PATH: fakeGh(json) } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { PATH: fakeGh(json).split(path.delimiter)[0] }) });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
@@ -43,7 +44,7 @@ test('--usage: limited, unlimited, failure (never zero)', () => {
 });
 
 const engine = (home, args) => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', home, '--no-exec', '--yes', '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: '' } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', home, '--no-exec', '--yes', '--lang', 'en', '--profile', 'none', ...args], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { XDG_CONFIG_HOME: '' }) });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   return r.stdout;
 };
@@ -61,11 +62,42 @@ test('opencode-v2: plugin file only (no tui.json entry), undone by --uninstall',
   assert.ok(!fs.existsSync(file));
 });
 
-test('--outbound off skips copilot-usage with a note and writes nothing', () => {
+// #871: outbound covers sharing/feedback/providers, not a read of api.github.com with the user's own gh login.
+const stateToolList = (home) => {
+  const s = JSON.parse(fs.readFileSync(path.join(home, '.config', 'lean-agents', 'state.json'), 'utf8'));
+  return s.options.tools;
+};
+
+test('--outbound off keeps a requested copilot-usage, notes it, and --update still lists it (#871)', () => {
   const home = tmp('home');
+  const plugin = path.join(home, '.config', 'opencode', 'plugins', 'lean-copilot-usage');
+  const note = /copilot-usage calls api\.github\.com with your gh login; --outbound off does not block it\./;
   const out = engine(home, ['--agents', 'opencode-v2', '--tools', 'copilot-usage', '--outbound', 'off']);
-  assert.match(out, /copilot-usage skipped/);
-  assert.ok(!fs.existsSync(path.join(home, '.config', 'opencode', 'plugins', 'lean-copilot-usage')));
+  assert.match(out, note);
+  assert.doesNotMatch(out, /copilot-usage skipped/);
+  assert.match(out, /tools: .*\bcopilot-usage\b/);
+  assert.ok(stateToolList(home).includes('copilot-usage'), 'still saved for --update');
+  assert.ok(fs.existsSync(path.join(plugin, 'tui.js')));
+
+  const up = engine(home, ['--update']);
+  assert.match(up, note);
+  assert.match(up, /tools: .*\bcopilot-usage\b/);
+  assert.ok(stateToolList(home).includes('copilot-usage'));
+
+  const removed = engine(home, ['--remove-tools', 'copilot-usage']);
+  assert.match(removed, /Removed: copilot-usage\./);
+  assert.ok(!stateToolList(home).includes('copilot-usage'));
+  assert.ok(!fs.existsSync(plugin));
+
+  engine(home, ['--uninstall']);
+  assert.ok(!fs.existsSync(path.join(home, '.config', 'lean-agents', 'state.json')));
+});
+
+test('--network on with copilot-usage prints no outbound note', () => {
+  const home = tmp('home');
+  const out = engine(home, ['--agents', 'opencode-v2', '--tools', 'copilot-usage', '--network', 'on']);
+  assert.doesNotMatch(out, /--outbound off does not block it/);
+  assert.match(out, /tools: .*\bcopilot-usage\b/);
 });
 
 // A tui.js copy next to a fake @opentui/solid, so the plugin's own import resolves.
@@ -279,7 +311,7 @@ test('tui.js: percent left shows exactly one decimal and never rounds up (#190)'
 });
 
 test('--usage under --outbound off prints a skip note and makes no call', () => {
-  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage', '--outbound', 'off'], { encoding: 'utf8', env: { ...process.env, PATH: fakeGh(LIMITED) } });
+  const r = spawnSync(process.execPath, [ENGINE, '--home', tmp('home'), '--usage', '--outbound', 'off'], { encoding: 'utf8', env: hermeticEnv(tempRoot(), { PATH: fakeGh(LIMITED).split(path.delimiter)[0] }) });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /usage skipped/);
   assert.ok(!/credits left/.test(r.stdout));

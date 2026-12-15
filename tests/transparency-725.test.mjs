@@ -10,6 +10,7 @@ import { doctor } from '../scripts/lib/doctor.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 import { renderSummary } from '../scripts/lib/summary-html.mjs';
 import { PINS } from '../scripts/lib/pins.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -18,7 +19,7 @@ const tmp = (t) => {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   return home;
 };
-const lean = (home, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', input: '', env: { ...process.env, HOME: home, ...env } });
+const lean = (home, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', input: '', env: hermeticEnv(home, env) });
 const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
 const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.json');
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -55,7 +56,7 @@ test('--doctor --no-mcp reaches doctor: a stub claude never gets `mcp list`', { 
   fs.mkdirSync(bin);
   const log = path.join(home, 'argv.log');
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "$@" >> "${log}"\necho 2.0.0\n`, { mode: 0o755 });
-  const r = lean(home, ['--doctor', '--no-mcp'], { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  const r = lean(home, ['--doctor', '--no-mcp'], { PATH: bin });
   assert.doesNotMatch(r.stderr, /unknown option/);
   const argv = fs.readFileSync(log, 'utf8');
   assert.match(argv, /--version/);
@@ -121,7 +122,7 @@ test('a removed profile name, passed or saved, stops with exit 1 and a clear mes
 
 test('summary page rows match what was installed and what doctor reports', (t) => {
   const home = tmp(t);
-  // --network off drops copilot-usage, so the page must not claim it; the --update rewrites files, so state.json lists them twice.
+  // --network off keeps a requested copilot-usage (#871), so the page lists it; the --update rewrites files, so state.json lists them twice.
   const first = ok(lean(home, ['--yes', '--no-exec', '--lang', 'en', '--network', 'off', '--agents', 'claude,opencode-v2', '--tools', 'serena,copilot-usage', '--profile', 'github-copilot']));
   const again = ok(lean(home, ['--update', '--yes', '--no-exec', '--profile', 'none']));
   // context-mode is skipped (not installed) on a runner without a Node it accepts; the page must then not list it either.
@@ -130,7 +131,7 @@ test('summary page rows match what was installed and what doctor reports', (t) =
   const rows = JSON.parse(lean(home, ['--doctor', '--no-exec', '--json']).stdout).rows;
   const codes = (label) => [...(new RegExp(`<li>${label}: (.*?)</li>`).exec(page)?.[1] ?? '').matchAll(/<code>(.*?)<\/code>/g)].map((m) => m[1]);
   assert.deepEqual(codes('Agents'), /agents: (.*), privacy/.exec(rows.find((r) => r.item === 'lean-agents').detail)[1].split(', '));
-  assert.deepEqual(codes('Tools'), ctxSkipped ? ['rtk', 'serena'] : ['rtk', 'context-mode', 'serena']);
+  assert.deepEqual(codes('Tools'), ctxSkipped ? ['rtk', 'serena', 'copilot-usage'] : ['rtk', 'context-mode', 'serena', 'copilot-usage']);
   const paths = new Set(readJson(stateFile(home)).files.map((f) => f.path));
   assert.ok(paths.size < readJson(stateFile(home)).files.length, 'the state holds repeated paths');
   assert.equal(Number(/Files written: (\d+)/.exec(page)[1]), paths.size);
