@@ -493,7 +493,7 @@ Mark each `[x]` when merged.
 - [x] **Session 811 — 2.6.0 custom MCP, skills and presentation** (`session-811-release`). Issues #730, #796, #805, #807, #812–#817. Child PRs #819–#833; merged in PR #834, released as v2.6.0 on 2026-12-09. #811 and #832 moved to 2.7.0.
 - [x] **Session 840 — 2.7.0 CLI + skill first, fixes** (`session-840-release`). Issues #494, #734, #777, #811, #821, #828, #832, #836, #837, #839, #840, #842, #843, #860. Child PRs #844–#864; merged in PR #866, released as v2.7.0 on 2026-12-11. #785, #830 and #846 moved to 2.8.0.
 - [x] **Session 868 — 2.8.0 hermetic tests, harness pins, fixes** (`session-868-release`). Issues #846, #851, #868, #869, #870, #871, #872, #873, #877, #878, #879. Child PRs #880–#889; merged in PR #890, released as v2.8.0 on 2026-12-15. #785 and #830 moved to the Backlog; #863 and #865 moved to 2.9.0.
-- [ ] **2.9.0.** Issues #848, #863, #865, #874, #876.
+- [ ] **2.9.0.** Issues #848, #863, #865, #874, #876, #891.
 - [x] **Codex CLI spike** (1.2.0). Issue #432, PR #445. Verdict go; adapter later.
 - [x] **Gemini CLI spike**: dropped. Issue #433, PR #448 closed: upstream made Gemini CLI enterprise-only (2026-06-18); Antigravity CLI covers individual accounts.
 

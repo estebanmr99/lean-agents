@@ -144,7 +144,7 @@ Details in `CHANGELOG.md` and `audit-1.2.0.md`.
 
 ## 2.9.0
 
-[Milestone](https://github.com/estebanmr99/lean-agents/milestone/20): [#848](https://github.com/estebanmr99/lean-agents/issues/848), [#863](https://github.com/estebanmr99/lean-agents/issues/863), [#865](https://github.com/estebanmr99/lean-agents/issues/865), [#874](https://github.com/estebanmr99/lean-agents/issues/874), [#876](https://github.com/estebanmr99/lean-agents/issues/876).
+[Milestone](https://github.com/estebanmr99/lean-agents/milestone/20): [#848](https://github.com/estebanmr99/lean-agents/issues/848), [#863](https://github.com/estebanmr99/lean-agents/issues/863), [#865](https://github.com/estebanmr99/lean-agents/issues/865), [#874](https://github.com/estebanmr99/lean-agents/issues/874), [#876](https://github.com/estebanmr99/lean-agents/issues/876), [#891](https://github.com/estebanmr99/lean-agents/issues/891).
 
 ## Research (no release date)
 
