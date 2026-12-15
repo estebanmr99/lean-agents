@@ -1438,10 +1438,9 @@ async function removeTools(o) {
   // A tool whose command could not be undone keeps its files too, so it stays whole for the next try.
   const fileUndo = files.filter((f) => !sharedPaths.has(f.path) && !failedTools.has(f.tool));
   for (const f of [...fileUndo].reverse()) {
-    const [res] = undo([f], writeRoots(o));
-    if (!res) continue; // already deleted: only the record goes
-    console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
-    if (res[0].startsWith('left')) keptFiles.push(f);
+    const out = undo([f], writeRoots(o)); // empty when already deleted: only the record goes
+    for (const res of out) console.log(`  ${res[0].padEnd(20)} ${tilde(res[1], o.home)}`);
+    if (out.some((res) => res[0].startsWith('left'))) keptFiles.push(f);
   }
   let nextFiles = (S.files ?? []).filter((f) => !fileUndo.includes(f));
   const backupDir = path.join(stateDir(o.home), 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
