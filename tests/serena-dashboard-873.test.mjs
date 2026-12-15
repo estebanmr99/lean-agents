@@ -30,6 +30,8 @@ const argv = (entry) => (Array.isArray(entry?.command) ? entry.command : entry ?
 const hasFlag = (cmd) => cmd.slice(0, -1).some((a, i) => a === FLAG[0] && cmd[i + 1] === FLAG[1]);
 // The launch as 2.7 wrote it: the same argv without the dashboard flag pair.
 const withoutFlag = (cmd) => { const i = cmd.indexOf(FLAG[0]); return i < 0 ? [...cmd] : [...cmd.slice(0, i), ...cmd.slice(i + 2)]; };
+// 2.7: the same launch with no dashboard flag.
+const V27 = withoutFlag(withContext('ide'));
 
 function newHome() { return fs.mkdtempSync(j(os.tmpdir(), 'lean-serena-873-')); }
 // --no-exec: the plan is rendered and written, no tool runs and no command is spawned.
@@ -75,40 +77,111 @@ test('#873 claude, opencode-v2 and antigravity render serena with --enable-web-d
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-// A 2.7 install: serena entries as lean wrote them, one of them changed by the user afterwards.
-function legacy() {
+// A real 2.7 install: the engine wrote serena on the 2.7 launch (no dashboard flag), so state.json records that as the
+// entry's `applied` value and the file on disk holds it. `edit(agent, cmd)` returns the user's own launch for that agent, if any.
+function install27(edit = () => null) {
   const home = newHome();
   const r = run(home, ['--no-exec', '--yes', '--agents', 'opencode-v2,antigravity', '--tools', 'serena']);
   assert.equal(r.status, 0, r.stderr);
-  const old = withoutFlag(withContext('ide')); // 2.7: same launch without the dashboard flag
-  for (const [, file, keys] of shared(home)) {
+  const stateFile = j(home, '.config', 'lean-agents', 'state.json');
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  for (const [agent, file, keys] of shared(home)) {
+    const cmd = edit(agent, V27) ?? V27;
+    const row = state.files.find((f) => f.path === file);
+    const applied = row.applied.find((e) => JSON.stringify(e.path) === JSON.stringify([...keys, 'serena']));
+    // state.json still records what lean wrote (2.7's launch); the file holds that, or the user's edit of it.
     const doc = read(file);
-    const entry = get(doc, keys).serena;
-    if (Array.isArray(entry.command)) entry.command = old;
-    else entry.command = old[0], entry.args = old.slice(1);
+    const shape = (c) => (Array.isArray(get(doc, keys).serena.command) ? { ...get(doc, keys).serena, command: c } : { ...get(doc, keys).serena, command: c[0], args: c.slice(1) });
+    applied.value = shape(V27);
+    get(doc, keys).serena = shape(cmd);
     fs.writeFileSync(file, JSON.stringify(doc, null, 2));
   }
-  const mine = j(home, '.gemini', 'config', 'mcp_config.json');
-  const doc = read(mine);
-  const userArgs = [...old.slice(1).filter((a) => a !== 'ide'), 'desktop-app']; // the user's own edit
-  doc.mcpServers.serena.args = userArgs;
-  fs.writeFileSync(mine, JSON.stringify(doc, null, 2));
-  return { home, userArgs };
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+  return home;
 }
 
-test('#873 --update gives a lean-written 2.7 serena entry the dashboard flag and keeps a user-changed one', () => {
-  const { home, userArgs } = legacy();
-  try {
-    const r = run(home, ['--update', '--no-exec', '--yes']);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    for (const [agent, file, keys] of shared(home)) {
-      const entry = get(read(file), keys).serena;
-      const cmd = argv(entry);
-      const userChanged = agent === 'antigravity';
-      assert.equal(hasFlag(cmd), !userChanged, `${agent}: ${userChanged ? 'user-changed entry kept as is' : 'moved to the new launch'}`);
-      if (userChanged) assert.deepEqual(entry.args, userArgs, 'the user-changed entry is untouched');
-    }
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+// Each case fails if a wildcard legacy pattern is re-added to an adapter: the user's edit would be overwritten (or, after
+// --update, a `--remove-tools serena` run would delete it). Checked by re-adding the patterns from 042a84a and watching these fail.
+for (const [agent] of shared('H')) {
+  test(`#873 --update moves a lean-written 2.7 ${agent} serena entry to the dashboard flag`, () => {
+    const home = install27();
+    const [, file, keys] = shared(home).find(([a]) => a === agent);
+    try {
+      const r = run(home, ['--update', '--no-exec', '--yes']);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const cmd = argv(get(read(file), keys).serena);
+      assert.deepEqual(cmd, withContext('ide'), `${agent}: the 2.7 entry lean wrote is moved to the new launch`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+}
+
+for (const [agent] of shared('H')) {
+  for (const [label, edit] of [['--context', (cmd) => cmd.map((a) => (a === 'ide' ? 'desktop-app' : a))],
+    ['--from', (cmd) => cmd.map((a) => (a.startsWith('git+') ? 'git+https://github.com/me/serena@main' : a))]]) {
+    test(`#873 --update keeps a ${agent} serena entry the user changed with ${label}`, () => {
+      let mine = null;
+      const home = install27((a, cmd) => (a === agent ? (mine = edit(cmd)) : null));
+      const [, file, keys] = shared(home).find(([a]) => a === agent);
+      try {
+        const r = run(home, ['--update', '--no-exec', '--yes']);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.deepEqual(argv(get(read(file), keys).serena), mine, 'the user-changed entry is untouched');
+        // The clobber was silent on --update; the deletion came after. --remove-tools must leave the user's entry alone.
+        assert.equal(run(home, ['--remove-tools', 'serena', '--no-exec', '--yes']).status, 0);
+        const after = fs.existsSync(file) ? get(read(file), keys)?.serena : undefined;
+        assert.deepEqual(argv(after), mine, 'the user-changed entry is not removed either');
+      } finally { fs.rmSync(home, { recursive: true, force: true }); }
+    });
+  }
+}
+
+for (const [agent] of shared('H')) {
+  test(`#873 --uninstall after --update removes the ${agent} serena entry lean wrote`, () => {
+    const home = install27();
+    const [, file, keys] = shared(home).find(([a]) => a === agent);
+    try {
+      // The engine exits 1 when --uninstall finds nothing; the file and the state are the test.
+      assert.equal(run(home, ['--update', '--no-exec', '--yes']).status, 0);
+      run(home, ['--uninstall', '--no-exec', '--yes']);
+      // 2.7 created the file for lean's entry alone; --uninstall removes lean's entry, and the file it was alone in.
+      const left = fs.existsSync(file) ? get(read(file), keys)?.serena : undefined;
+      assert.equal(left, undefined, `${agent}: lean's serena entry is gone`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+}
+
+test('#873 claude --update replaces a serena server lean added in 2.7, and leaves one the user changed', () => {
+  const SERVER = 'serena MCP server (user scope)';
+  const remove = ['claude', 'mcp', 'remove', '--scope', 'user', 'serena'];
+  const add = (cmd) => ['claude', 'mcp', 'add', '--scope', 'user', 'serena', '--', ...cmd];
+  // The user's own launch: 2.7's, on another client context.
+  const mine = V27.map((a) => (a === 'ide' ? 'desktop-app' : a));
+  const cases = {
+    'lean added it in 2.7': { entry: V27, prior: true, kept: false, run: [remove, add(withContext('claude-code'))] },
+    'the user changed it': { entry: mine, prior: true, kept: true, run: [add(withContext('claude-code'))], noStep: true },
+    'lean recorded no serena step (a pre-lean or hand-edited entry)': { entry: V27, prior: false, kept: true, run: [add(withContext('claude-code'))], noStep: true },
+  };
+  for (const [name, { entry, prior, kept, run: plan, noStep }] of Object.entries(cases)) {
+    const home = newHome();
+    try {
+      fs.writeFileSync(j(home, '.claude.json'), JSON.stringify({ mcpServers: { serena: { type: 'stdio', command: entry[0], args: entry.slice(1) } } }));
+      const stateFile = j(home, '.config', 'lean-agents', 'state.json');
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+      // The step lean recorded in 2.7, as printApplied stores it: the add it ran, with the home shown as `~`.
+      const commands = prior ? [{ desc: SERVER, ok: true, tool: 'serena', run: [add(V27)], undo: [remove] }] : [];
+      // The saved setup 2.7 recorded, so --update keeps Claude Code and serena without repeating the flags.
+      const options = { agents: ['claude'], tools: ['serena'], profile: 'none', network: preset('on'), privacy: 'standard', lang: 'en' };
+      fs.writeFileSync(stateFile, JSON.stringify({ version: '2.7.0', files: [], pins: {}, harnesses: {}, options, commands }));
+      const r = run(home, ['--update', '--no-exec', '--dry-run', '--json', '--yes']);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      // --dry-run --json prints the plan; the kept line goes to either stream, so the body is found between the braces.
+      const out = r.stdout + r.stderr;
+      const ran = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)).commands.filter((c) => c.desc === SERVER);
+      // A kept entry plans no serena step at all; today's add would be skipped by `claude mcp get` anyway.
+      assert.deepEqual(ran.map((c) => c.run), noStep ? [] : [plan], name);
+      assert.equal(/Kept your existing Serena MCP entry/.test(out), kept, `${name}: ${kept ? 'one' : 'no'} kept line`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
 });
 
 test('#873 --doctor reports serena OK with the extra args', () => {
