@@ -13,12 +13,12 @@ import { hermeticEnv, tempRoot } from './helpers/hermetic.mjs';
 const LEAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lean.mjs');
 const posix = process.platform !== 'win32';
 
-// A temp HOME and a bin dir whose stubs write to stderr (A1). `claude` and `npx` fail when bin/fail exists (the engine passes children no custom env).
+// A temp HOME and a bin dir whose stubs write to stderr (A1). `claude` and `npx` fail when bin/fail exists (the engine passes children no custom env). `npm` is stubbed too, so the context-mode install step never runs the real npm.
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-quiet-'));
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
-  for (const name of ['claude', 'rtk', 'npx']) {
+  for (const name of ['claude', 'rtk', 'npx', 'npm']) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "stub-stderr-${name} $*" >&2\necho "stub-stdout-${name}"\n[ -e "$(dirname "$0")/fail" ] && [ "${name}" != rtk ] && exit 3\nexit 0\n`, { mode: 0o755 });
   }
   return { home, bin };

@@ -59,6 +59,8 @@ function snapshot(root) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       const rel = path.relative(root, p).split(path.sep).join('/');
+      // #868: the hermetic env helper keeps its node shim in <HOME>/.hermetic; it is not part of what lean wrote.
+      if (rel === '.hermetic' || rel.startsWith('.hermetic/')) continue;
       if (/^\.config\/lean-agents\/state\.uninstalled-.*\.json$/.test(rel)) continue;
       if (e.isDirectory()) { dirs.push(rel); walk(p); }
       else files[rel] = fs.readFileSync(p).toString('base64');
