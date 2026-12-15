@@ -141,8 +141,8 @@ jobs:
           RC=0
           OUT="$(env -i PATH="$PROBE:$TEST_PATH" "${ENVS[@]}" sh -c 'where.exe probe >/dev/null && "$(cygpath -u "$COMSPEC")" //c probe')" || RC=$?
           [ "$RC" -eq 0 ] && [ "$OUT" = "probe-ok" ] || { echo "::error::the hermetic env cannot find or run a .cmd tool (probe exit $RC, output '$OUT'): PATH, PATHEXT or COMSPEC is missing or wrong"; exit 1; }
-          # `sh` resolves SYSTEMROOT here (env vars are case-insensitive on Windows), so a dropped root fails here too.
-          if ! env -i "${ENVS[@]}" sh -c '[ -n "${SYSTEMROOT:-}" ]'; then echo "::error::SystemRoot is not exported into the hermetic env"; exit 1; fi
+          # sh reads names case-sensitively, so this spells the exported name exactly; it fails if the root was dropped.
+          if ! env -i "${ENVS[@]}" sh -c '[ -n "$SystemRoot" ]'; then echo "::error::SystemRoot is not exported into the hermetic env"; exit 1; fi
           echo "probe: fake .cmd found and ran ($OUT)"
           env -i PATH="$TEST_PATH" "${ENVS[@]}" npm test
 
