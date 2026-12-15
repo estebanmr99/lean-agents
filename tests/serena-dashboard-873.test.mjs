@@ -140,9 +140,9 @@ for (const [agent] of shared('H')) {
     const home = install27();
     const [, file, keys] = shared(home).find(([a]) => a === agent);
     try {
-      // The engine exits 1 when --uninstall finds nothing; the file and the state are the test.
       assert.equal(run(home, ['--update', '--no-exec', '--yes']).status, 0);
-      run(home, ['--uninstall', '--no-exec', '--yes']);
+      const u = run(home, ['--uninstall', '--no-exec', '--yes']);
+      assert.equal(u.status, 0, u.stdout + u.stderr);
       // 2.7 created the file for lean's entry alone; --uninstall removes lean's entry, and the file it was alone in.
       const left = fs.existsSync(file) ? get(read(file), keys)?.serena : undefined;
       assert.equal(left, undefined, `${agent}: lean's serena entry is gone`);
@@ -154,12 +154,14 @@ test('#873 claude --update replaces a serena server lean added in 2.7, and leave
   const SERVER = 'serena MCP server (user scope)';
   const remove = ['claude', 'mcp', 'remove', '--scope', 'user', 'serena'];
   const add = (cmd) => ['claude', 'mcp', 'add', '--scope', 'user', 'serena', '--', ...cmd];
+  // The real 2.7 Claude entry: --context claude-code, no dashboard flag.
+  const V27C = withoutFlag(withContext('claude-code'));
   // The user's own launch: 2.7's, on another client context.
-  const mine = V27.map((a) => (a === 'ide' ? 'desktop-app' : a));
+  const mine = V27C.map((a) => (a === 'claude-code' ? 'desktop-app' : a));
   const cases = {
-    'lean added it in 2.7': { entry: V27, prior: true, kept: false, run: [remove, add(withContext('claude-code'))] },
+    'lean added it in 2.7': { entry: V27C, prior: true, kept: false, run: [remove, add(withContext('claude-code'))] },
     'the user changed it': { entry: mine, prior: true, kept: true, run: [add(withContext('claude-code'))], noStep: true },
-    'lean recorded no serena step (a pre-lean or hand-edited entry)': { entry: V27, prior: false, kept: true, run: [add(withContext('claude-code'))], noStep: true },
+    'lean recorded no serena step (a pre-lean or hand-edited entry)': { entry: V27C, prior: false, kept: true, run: [add(withContext('claude-code'))], noStep: true },
   };
   for (const [name, { entry, prior, kept, run: plan, noStep }] of Object.entries(cases)) {
     const home = newHome();
@@ -167,8 +169,8 @@ test('#873 claude --update replaces a serena server lean added in 2.7, and leave
       fs.writeFileSync(j(home, '.claude.json'), JSON.stringify({ mcpServers: { serena: { type: 'stdio', command: entry[0], args: entry.slice(1) } } }));
       const stateFile = j(home, '.config', 'lean-agents', 'state.json');
       fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-      // The step lean recorded in 2.7, as printApplied stores it: the add it ran, with the home shown as `~`.
-      const commands = prior ? [{ desc: SERVER, ok: true, tool: 'serena', run: [add(V27)], undo: [remove] }] : [];
+      // The step 2.7 recorded, as lean.mjs writes it: desc, ok, undo, tool. No `run`.
+      const commands = prior ? [{ desc: SERVER, ok: true, undo: [remove], tool: 'serena' }] : [];
       // The saved setup 2.7 recorded, so --update keeps Claude Code and serena without repeating the flags.
       const options = { agents: ['claude'], tools: ['serena'], profile: 'none', network: preset('on'), privacy: 'standard', lang: 'en' };
       fs.writeFileSync(stateFile, JSON.stringify({ version: '2.7.0', files: [], pins: {}, harnesses: {}, options, commands }));

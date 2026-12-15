@@ -194,20 +194,15 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const add = ['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd];
     const desc = `${serverName('serena')} MCP server (user scope)`;
     const entry = mcpServers(path.join(home, '.claude.json'), ['mcpServers']).find((s) => s.name === 'serena');
-    // #873: the launch lean added last time, from the recorded serena step (its undo names the server). Exact, no wildcards.
-    const before = (opts.prior ?? []).find((c) => c.ok && c.desc === desc && (c.undo ?? []).some((a) => JSON.stringify(a) === JSON.stringify(remove)))?.run?.[0];
-    // The argv after the `--` separator (`--scope` comes before it).
-    const priorCmd = before?.slice(before.indexOf('--', 4) + 1);
-    if (!entry) {
+    // #873: state records keep no `run`, so "lean wrote it" = a recorded serena step plus the exact launch 2.7 added
+    // (today's, without the dashboard flag pair). Exact, no wildcards.
+    const recorded = (opts.prior ?? []).some((c) => c.ok && c.desc === desc);
+    const cmd27 = cmd.filter((a, i) => a !== '--enable-web-dashboard' && cmd[i - 1] !== '--enable-web-dashboard');
+    if (!entry || JSON.stringify(entry.command) === JSON.stringify(cmd)) {
+      // No entry, or already the new launch: `claude mcp get` answers then, so today's add is skipped.
       commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
-    } else if (JSON.stringify(entry.command) === JSON.stringify(cmd)) {
-      // Already the new launch: `claude mcp get` answers, so today's add would be skipped anyway.
-      commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
-    } else if (priorCmd && JSON.stringify(entry.command) === JSON.stringify(priorCmd)) {
-      // lean added it in an earlier run and the user did not change it: replace it, so --update moves it to the new launch.
-      commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
-    } else if (before && JSON.stringify(entry.command) === JSON.stringify([...server.command])) {
-      // A 2.7 record whose add carried no `--context`: lean's, so replaced. Any user edit differs from this launch.
+    } else if (recorded && JSON.stringify(entry.command) === JSON.stringify(cmd27)) {
+      // lean added it in 2.7 and the user did not change it: replace it, so --update moves it to the new launch.
       commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
     } else {
       console.log('Kept your existing Serena MCP entry: it was not added by lean-agents, or you changed it.');
