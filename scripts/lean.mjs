@@ -63,7 +63,7 @@ const TOOL_INFO = {
   'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
   'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
-  'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; off with --outbound off)',
+  'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; uses api.github.com even with --outbound off)',
   ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
   'i-have-adhd': 'i-have-adhd: skimmable, action-first formatting for every answer',
   dcp: 'DCP: prunes stale tool output so OpenCode 2 sessions stay short (AGPL-3.0)',
@@ -478,8 +478,7 @@ async function choose(o, saved) {
 
   await chooseNetwork(o, saved, p);
   if (o.network.outbound === 'off' && o.tools.includes('copilot-usage')) {
-    console.log('copilot-usage skipped: it calls api.github.com, which --outbound off blocks.');
-    o.tools = o.tools.filter((t) => t !== 'copilot-usage');
+    console.log('copilot-usage calls api.github.com with your gh login; --outbound off does not block it.');
   }
   o.gh ??= saved?.gh ?? (!which('gh') && yesNo(await p.ask('Install GitHub CLI (gh)? You log in yourself afterwards', 'y')));
   if (o.tools.includes('copilot-usage') && !o.gh && !which('gh')) console.log('copilot-usage needs gh to read your credits: install it yourself (https://cli.github.com/) and run gh auth login.');
