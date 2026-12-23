@@ -37,7 +37,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -60,7 +60,7 @@ const OPT_IN_TOOLS = ['playwright-extension', ...EXPERIMENTAL_TOOLS];
 const TOOL_INFO = {
   serena: 'Serena MCP: symbol-level code navigation, so agents read less code',
   playwright: 'Playwright CLI + skill: lets agents drive a browser to check web UIs',
-  'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
+  'playwright-mcp': 'Playwright MCP server: opt-in, for any agent where you want the server instead of or next to the CLI + skill',
   'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
   'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; uses api.github.com even with --outbound off)',
@@ -945,7 +945,7 @@ async function install(o) {
   const previous = readState(o.home);
   // #777 migration: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state
   // record, so the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and
-  // is reported. Only the CLI agents' files move: VS Code chat and Cursor keep the server for `playwright`. Claude Code's entry
+  // is reported. #876: VS Code's and Cursor's user files move too; a `--project` repo file keeps its server. Claude Code's entry
   // lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs).
   if (previous && o.tools.includes('playwright') && !o.tools.includes('playwright-mcp') && o.agents.some((a) => CLI_AGENTS.includes(a))) {
     const now = (fp) => { try { return fs.lstatSync(fp).isFile() ? fs.readFileSync(fp, 'utf8') : null; } catch { return null; } };
@@ -953,6 +953,8 @@ async function install(o) {
       files: previous.files ?? [],
       read: now,
       dryRun: o.dryRun,
+      home: o.home,
+      agents: o.agents,
       revert: (files, fp) => revertToolEdits(files, fp, ['playwright-mcp'], { toolOf: mcpEditOwner, roots: writeRoots(o), backupDir: path.join(stateDir(o.home), 'backups', stamp), home: o.home, dryRun: o.dryRun }),
     });
     previous.files = r.files;
@@ -1244,7 +1246,8 @@ const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-
 // lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
 const PW_SKILL = `${SKILL} skill for `;
 const undoAll = (home) => (c, _, all) => {
-  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.agent === a && x.desc?.startsWith(PW_SKILL)) || !fs.existsSync(skillFile(home, a)));
+  // #876: OpenCode, VS Code and Cursor share one folder, so a record for any of them covers the others' copy.
+  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a)));
   if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
@@ -1568,7 +1571,11 @@ async function removeAgents(o) {
   // instead; every other record (a custom skill) keeps the undo it saved.
   const perAgent = new Map(mine.commands.filter((p) => (p.undo?.[0] ?? []).includes('-a')).map((p) => [p.desc, p.undo]));
   const undoOf = (c) => (LEAN_SKILLS.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
-  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c)).map((c) => ({ ...c, undo: undoOf(c) }));
+  // #876: the Skills CLI's `remove -a github-copilot` also deletes the ~/.agents/skills copy OpenCode or Cursor reads (skills
+  // 1.11.0, 2026-12-23), so a playwright-cli skill shared with an agent that stays is dropped from the state, never undone.
+  const sharedPw = (c) => c.desc?.startsWith(PW_SKILL) && keep.commands.some((k) => k.desc?.startsWith(PW_SKILL) && sharesSkill(skillAgent(k), skillAgent(c)));
+  const kept = (S.commands ?? []).filter((c) => c.undo?.length && owned(c) && sharedPw(c));
+  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c) && !sharedPw(c)).map((c) => ({ ...c, undo: undoOf(c) }));
   const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
   const recorded = new Set((S.files ?? []).map((f) => f.path));
   const leftover = (a) => {
@@ -1586,6 +1593,7 @@ async function removeAgents(o) {
     console.log(`  - undo: ${c.desc}`);
     for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
   }
+  for (const c of kept) console.log(`  - keep: ${c.desc} (the same folder serves an agent that stays)`);
   if (o.dryRun) return console.log('Dry run: nothing was changed.');
   const p = await prompter(o.yes);
   try {
@@ -1618,7 +1626,7 @@ async function removeAgents(o) {
     updatedAt: new Date().toISOString(),
     options: { ...S.options, agents: left },
     files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !cmds.some((x) => x.desc === c.desc && x.agent === c.agent && x.tool === c.tool) && !stale.includes(c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !cmds.some((x) => x.desc === c.desc && x.agent === c.agent && x.tool === c.tool) && !stale.includes(c) && !kept.includes(c)), ...keepCmds],
   }, null, 2)}\n`);
   if (keepCmds.length) {
     console.log(`Not finished: ${keepCmds.length} undo command(s) failed; run --remove-agents again after fixing them.`);

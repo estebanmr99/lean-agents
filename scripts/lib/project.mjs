@@ -29,12 +29,12 @@ export function projectPlan(root, dir, o) {
     actions.push({ kind: 'file', path: path.join(dir, '.github', 'agents', `${agent.name}.agent.md`), content: renderCopilotAgent(agent, profile, o.network.outbound !== 'off') });
     actions.push({ kind: 'file', path: path.join(dir, '.cursor', 'agents', `${agent.name}.md`), content: renderCursorAgent(agent) });
   }
-  const vscode = vscodeServers(core, o.tools);
+  const vscode = vscodeServers(core, o.tools, { project: true });
   if (vscode.length) actions.push({ kind: 'json', path: path.join(dir, '.vscode', 'mcp.json'), edits: vscode });
   // The Copilot harness in a repository reads .mcp.json, not .vscode/mcp.json (#782). No home inside a repo: no ${HOME}.
-  const harness = copilotHarnessServers(core, o.tools, null);
+  const harness = copilotHarnessServers(core, o.tools, null, { project: true });
   if (harness.length) actions.push({ kind: 'json', path: path.join(dir, '.mcp.json'), edits: harness, keepEmpty: [['mcpServers']] });
-  const cursor = cursorServers(core, o.tools);
+  const cursor = cursorServers(core, o.tools, { project: true });
   if (cursor.length) actions.push({ kind: 'json', path: path.join(dir, '.cursor', 'mcp.json'), edits: cursor });
   return { actions, commands: [] };
 }

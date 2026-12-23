@@ -1,6 +1,7 @@
 // #777: Playwright for terminal coding agents is the pinned `playwright-cli` binary plus the `playwright-cli` skill, not the MCP
-// server (spike #494 section 1, owner direction 2026-12-11). The MCP stays for VS Code Copilot and Cursor, and as the opt-in
-// `playwright-mcp` tool. `playwright-extension` is the same CLI + skill for Claude Code and Antigravity (#843).
+// server (spike #494 section 1, owner direction 2026-12-11). #876: VS Code Copilot and Cursor get the CLI + skill too; the MCP server
+// is the opt-in `playwright-mcp` tool for every agent (and `--project` repo files, which run no commands). `playwright-extension`
+// is the same CLI + skill for Claude Code and Antigravity (#843).
 import fs from 'node:fs';
 import path from 'node:path';
 import { classifyToolEdits, revertToolEdits } from './fsops.mjs';
@@ -10,8 +11,8 @@ import { isPlaywrightMcpEntry, mcpEditOwner } from './remove-edits.mjs';
 
 export const CLI_TOOL = 'playwright-cli';
 export const SKILL = 'playwright-cli';
-// The agents whose browser tool is the CLI + skill. The MCP clients (vscode-copilot, cursor) keep the server for `playwright`.
-export const CLI_AGENTS = ['claude', 'opencode-v2', 'antigravity'];
+// The agents whose browser tool is the CLI + skill: every agent since #876.
+export const CLI_AGENTS = ['claude', 'opencode-v2', 'antigravity', 'vscode-copilot', 'cursor'];
 // #843: Claude Code and Antigravity reach the signed-in Chrome with the same CLI + skill (`playwright-cli attach --extension=chrome`).
 // The records carry `playwright` when it is selected, else `playwright-extension`, so each tool removes only what it installed.
 export const EXT_AGENTS = ['claude', 'antigravity'];
@@ -20,8 +21,9 @@ export const cliTool = (tools, agents) => (tools.includes('playwright') ? 'playw
 export const PACKAGE = PINS[SKILL].source;
 // The folder the Skills CLI writes for each agent's `-a <id> -g`: `skills 1.10.1 add ... -g` in a throwaway HOME (2026-12-11).
 // OpenCode marks its copy `always` and so writes the shared `~/.agents/skills`, the folder its V1 and V2 read
-// (docs/compatibility.md); Claude Code and Antigravity get their own.
-const skillDir = (agent) => ({ claude: ['.claude'], 'opencode-v2': ['.agents'], antigravity: ['.gemini', 'config'] }[agent]);
+// (docs/compatibility.md); Claude Code and Antigravity get their own. #876: `-a github-copilot -g` and `-a cursor -g` write the
+// shared `~/.agents/skills` too (skills 1.11.0 in a throwaway HOME, 2026-12-23), which VS Code and Cursor both read.
+const skillDir = (agent) => ({ claude: ['.claude'], 'opencode-v2': ['.agents'], antigravity: ['.gemini', 'config'], 'vscode-copilot': ['.agents'], cursor: ['.agents'] }[agent]);
 const skillRoot = (home, agent) => path.join(home, ...skillDir(agent));
 
 // The first `x.y.z[-pre]` an output prints, or null: what a `--version` row shows (system.mjs probeVersion reads the same shape).
@@ -29,6 +31,11 @@ export const regexVersion = (out) => /\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*
 
 // Where the skill file lands: --doctor reads it, and an existing copy decides whether the folder is the user's.
 export const skillFile = (home, agent) => path.join(skillRoot(home, agent), 'skills', SKILL, 'SKILL.md');
+// #876: the CLI agents whose copy is the same folder (OpenCode, VS Code and Cursor share `~/.agents/skills`).
+export const sharesSkill = (a, b) => a !== b && CLI_AGENTS.includes(a) && CLI_AGENTS.includes(b) && skillDir(a).join('/') === skillDir(b).join('/');
+const DESC_AGENT = Object.fromEntries(Object.entries(SKILLS_AGENT).map(([a, id]) => [`${SKILL} skill for ${id}`, a]));
+// The agent a skill record is for: its `agent`, or the one its desc names.
+export const skillAgent = (c) => c?.agent ?? DESC_AGENT[c?.desc];
 
 // #148/#777: the skill folder is ours only if an earlier run recorded it or it was not there before; a folder of the user's own
 // with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
@@ -36,7 +43,8 @@ export const skillFile = (home, agent) => path.join(skillRoot(home, agent), 'ski
 // shared `~/.agents/skills` copy OpenCode reads, only while no other agent keeps a copy (lean.mjs undoAll).
 export function skillCommand({ agent, home, prior = [], tool = 'playwright' }) {
   const desc = `${SKILL} skill for ${SKILLS_AGENT[agent]}`;
-  const mine = prior.some((c) => c.desc === desc && c.undo?.some((u) => u.includes(SKILL)));
+  // A copy an earlier run installed for an agent sharing this folder is lean's too (#876: OpenCode, then VS Code).
+  const mine = prior.some((c) => (c.desc === desc || sharesSkill(skillAgent(c), agent)) && c.undo?.some((u) => u.includes(SKILL)));
   if (!mine && fs.existsSync(skillFile(home, agent))) {
     console.log(`Kept your existing ${SKILL} skill for ${agent}: lean-agents did not install it and will not remove it.`);
     return null;
@@ -67,8 +75,15 @@ export const cliCommands = (agents, { present = false, prefix = null, tool = 'pl
 // lean's value (fsops.editChanged, through classifyToolEdits). One the user changed stays and is reported. Never a user entry, and
 // never the `playwright-mcp` opt-in entry, which is tagged with its own tool. 2.6.0 recorded the edit without a `tool` tag, so its
 // owner is read from the path (remove-edits.mjs mcpEditOwner). State keeps no `agent` on a file record, so the caller names the
-// CLI agents' config files; VS Code chat and Cursor keep the server for `playwright` and are never among them.
+// CLI agents' config files. #876 adds VS Code's user mcp.json (stable and Insiders), the Copilot harness mcp-config.json and
+// Cursor's user ~/.cursor/mcp.json, whose `playwright` entry 2.7/2.8 tagged `playwright-mcp`. A repo's .vscode/mcp.json,
+// .mcp.json or .cursor/mcp.json (`--project`) is never matched: it keeps the server.
+// VS Code's and Cursor's files move only when that agent is selected in this run, so an earlier agent's leftover stays as it was.
 export const CLI_CONFIG = [/[\\/]opencode[\\/]opencode\.jsonc$/, /[\\/]\.gemini[\\/]config[\\/]mcp_config\.json$/];
+const VSCODE_CONFIG = [/[\\/]Code( - Insiders)?[\\/]User[\\/]mcp\.json$/, /[\\/]mcp-config\.json$/];
+const cliConfig = (fp, home, agents) => CLI_CONFIG.some((re) => re.test(fp))
+  || (agents.includes('vscode-copilot') && VSCODE_CONFIG.some((re) => re.test(fp)))
+  || (agents.includes('cursor') && home != null && path.resolve(fp) === path.resolve(home, '.cursor', 'mcp.json'));
 export function legacyPlaywrightEdits(files, classify) {
   const out = [];
   const seen = new Set();
@@ -87,9 +102,9 @@ export function legacyPlaywrightEdits(files, classify) {
 // #777 migration, step 2 (--update): take those entries out of the CLI agents' config files, with the same revert --remove-tools
 // uses. Returns the state's file records as the run leaves them, the files changed and the kept message for each file whose entry
 // is the user's. A dry run only reads: it reverts into the returned records, never the disk.
-export function migratePlaywrightMcp({ files, read, revert, dryRun = false }) {
+export function migratePlaywrightMcp({ files, read, revert, dryRun = false, home = null, agents = [] }) {
   const chains = new Map();
-  for (const f of files.filter((x) => x.kind === 'json' && CLI_CONFIG.some((re) => re.test(x.path)))) chains.set(f.path, [...(chains.get(f.path) ?? []), f]);
+  for (const f of files.filter((x) => x.kind === 'json' && cliConfig(x.path, home, agents))) chains.set(f.path, [...(chains.get(f.path) ?? []), f]);
   if (!chains.size) return { files, gone: [], kept: [] };
   const classify = new Map([...chains].map(([fp, chain]) => [fp, classifyToolEdits(chain, read(fp), ['playwright-mcp'], { toolOf: mcpEditOwner })]));
   const legacy = legacyPlaywrightEdits([...chains.values()].flat(), classify);

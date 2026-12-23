@@ -51,7 +51,8 @@ export function resolvedOpenCodeConfig(text) {
 
 function checkCursor(o, add, q) {
   const mcp = q(['cursor-agent', 'mcp', 'list'], 120000);
-  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp')))) {
+  // #876: `playwright` is the CLI + skill in Cursor; only `playwright-mcp` writes the `playwright` server.
+  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => (t === 'playwright' ? o.tools.includes('playwright-mcp') : o.tools.includes(t)))) {
     add(`cursor mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'cursor-agent mcp list timed out or did not run (120 s limit)' : `cursor-agent mcp list exited ${mcp.status}`));
   }
 }
@@ -558,8 +559,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
-      // #777: the browser tool for the terminal agents is the pinned CLI plus its skill, so --doctor reads them directly.
-      // A VS Code chat or Cursor-only install never gets the CLI (it keeps the MCP server), so it is not checked for one.
+      // #777/#876: the browser tool for every agent is the pinned CLI plus its skill, so --doctor reads them directly.
       // #843: playwright-extension for Claude Code and Antigravity is the same CLI + skill, checked the same way.
       const cliAgents = (o.agents ?? []).filter((a) => (o.tools.includes('playwright') && CLI_AGENTS.includes(a)) || (o.tools.includes('playwright-extension') && EXT_AGENTS.includes(a)));
       if (cliAgents.length) {
