@@ -1,4 +1,5 @@
 // #848: npm cmd-shims keep double ^-escaping; a batch file that reads %1 / %~1 itself gets one layer.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

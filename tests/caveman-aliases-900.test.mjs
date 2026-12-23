@@ -1,5 +1,6 @@
 // #900: the caveman skill sends `/caveman ultra` and `/caveman wenyan` to the ultracave and megacave skills,
 // so every harness installs and undoes those two next to caveman, caveman-compress and caveman-stats.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
