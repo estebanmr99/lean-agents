@@ -63,9 +63,9 @@ function stubBin(home, { get = '' } = {}) {
   const sh = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   const cmd = (name, body) => fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\n${body}\r\n`);
   sh('npx', 'printf \'%s|%s\\n\' "$PWD" "$*" >> "$HOME/npx.log"\n[ -e "$HOME/npx-fail" ] && exit 1\nexit 0');
-  cmd('npx', 'echo %CD%^|%*>> "%HOME%\\npx.log"');
+  cmd('npx', 'echo %CD%^|%*>> "%HOME%\\npx.log"\r\nif exist "%HOME%\\npx-fail" exit /b 1');
   sh('npm', 'printf \'%s|%s|%s\\n\' "$PWD" "$*" "$NPM_CONFIG_PREFIX" >> "$HOME/npm.log"\ncase " $* " in *" prefix -g "*) echo "$HOME/.npm-probed";; *" install "*) P="\${NPM_CONFIG_PREFIX:-$HOME/.npm-probed}"; /bin/mkdir -p "$P/bin"; printf \'#!/bin/sh\\necho 0.0.0\\n\' > "$P/bin/playwright-cli"; /bin/chmod +x "$P/bin/playwright-cli";; esac');
-  cmd('npm', 'echo %CD%^|%*^|%NPM_CONFIG_PREFIX%>> "%HOME%\\npm.log"');
+  cmd('npm', 'echo %CD%^|%*^|%NPM_CONFIG_PREFIX%>> "%HOME%\\npm.log"\r\nif "%~1"=="prefix" if "%~2"=="-g" echo %HOME%\\.npm-probed');
   const agent = (name, extra = '') => { sh(name, `printf '%s|%s\\n' "$PWD" "$*" >> "$HOME/${name}.log"\n${extra}exit 0`); cmd(name, `echo %CD%^|%*>> "%HOME%\\${name}.log"\r\n${extra ? 'if exist "%HOME%\\claude-mcp-get.txt" type "%HOME%\\claude-mcp-get.txt"\r\n' : ''}exit /b 0`); };
   // A `claude mcp get <server>` prints the file `claude-mcp-get.txt` of the sandbox (the engine passes a child only a short list
   // of variables, so the answer cannot ride in the environment); empty = "the server is not there".
