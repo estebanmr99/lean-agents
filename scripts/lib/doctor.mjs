@@ -685,17 +685,42 @@ export function staleMcpFields(cfg) {
   return out;
 }
 
+// #896: the OpenCode log (XDG data folder, `opencode/log/opencode.log`, as reported on Windows and macOS; **VERIFY** the path on
+// every OS in CI). Its last 256 KB are read for a reconnect that failed on protocol negotiation.
+const RECONNECT = /mcp reconnect failed\\?"?\s+server=([\w.-]+)[^\n]*Set \\?"protocol/g;
+export function protocolRows(home, fsx, servers) {
+  const log = path.join(envDir(home, 'XDG_DATA_HOME', path.join(home, '.local', 'share')), 'opencode', 'log', 'opencode.log');
+  let text = '';
+  try {
+    if (!fsx.existsSync(log)) return [];
+    const all = fsx.readFileSync(log, 'utf8');
+    text = all.slice(-262144);
+  } catch { return []; }
+  const failed = new Set([...text.matchAll(RECONNECT)].map((m) => m[1]));
+  return [...failed].filter((name) => servers?.[name] && !servers[name].protocol).map((name) => ({
+    item: `opencode mcp ${name} reconnect`,
+    status: 'error',
+    detail: `OpenCode could not reconnect: the server does not take its default protocol negotiation. Fix: ${name === 'serena' ? 'run lean-agents --update (it writes "protocol": "legacy")' : `set "protocol": "legacy" on mcp.servers.${name}`}`,
+  }));
+}
+
 function checkOpenCode(o, add, q, home, fsx, noMcp) {
   let stale = [];
+  let servers0 = {};
   try {
     for (const f of ['opencode.jsonc', 'opencode.json']) {
       const p = path.join(configHome(home), 'opencode', f);
       if (!fsx.existsSync(p)) continue;
-      stale = staleMcpFields(parse(fsx.readFileSync(p, 'utf8'), [], { allowTrailingComma: true }));
+      const doc = parse(fsx.readFileSync(p, 'utf8'), [], { allowTrailingComma: true });
+      stale = staleMcpFields(doc);
+      servers0 = doc?.mcp?.servers ?? {};
       break;
     }
   } catch { /* unreadable config */ }
   if (stale.length) add('opencode mcp 1.x keys', 'changed', `${stale.join('; ')}. Fix: run lean-agents --update to rename them`);
+  // #896: OpenCode logs `mcp reconnect failed ... Set "protocol" ... "legacy"` when a server does not take its default
+  // negotiation. Only a server whose entry still has no `protocol` is reported, so an old log line after the fix is not.
+  for (const row of protocolRows(home, fsx, servers0)) add(row.item, row.status, row.detail);
   // `debug config` starts the configured MCP servers (docs/compatibility.md, #725).
   if (noMcp) return add('opencode resolved config', 'skipped', 'skipped (--no-mcp): `opencode debug config` not run');
   const r = q(['opencode', 'debug', 'config']);
