@@ -325,7 +325,7 @@ Each recipe: `README.md` (what, why, upstream, license, per-agent wiring, remove
 | Serena | github.com/oraios/serena | needs `uv` (`brew install uv`) | `winget install astral-sh.uv` | MCP everywhere | Optional |
 | Playwright MCP | github.com/microsoft/playwright-mcp | npx | npx | MCP everywhere | Optional |
 | Ponytail | github.com/DietrichGebert/ponytail | plugin per agent | same | Claude, OC v2 | Optional |
-| Caveman | github.com/juliusbrussee/caveman | `npx skills add juliusbrussee/caveman -a <agent> -g` (skills: caveman, caveman-compress, caveman-stats) | same | Skills | Optional |
+| Caveman | github.com/juliusbrussee/caveman | `npx skills add juliusbrussee/caveman -a <agent> -g` (skills: caveman, caveman-compress, caveman-stats, ultracave, megacave) | same | Skills | Optional |
 | i-have-adhd | github.com/ayghri/i-have-adhd | plugin (Claude), vendor + loader (OpenCode) | same | Claude, OC | Optional |
 | Codeburn | getagentseal/codeburn (**VERIFY** repo URL and package) | `npx codeburn` (no global install by default) | same | Usage/cost report across agents | Optional, recommended |
 | Skills CLI | vercel `skills` (`npx skills`) | npx | npx | Skill install for any agent | Optional |

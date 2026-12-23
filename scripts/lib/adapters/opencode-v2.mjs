@@ -8,7 +8,7 @@ import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome } from '../system.mjs';
 import { gitBashPath } from '../terminals.mjs';
-import { PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
+import { CAVEMAN_SKILLS, PINS, npmSpec, skillSource, skillsCli } from '../pins.mjs';
 import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { winAppData } from '../trust.mjs';
@@ -359,9 +359,9 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     commands.push({
       tool: 'caveman',
       desc: 'Caveman skills for OpenCode',
-      run: [['npx', '-y', skillsCli(), 'add', skillSource('caveman'), '--skill', 'caveman', 'caveman-compress', 'caveman-stats', '-a', 'opencode', '-g', '-y']],
+      run: [['npx', '-y', skillsCli(), 'add', skillSource('caveman'), '--skill', ...CAVEMAN_SKILLS, '-a', 'opencode', '-g', '-y']],
       filesOnly: true,
-      undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-g', '-y']],
+      undo: [['npx', '-y', skillsCli(), 'remove', ...CAVEMAN_SKILLS, '-g', '-y']],
     });
   }
   // #777: the browser tool is the CLI + skill, not the MCP server (tests/engine rows keep the order). The Skills CLI writes
