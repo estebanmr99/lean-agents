@@ -2,9 +2,10 @@
 // so global rules are not written here; `--project` puts them in the repo's AGENTS.md.
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
+import { CAVEMAN_SKILLS } from '../pins.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
 import { hasProxy } from '../network.mjs';
-import { CAVEMAN_SKILLS, skillSource, skillsCli } from '../pins.mjs';
+import { skillSource, skillsCli } from '../pins.mjs';
 
 // Model IDs differ from every profile, so subagents inherit the chat model.
 export function renderCursorAgent(agent) {

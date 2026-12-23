@@ -5,10 +5,11 @@ import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
+import { CAVEMAN_SKILLS } from '../pins.mjs';
 import { winAppData } from '../trust.mjs';
 import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
-import { CAVEMAN_SKILLS, skillSource, skillsCli } from '../pins.mjs';
+import { skillSource, skillsCli } from '../pins.mjs';
 
 const TOOLS = {
   'read-only': ['read', 'search'],
