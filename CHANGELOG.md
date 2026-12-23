@@ -4,6 +4,34 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-23
+
+### Added
+- `--update` run while Claude Code, Antigravity or Cursor is open (for example from the `lean-update` skill inside one of them) applies everything else and keeps that agent's steps pending; `--update --finish` runs them once it is closed, and `--doctor` names what to close (#915)
+- After an `--update` leaves steps for an open agent, a background check runs `--update --finish` once those agents are closed (it gives up after 24 h; `--doctor` shows how it went; `--no-finisher` skips it) (#916)
+
+### Changed
+- Trim `lean-team`, `lean-update`, `setup-doctor`, and `clean-slate` skill descriptions to 200 characters or fewer, add `metadata` (`author` and `tags`), tighten `lean-update` and `setup-doctor` trigger wording, and add failure/recovery guidance to `clean-slate` (#874)
+- `--tools playwright` installs the pinned Playwright CLI and `playwright-cli` skill for VS Code Copilot and Cursor too, and writes no Playwright MCP server for them; `--tools playwright-mcp` still writes it. `--update` removes the server an earlier release wrote while it is unchanged and keeps one you changed. `--project` repo files keep the server, because a repo run starts no commands (#876)
+- CI: a docs-only pull request to `main` skips the real-macOS and real-Windows jobs; platform code, `package.json` (so the release PR), `core/pins.json`, `ci.yml` and the `ci:full` label still run them (#894)
+
+### Fixed
+- The demo GIF render can leave the short macOS arm64 runner pool: the `DEMO_GIFS_RUNNER` repository variable picks its runner (default `macos-latest`), and a newer push replaces an older render (#769)
+- Windows: a batch file that reads its own arguments (`%1`, `%~1`), such as Orca's `orca.cmd`, gets its arguments escaped once; npm cmd-shims keep the double escaping (#848)
+- `npm prefix -g` is asked only when lean installs the Playwright CLI, not for a copy already on PATH (#863)
+- `--uninstall` keeps each agent's `-a` on the `playwright-cli` skill removal while a copy of yours sits in `~/.copilot/skills`, `~/.cursor/skills` or `~/.codex/skills` (#863)
+- A failed `playwright-cli` skill removal in `--remove-tools` keeps the per-agent record it saved, so the next try removes only that agent's copy (#863)
+- `--update` reinstalls the Playwright CLI and its skill when their pin moves on an install that has only `playwright-extension` (Claude Code, Antigravity) (#865)
+- `--remove-agents` no longer runs a `playwright-cli` skill removal that would delete the `~/.agents/skills` copy another agent still uses (#876)
+- A value option followed by another flag, or by nothing, stops with a usage error: `--home --uninstall` no longer writes into a folder named `--uninstall` (#891)
+- 2.8.0 review follow-ups: the quiet-output tests pass a caller's env through `hermeticEnv`, the #877 ownership test pins the per-user record, `--update --json` keeps the Serena "kept" line off stdout (now tested), and the Windows hermetic CI step falls back to a Windows-form `COMSPEC` (#893)
+- Tests remove every temp folder they make when their file finishes, also when a file runs alone with `node --test`; a test checks that each test file loads the cleanup helper (#895)
+- OpenCode 2: the Serena MCP entry sets `"protocol": "legacy"`, so Serena v2.1.0 stays connected after a reconnect; `--update` moves an unchanged entry, and `--doctor` reports the reconnect error from OpenCode's log while an entry has no `protocol` (#896)
+- A `claude mcp add` that Claude Code refuses as "not allowed by enterprise policy" is recorded as blocked by your organization's policy, not as a failed step: the run does not fail on it, the later Claude MCP adds of that run are skipped, and `--doctor` says to ask your admin instead of running `--update`. lean-agents never works around the policy (#897)
+- The explore agent no longer tells the model to use symbol tools it is not given; it searches with grep and glob first (#899)
+- `/caveman ultra` and `/caveman wenyan` work after an install: Caveman now also installs (and undoes) the `ultracave` and `megacave` skills they load (#900)
+- The `lean-team` skill resolves the Orca executable the way the `orca-cli` skill does (`ORCA_CLI_COMMAND`, `orca-dev`, `orca-ide` on Linux) before its first Orca command, instead of running bare `orca`, which on Linux can start the GNOME screen reader (#901)
+
 ## [2.8.0] - 2026-12-15
 
 ### Added
