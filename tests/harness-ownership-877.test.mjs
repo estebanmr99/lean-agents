@@ -76,7 +76,7 @@ test('#877: the organization Claude Code system package stays yours and --doctor
   assert.equal(found.org, true);
   assert.equal(found.owner, 'yours');
   // The per-user copy at ~/.local/bin stays lean's and is not the organization's.
-  const own = detectHarnesses({ home: HOME, platform: 'win32', env: {}, ...winProbe({ managed: false }), state: { claude: { owner: 'lean', source: 'native', path: ORG } }, system: false }).claude;
+  const own = detectHarnesses({ home: HOME, platform: 'win32', env: {}, ...winProbe({ managed: false }), state: { claude: { owner: 'lean', source: 'native', path: LOCAL } }, system: false }).claude;
   assert.equal(own.path, LOCAL);
   assert.equal(own.org, undefined);
   assert.equal(own.owner, 'lean');

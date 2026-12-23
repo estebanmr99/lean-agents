@@ -195,7 +195,7 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const desc = `${serverName('serena')} MCP server (user scope)`;
     const entry = mcpServers(path.join(home, '.claude.json'), ['mcpServers']).find((s) => s.name === 'serena');
     // #873: state records keep no `run`, so "lean wrote it" = a recorded serena step plus the exact launch 2.7 added
-    // (today's, without the dashboard flag pair). Exact, no wildcards.
+    // (today's, without the dashboard flag pair). Exact, no wildcards. A Serena pin bump must add the launch it replaces here.
     const recorded = (opts.prior ?? []).some((c) => c.ok && c.desc === desc);
     const cmd27 = cmd.filter((a, i) => a !== '--enable-web-dashboard' && cmd[i - 1] !== '--enable-web-dashboard');
     if (!entry || JSON.stringify(entry.command) === JSON.stringify(cmd)) {
@@ -205,6 +205,7 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       // lean added it in 2.7 and the user did not change it: replace it, so --update moves it to the new launch.
       commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
     } else {
+      // With --json, main() points console.log at stderr, so this line never lands in the JSON on stdout (#893).
       console.log('Kept your existing Serena MCP entry: it was not added by lean-agents, or you changed it.');
     }
   }
