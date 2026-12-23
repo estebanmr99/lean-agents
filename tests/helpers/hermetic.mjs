@@ -41,6 +41,9 @@ export function hermeticEnv(root, extra = {}) {
     NPM_CONFIG_PREFIX: path.join(dir, 'npm-global'),
     npm_config_prefix: path.join(dir, 'npm-global'),
     npm_config_cache: path.join(dir, 'npm-cache'),
+    // No agent counts as open unless a test names its process (scripts/lean.mjs, open agents during --update).
+    LEAN_AGENTS_TEST: '1',
+    LEAN_OPEN_PROCESSES: '',
     ...(WIN ? Object.fromEntries(winKeep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : {}),
   };
   fs.mkdirSync(env.TMPDIR, { recursive: true });
