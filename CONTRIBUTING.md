@@ -13,7 +13,7 @@ Thanks for helping. The full design is in [docs/SPEC.md](docs/SPEC.md); read its
 
 [AGENTS.md](AGENTS.md) has the full table of commands, including the real-binary checks that CI runs.
 
-CI runs in two tiers: every pull request runs `lint`, `test`, `release-build` and the secret scan; the real-binary jobs (`real-macos`, `real-windows`) run only when a pull request targets `main` or carries the `ci:full` label. A push to `main` and a manual (`workflow_dispatch`) run always run everything. Outside the full tier the `real-macos` and `real-windows` jobs are skipped, and GitHub counts a skipped job as passing for its required check.
+CI runs in two tiers: every pull request runs `lint`, `test`, `release-build` and the secret scan; the real-binary jobs (`real-macos`, `real-windows`) run on a pull request only when it changes platform code (the paths in the `platform-paths` job of `.github/workflows/ci.yml`, including `package.json` and `core/pins.json`, so a release PR counts) or carries the `ci:full` label. A docs-only pull request to `main` skips them. A push to `main` and a manual (`workflow_dispatch`) run always run everything. Outside the full tier the `real-macos` and `real-windows` jobs are skipped, and GitHub counts a skipped job as passing for its required check.
 
 ## Ground rules
 

@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  # Two tiers (#792): pushes, workflow_dispatch, PRs to main and PRs labeled `ci:full` run the real-macos/real-windows jobs;
-  # other PRs skip them. The free plan runs 5 macOS jobs at once, so a PR only spends those when it needs them.
+  # Two tiers (#792): pushes, workflow_dispatch, PRs labeled `ci:full` and PRs that change platform code run the
+  # real-macos/real-windows jobs; other PRs skip them, a docs-only PR to main too (#894). The free plan runs 5 macOS jobs at once, so a PR only spends those when it needs them.
 
   lint:
     name: lint
@@ -44,7 +44,7 @@ jobs:
         run: bash scripts/check-private.sh
 
   # On a push or workflow_dispatch every real-* part runs, so `platform` reports true. On a PR only a change to platform code
-  # (or the `ci:full` label, or a PR to main) runs them. The aggregators need `platform` too: when it reports false, every part
+  # (or the `ci:full` label) runs them. A release PR bumps package.json, so it always counts as platform (#894). The aggregators need `platform` too: when it reports false, every part
   # and the aggregators are skipped and a required check does not block the PR.
   platform:
     name: platform-paths
@@ -64,7 +64,7 @@ jobs:
             platform=false
             for f in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD"); do
               case "$f" in
-                scripts/lib/system.mjs|scripts/lib/doctor.mjs|scripts/lib/terminals.mjs|scripts/lib/adapters/*|install.sh|install.ps1|scripts/*.sh|scripts/*.ps1) platform=true ;;
+                scripts/lib/system.mjs|scripts/lib/doctor.mjs|scripts/lib/terminals.mjs|scripts/lib/adapters/*|install.sh|install.ps1|scripts/*.sh|scripts/*.ps1|package.json|package-lock.json|core/pins.json|.github/workflows/ci.yml) platform=true ;;
               esac
             done
           fi
@@ -169,7 +169,7 @@ jobs:
       - name: Build release artifacts
         run: node scripts/release.mjs "$(node -p "require('./package.json').version")"
 
-  # A PR gets the real-binary jobs only when it targets main, carries the `ci:full` label, or changes platform code.
+  # A PR gets the real-binary jobs only when it carries the `ci:full` label or changes platform code (#894).
   # Outside that tier the parts and the aggregators are all skipped. Inside it, `always()` makes the aggregator run after a failed part, so the required check fails.
   # `labeled` re-runs CI when any label is added, so adding `ci:full` starts these jobs; removing it does not cancel a run.
   real-macos-part:
@@ -178,7 +178,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 35
     needs: platform
-    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true' }}
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -245,7 +245,7 @@ jobs:
   real-macos:
     name: real-macos
     needs: [real-macos-part, platform]
-    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true') }}
+    if: ${{ always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -258,7 +258,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 35
     needs: platform
-    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true' }}
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -325,7 +325,7 @@ jobs:
   real-windows:
     name: real-windows
     needs: [real-windows-part, platform]
-    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true') }}
+    if: ${{ always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') || needs.platform.outputs.platform == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - env:
