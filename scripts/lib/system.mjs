@@ -86,10 +86,19 @@ export const whereFirst = (bin, env, { win = isWin, all = whereAll, realpath } =
 // Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
 // the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates
 // args with `shell: true` because it only concatenates them (DEP0190, #475). A batch file re-parses its %*,
-// so every argument is escaped twice: once for this cmd.exe line, once for the shim's own line.
+// so every argument of a shim is escaped twice: once for this cmd.exe line, once for the shim's own line.
+// Any other batch file reads its arguments itself (%1, %~1) and gets one layer, or it sees the second ^ as text (#848).
 const META = /([()\][%!^"`<>&|;, *?])/g;
-const cmdArg = (a) => `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META, '^$1').replace(META, '^$1');
-export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll) {
+const cmdArg = (a, twice) => {
+  const quoted = `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META, '^$1');
+  return twice ? quoted.replace(META, '^$1') : quoted;
+};
+// A shim forwards %* and reads no positional argument (%0 and %~dp0 are its own path). npm's cmd-shim and the
+// npm/npx files next to node.exe look like this; Orca's orca.cmd checks "%~1" first. A file that cannot be read
+// keeps the double escaping every .cmd had before #848.
+const readBatch = (file) => { try { return fs.readFileSync(file, 'latin1').slice(0, 65536); } catch { return null; } };
+export const isCmdShim = (text) => text == null || (/%\*/.test(text) && !/%(?:~[fdpnxsatz]*)?[1-9]/i.test(text));
+export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll, read = readBatch) {
   const direct = { file: bin, args, opts: {} };
   const absolute = path.win32.isAbsolute(bin);
   if (platform !== 'win32' || (absolute && /\.exe$/i.test(bin))) return direct;
@@ -99,7 +108,8 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
   // libuv searches the cwd before PATH for a bare name (#630), so hand it the absolute .exe `where` found.
   if (/\.exe$/i.test(full)) return { file: full, args, opts: {} };
   // The file in plain quotes (a Windows path cannot hold `"`): a ^-escaped path breaks the shim's own %~dp0.
-  const line = [`"${full}"`, ...args.map(cmdArg)].join(' ');
+  const twice = isCmdShim(read(full));
+  const line = [`"${full}"`, ...args.map((a) => cmdArg(a, twice))].join(' ');
   return { file: comspec(), args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
