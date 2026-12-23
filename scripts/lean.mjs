@@ -934,7 +934,7 @@ async function install(o) {
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
   let total = logFile && o.exec ? commands.filter((c) => !c.manual && c.run?.length && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
-  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
+  const stepLine = (c, ok, word = ok ? 'ok' : 'FAILED') => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${word}`, { home: o.home }));
   const previous = readState(o.home);
   // #777 migration: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state
   // record, so the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and
@@ -988,6 +988,9 @@ async function install(o) {
   const files = [];
   const ran = [];
   let failed = 0;
+  // #897: steps Claude Code refused for the organization's policy, and whether one did in this run.
+  let blocked = 0;
+  let claudePolicy = false;
   // Tools left as they are (lean-agents did not install them): their pin stays the old one.
   const kept = new Set();
   let finished = false;
@@ -1130,11 +1133,28 @@ async function install(o) {
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
         const plain = (l) => { const t = tilde(l, o.home); return console.log(redactText(t, { home: o.home })); };
         const logBuf = [];
-        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;        const ok = c.run.every((argv, i) => {
+        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
+        // #897: Claude Code refuses `mcp add` with "not allowed by enterprise policy" when the organization's managed settings
+        // block it. That is the admin's decision, not a failure: the step is recorded as blocked, never worked around (no direct
+        // ~/.claude.json write), and the later Claude MCP adds of this run are skipped. Verbose runs inherit the terminal, so
+        // these steps capture their output there to read the refusal.
+        const mcpAdd = policyStep(c);
+        if (mcpAdd && claudePolicy) {
+          console.log(redactText(`  - ${c.desc}: skipped, Claude Code refused an MCP server for your organization's policy earlier in this run.`, { home: o.home }));
+          if (logFile && !ui) stepLine(c, false, 'blocked by policy');
+          rec.blocked = 'policy';
+          blocked++;
+          report.push({ desc: c.desc, ok: false, exit: null, blocked: 'policy' });
+          save();
+          continue;
+        }
+        const policyBuf = [];
+        const policyCapture = mcpAdd && !logFile && !c.removeCmdDesc ? { capture: (so, se) => { const t = `${so ?? ''}${se ?? ''}`; policyBuf.push(t); for (const l of t.split(/\r?\n/).filter(Boolean)) out(l); } } : {};        const ok = c.run.every((argv, i) => {
           // A plan-carrying step prints one object at the end of its output: keep every line of that step (only the last command's).
           if (!(c.orcaPlan && i > 0)) tail.length = 0;
-          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
+          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...policyCapture, ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
         });
+        const refused = !ok && mcpAdd && POLICY_REFUSAL.test([...tail, ...policyBuf].join('\n'));
         if (logBuf.length) console.log(redactText(logBuf.join('\n'), { home: o.home }));
         // #728: Orca writes the copies itself; its plan (the step's output) becomes one file row per copy it wrote, with a digest.
         // --uninstall removes a row only while that digest still matches (fsops undo), so an edited copy stays.
@@ -1163,6 +1183,18 @@ async function install(o) {
               : c.harness === 'antigravity' && c.harnessSource === 'zip' && process.env.LOCALAPPDATA ? path.win32.join(process.env.LOCALAPPDATA, 'agy', 'bin') : null;
         if (newBin && !String(process.env.PATH ?? '').split(path.delimiter).some((entry) => entry.toLowerCase() === newBin.toLowerCase())) process.env.PATH = `${newBin}${path.delimiter}${process.env.PATH ?? ''}`;
         for (const argv of c.always ?? []) run(argv, { dryRun: false, log: out, env: c.env, json: o.json, logFile, tail });
+        if (refused) {
+          claudePolicy = true;
+          blocked++;
+          if (logFile && !ui) stepLine(c, false, 'blocked by policy');
+          if (ui) ui.result(true, `${c.desc} (blocked by policy)`);
+          console.log(redactText(`  ! ${c.desc}: blocked by your organization's Claude Code policy. Ask your admin to allow it (managed MCP settings); lean-agents does not work around it.`, { home: o.home }));
+          refreshHashes(before);
+          report.push({ desc: c.desc, ok: false, exit: codes.at(-1) ?? null, blocked: 'policy' });
+          rec.blocked = 'policy';
+          save();
+          continue;
+        }
         if (logFile && !ui) stepLine(c, ok);
         if (logFile && !ok && !ui) showFailure(c);
         else if (logFile && !ok) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
@@ -1187,6 +1219,7 @@ async function install(o) {
         save();
       }
     }
+    if (blocked) console.log(`\n${blocked} step(s) blocked by your organization's Claude Code policy (not failures); \`--doctor\` lists them.`);
     if (failed) {
       console.log(redactText(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`, { home: o.home }));
       ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, redactText(`Backups: ${backupDir}`, { home: o.home })], false);
@@ -1235,6 +1268,10 @@ function summaryPage(o) {
 const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-slate']);
 // #777: the playwright-cli skill drops -a too, but only while every agent's copy on disk is one this run undoes: a copy
 // lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
+// #897: Claude Code 2.1.345's refusal of `claude mcp add` / `add-json` under its organization's managed settings (issue #897
+// log: `Cannot add MCP server "serena": not allowed by enterprise policy`). Only these add steps are read for it.
+const POLICY_REFUSAL = /not allowed by enterprise policy/i;
+const policyStep = (c) => (c.run ?? []).some((a) => a[0] === 'claude' && a[1] === 'mcp' && (a[2] === 'add' || a[2] === 'add-json'));
 const PW_SKILL = `${SKILL} skill for `;
 const undoAll = (home) => (c, _, all) => {
   const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.agent === a && x.desc?.startsWith(PW_SKILL)) || !fs.existsSync(skillFile(home, a)));
