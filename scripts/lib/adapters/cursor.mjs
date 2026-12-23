@@ -4,7 +4,7 @@ import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
 import { hasProxy } from '../network.mjs';
-import { skillSource, skillsCli } from '../pins.mjs';
+import { CAVEMAN_SKILLS, skillSource, skillsCli } from '../pins.mjs';
 
 // Model IDs differ from every profile, so subagents inherit the chat model.
 export function renderCursorAgent(agent) {
@@ -59,7 +59,7 @@ export function cursorAdapter({ home, core, opts, adhdCommand }) {
     commands.push({ tool: 'rtk', desc: 'RTK hook for Cursor', run: [['rtk', 'init', '-g', '--agent', 'cursor']], undo: [['rtk', 'init', '-g', '--agent', 'cursor', '--uninstall']] });
   }
   if (tools.includes('caveman')) {
-    commands.push(skills('caveman', 'Caveman skills for Cursor', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
+    commands.push(skills('caveman', 'Caveman skills for Cursor', skillSource('caveman'), CAVEMAN_SKILLS));
   }
   if (tools.includes('i-have-adhd')) {
     commands.push(skills('i-have-adhd', 'i-have-adhd skill for Cursor', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);

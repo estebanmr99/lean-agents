@@ -8,7 +8,7 @@ import { configHome, envDir } from '../system.mjs';
 import { winAppData } from '../trust.mjs';
 import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
-import { skillSource, skillsCli } from '../pins.mjs';
+import { CAVEMAN_SKILLS, skillSource, skillsCli } from '../pins.mjs';
 
 const TOOLS = {
   'read-only': ['read', 'search'],
@@ -118,7 +118,7 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
     actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.agent.md`), content: renderCopilotAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   if (tools.includes('caveman')) {
-    commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
+    commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), CAVEMAN_SKILLS));
   }
   if (tools.includes('i-have-adhd')) {
     commands.push(skills('i-have-adhd', 'i-have-adhd skill for VS Code Copilot', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
