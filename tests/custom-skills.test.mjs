@@ -2,6 +2,7 @@
 // source without a #ref, with shell characters, or whose owner/repo/ref is a path or a flag, and a name that hits a
 // built-in in any case or duplicates one in another case. The install plans one Skills CLI add per selected agent whose
 // undo is a `skills remove`, and every record keeps the lean-agents agent ID. Temp HOME throughout; no real npx runs.
+import { trackTemp } from './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -194,7 +195,7 @@ const plan = (h, args) => {
 // hands the words to Node), so state.json gets the same records a real install writes. Nothing is downloaded or run by
 // a real Skills CLI.
 const stubNpx = (h) => {
-  const bin = path.join(path.dirname(h), `${path.basename(h)}-bin`);
+  const bin = trackTemp(path.join(path.dirname(h), `${path.basename(h)}-bin`));
   fs.mkdirSync(bin, { recursive: true });
   const log = path.join(h, 'npx-calls.log');
   fs.mkdirSync(path.dirname(log), { recursive: true });
@@ -413,7 +414,7 @@ test('#816 --remove-tools caveman keeps a custom skill named caveman.extra', () 
   const stub = stubNpx(h);
   const run = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env: stub.env });
   // A stub `claude` (found through PATHEXT like the real one) so Context Mode's own step does not block the install here.
-  const bin = path.join(path.dirname(h), `${path.basename(h)}-bin`);
+  const bin = trackTemp(path.join(path.dirname(h), `${path.basename(h)}-bin`));
   if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), '@exit /b 0\r\n');
   else fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   writeJson(defaultFile(h), { skills: [{ source: 'acme/skills#v1.2.0', skill: 'caveman.extra' }] });
@@ -440,7 +441,7 @@ test('#816 --update records a skill added to custom.json when nothing else chang
   const run = (args) => spawnSync(process.execPath, [LEAN, '--home', h, ...args], { encoding: 'utf8', env: stub.env });
   // A stub `claude` answers `mcp get`, so the team server's add runs like a real install would.
   fs.mkdirSync(path.dirname(h), { recursive: true });
-  const bin = path.join(path.dirname(h), `${path.basename(h)}-bin`);
+  const bin = trackTemp(path.join(path.dirname(h), `${path.basename(h)}-bin`));
   fs.writeFileSync(path.join(bin, process.platform === 'win32' ? 'claude.cmd' : 'claude'), process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   // A real install with no skills: the state is never hand-seeded.
   writeJson(defaultFile(h), { servers: [{ name: 'team', command: 'team-mcp' }] });

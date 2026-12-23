@@ -1,4 +1,5 @@
 // #817: the lean-team skill and the review agent carry the method's key rules, in every installed copy.
+import './helpers/temp-cleanup.mjs';
 import './stub-orca.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

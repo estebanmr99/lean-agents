@@ -1,5 +1,6 @@
 // A failed lean-update skill install is optional: the run still succeeds, and state.json keeps the old pin so
 // --doctor lists it as behind and the next --update retries it. A stub npx is the only command on PATH; no network.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

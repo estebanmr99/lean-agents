@@ -1,4 +1,5 @@
 // Quiet step output (#491): one line per step, child output in a per-run log, short plan and notes, ~ for the home dir.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

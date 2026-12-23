@@ -1,5 +1,6 @@
 // #840: --remove-tools must take a tool's MCP entry out of every shared agent config it wrote, including the untagged edits of a
 // 2.6.0 state, and leave every server it does not own (the user's, a team's) where it is.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

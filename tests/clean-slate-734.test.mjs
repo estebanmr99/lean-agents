@@ -1,5 +1,6 @@
 // #734: clean slate is a guided skill, not an engine flag. lean-agents provides `--uninstall` and a machine-readable
 // `--doctor --json` (every row plus the state.json-owned items), and the skill ships like setup-doctor for every agent.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

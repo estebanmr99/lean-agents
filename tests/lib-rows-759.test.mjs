@@ -1,5 +1,6 @@
 // Session 759c: one regression test per leftover row from the 2.4.0 audit that touches scripts/lib (#759).
 // Temp HOME only; the leftovers row uses a fake fsx so it never reads the real disk.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // #877/#878: ownership next to an organization's Claude Code system package, and a lean-owned harness past its pin.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
