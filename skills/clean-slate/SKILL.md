@@ -1,6 +1,13 @@
 ---
 name: clean-slate
-description: Remove lean-agents and the agent config it wrote, with the user's yes for each group, after a read-only inventory and a backup. Use when the user asks for a clean slate, a reset, to start over with lean-agents, or to remove the config it wrote.
+description: Remove lean-agents config after inventory, backup, and per-group approval. Use when the user asks for a clean slate, a reset, to start over with lean-agents, or to remove its config.
+metadata:
+  author: lean-agents
+  tags:
+    - lean-agents
+    - uninstall
+    - cleanup
+    - reset
 ---
 
 # clean-slate
