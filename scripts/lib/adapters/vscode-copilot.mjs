@@ -9,6 +9,7 @@ import { winAppData } from '../trust.mjs';
 import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
+import { skillCommand } from '../playwright-cli.mjs';
 
 const TOOLS = {
   'read-only': ['read', 'search'],
@@ -53,10 +54,12 @@ export function vscodeUserDirs(home) {
   return [...(!hasInsiders || fs.existsSync(path.dirname(stable)) ? [stable] : []), ...(hasInsiders ? [insiders] : [])];
 }
 
-// #777: `playwright` keeps the MCP server here (VS Code Chat is GUI-first); the opt-in `playwright-mcp` writes the same entry
-// when `playwright` is not selected.
-export function vscodeServers(core, tools) {
-  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t) || (t === 'playwright' && tools.includes('playwright-mcp'))).map((name) => {
+// #876: `playwright` is the CLI + skill here too (agent mode runs terminal commands and reads ~/.agents/skills); only the opt-in
+// `playwright-mcp` writes the `playwright` server. A `--project` repo file runs no commands, so `playwright` keeps the server
+// there (`project: true`).
+const wantsServer = (t, tools, project) => (t === 'playwright' ? tools.includes('playwright-mcp') || (project && tools.includes('playwright')) : tools.includes(t));
+export function vscodeServers(core, tools, { project = false } = {}) {
+  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => wantsServer(t, tools, project)).map((name) => {
     // #840: the edit is recorded with its tool, so --remove-tools can take this server out on its own.
     return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy, false, core, name === 'playwright' ? 'playwright-mcp' : name);
   });
@@ -76,7 +79,7 @@ export function vscodeCustomServers(servers = []) {
 // (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
 // read the user's home, not the fake one.
-export function copilotHarnessServers(core, tools, home) {
+export function copilotHarnessServers(core, tools, home, { project = false } = {}) {
   // Resolved, so a HOME with a trailing or doubled slash still matches the joined paths.
   const root = home && process.platform !== 'win32' && path.resolve(home) === path.resolve(os.homedir()) ? path.resolve(home) : null;
   // VS Code's `${env:NAME}` is the harness's `${NAME}`, in every string including env values and headers.
@@ -86,7 +89,7 @@ export function copilotHarnessServers(core, tools, home) {
     return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, port(x)])) : v;
   };
   // localServer hands back an argv array; mcpEdit passes it whole to the shape, so an argument with a space stays one.
-  return vscodeServers(core, tools).map((e) => {
+  return vscodeServers(core, tools, { project }).map((e) => {
     // No `type`; a field without a value is not written. VS Code's `type` is not the argv shape dcp passes; env and
     // headers live on the core's server entry, so carry them over.
     const carried = { env: core.mcp[e.path[1]]?.env, headers: core.mcp[e.path[1]]?.headers };
@@ -123,6 +126,9 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
   if (tools.includes('i-have-adhd')) {
     commands.push(skills('i-have-adhd', 'i-have-adhd skill for VS Code Copilot', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
   }
+  // #876: the pinned playwright-cli skill, as for the terminal agents (the CLI itself is planned once in lean.mjs).
+  const pw = tools.includes('playwright') ? skillCommand({ agent: 'vscode-copilot', home, prior: opts.prior ?? [] }) : null;
+  if (pw) commands.push(pw);
   for (const user of vscodeUserDirs(home)) {
     const edits = [...vscodeServers(core, tools), ...vscodeCustomServers(opts.customMcp)];
     // `customMcp`: the team servers this install declared, recorded in state.json for --doctor.

@@ -45,7 +45,8 @@ function withCopilotHome(value, fn) {
 
 const run = (home, opts = {}) => withCopilotHome(opts.copilotHome, () => vscodeCopilotAdapter({
   home, core: CORE, profile: null,
-  opts: { tools: ['serena', 'playwright'], privacy: 'standard', network: { outbound: 'on' } },
+  // #876: the `playwright` server comes from the opt-in `playwright-mcp`; `playwright` alone is the CLI + skill.
+  opts: { tools: ['serena', 'playwright-mcp'], privacy: 'standard', network: { outbound: 'on' } },
   rules: 'rules\n',
 }));
 
