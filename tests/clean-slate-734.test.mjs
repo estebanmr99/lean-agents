@@ -179,7 +179,7 @@ test('an upgraded record for the same path lands in files or edits once, never b
 
 test('the skill names all five phases, the never-touch list and --doctor --json', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
-  assert.match(text, /^---\nname: clean-slate\ndescription: .+\n---\n/, 'front matter like setup-doctor');
+  assert.match(text, /^---\nname: clean-slate\ndescription: .+\nmetadata:\n(?:  [^\n]+\n)+---\n/, 'front matter like setup-doctor');
   for (const phase of [/## Phase 1: read-only inventory/, /## Phase 2: group and ask/, /## Phase 3: back up/, /## Phase 4: remove/, /## Phase 5: re-inventory/]) assert.match(text, phase);
   for (const group of ['binaries', 'MCP entries', 'skills and plugins', 'rules imports']) assert.ok(text.includes(group), group);
   assert.ok(text.includes('--doctor --json'));
