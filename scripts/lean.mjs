@@ -571,8 +571,10 @@ function buildPlan(o) {
 const OWNED = new Set(OWNED_TOOLS);
 const prereqSkip = (c, behind, prior = []) => {
   if (!c.bin || !which(c.bin)) return false;
-  if (!behind.has(c.tool)) return true;
-  return !(c.bin === c.tool || (c.installed && prior.some((p) => p.ok && p.installed && p.tool === c.tool)));
+  // #865: the CLI's pin is the `playwright` tool's (pins.mjs PIN_TOOL), also when `playwright-extension` installed it.
+  const cli = c.bin === CLI_TOOL;
+  if (!behind.has(cli ? 'playwright' : c.tool)) return true;
+  return !(c.bin === c.tool || (c.installed && prior.some((p) => p.ok && p.installed && (p.tool === c.tool || (cli && p.source === PACKAGE)))));
 };
 
 // --update leaves a step that succeeded before and whose pin did not move (#724). Only the steps below keep their record when
@@ -583,6 +585,7 @@ const REPEATABLE = (a) => (a[0] === 'claude' && a[1] === 'plugin' && (a[2] === '
   || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a.some((x) => /^skills(@|$)/.test(x)) && a.includes('add'));
 const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.every(REPEATABLE)
   && !behind.has(c.tool) && !behind.has(`${c.tool}-cli`) // the Orca skill's pin is orca-cli; pinTool() has no mapping for it
+  && !(c.desc?.startsWith('playwright-cli skill for ') && behind.has('playwright')) // #865: the skill rides the CLI's pin for playwright-extension too
   && prior?.some((r) => r.ok && r.desc === c.desc));
 
 function prereqCommands(o, behind = new Set()) {
@@ -593,7 +596,9 @@ function prereqCommands(o, behind = new Set()) {
   const npmPrefix = () => process.env.NPM_CONFIG_PREFIX || process.env.npm_config_prefix || (o.exec && !o.dryRun && ((r) => r.ok && r.out.trim().split(/\r?\n/)[0])(quiet(['npm', 'prefix', '-g']))) || null;
   // #843: `playwright-extension` for Claude Code and Antigravity installs the same CLI, tagged with that tool unless `playwright` is selected.
   const pwTool = cliTool(o.tools, o.agents);
-  const out = pwTool ? cliCommands(o.agents, { present: which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'), prefix: npmPrefix(), tool: pwTool }) : [];
+  // #863: the prefix is only for the undo of an install lean runs, so `npm prefix -g` is not asked when a copy stays as it is.
+  const present = Boolean(pwTool && which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'));
+  const out = pwTool ? cliCommands(o.agents, { present, prefix: present ? null : npmPrefix(), tool: pwTool }) : [];
   const tn = o.toolNode;
   const oc = o.agents.some((a) => a.startsWith('opencode'));
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
@@ -1238,9 +1243,21 @@ const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-
 // #777: the playwright-cli skill drops -a too, but only while every agent's copy on disk is one this run undoes: a copy
 // lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
 const PW_SKILL = `${SKILL} skill for `;
+// #863: an agent-less `skills remove` also reaches the skill folders of agents lean does not install it for. A user's own copy
+// there (VS Code's ~/.copilot/skills, Cursor's ~/.cursor/skills, ~/.codex/skills: the read folders in docs/compatibility.md)
+// keeps the per-agent undo. A link into a copy lean installed is that same copy.
+const OTHER_SKILL_DIRS = [['.copilot'], ['.cursor'], ['.codex']];
+const userPwCopy = (home) => {
+  const real = (p) => { try { return fs.realpathSync(path.dirname(p)); } catch { return null; } };
+  const lean = new Set(CLI_AGENTS.map((a) => real(skillFile(home, a))).filter(Boolean));
+  return OTHER_SKILL_DIRS.some((d) => {
+    const file = path.join(home, ...d, 'skills', SKILL, 'SKILL.md');
+    return fs.existsSync(file) && !lean.has(real(file));
+  });
+};
 const undoAll = (home) => (c, _, all) => {
   // #876: OpenCode, VS Code and Cursor share one folder, so a record for any of them covers the others' copy.
-  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a)));
+  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a))) && !userPwCopy(home);
   if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
@@ -1426,7 +1443,9 @@ async function removeTools(o) {
     : removable.includes('playwright') && !removable.includes('playwright-extension') && saved.includes('playwright-extension') && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null;
   const handover = pwKeep ? (S.commands ?? []).filter((c) => c.tool === (pwKeep === 'playwright' ? 'playwright-extension' : 'playwright') && (c.source === PACKAGE || EXT_AGENTS.includes(c.agent))) : [];
   const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S) && !handover.includes(c));
-  const cmds = owned.map(undoAll(o.home));
+  // #863: a failed undo keeps the record as it was saved (its per-agent `-a`), never the agent-less form undoAll ran.
+  const asSaved = new Map();
+  const cmds = owned.map((c, i, all) => { const m = undoAll(o.home)(c, i, all); asSaved.set(m, c); return m; });
   // A CLI install with no undo (copied from PATH) goes as a record only, with the tool that recorded it (#843: playwright-extension too).
   const cliCopied = (removable.includes('playwright') || removable.includes('playwright-extension')) && (S.commands ?? []).some((c) => c.source && !c.undo?.length);
   // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.
@@ -1465,7 +1484,7 @@ async function removeTools(o) {
     if (!ok) {
       console.log('  ! failed');
       failed++;
-      keepCmds.push(c);
+      keepCmds.push(asSaved.get(c) ?? c);
       for (const t of removable) if (matchCmd(c, t)) failedTools.add(t);
     }
   }
