@@ -9,6 +9,7 @@ import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPi
 import { ownsTool, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
 import { agentNames } from './open-agents.mjs';
+import { finisherRow } from './finisher.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
@@ -419,6 +420,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         ? `${state.pending.steps.length} OpenCode steps deferred from ${day}; close OpenCode, then run \`lean-agents --update\` in a terminal`
         : `${state.pending.steps.length} steps deferred from ${day} while ${agentNames(ids)} ${ids.length > 1 && new Set(ids).size > 1 ? 'were' : 'was'} open; close ${agentNames(ids)}, then run \`lean-agents --update --finish\``);
     }
+    const fin = finisherRow(path.join(home, '.config', 'lean-agents'));
+    if (fin) add('background finish', fin.status, redactText(fin.detail, { home }));
     const pn = projectNode({ cwd, home, nodeVersion: active, fsx });
     if (pn) add(pn.item, pn.status, pn.detail);
     if (nodeNote) add('context-mode', 'note', nodeNote);
