@@ -44,3 +44,16 @@ for (const skill of SKILLS) {
     assert.ok(tagsMatch, `${skill}: metadata.tags has at least one lowercase kebab-case tag`);
   });
 }
+
+test('skills/clean-slate/SKILL.md covers failed steps, declined gates, partial removal, and backup location', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'skills', 'clean-slate', 'SKILL.md'), 'utf8').replaceAll('\r\n', '\n');
+  const body = text.replace(/^---\n[\s\S]*?\n---\n/, '');
+  assert.match(body, /^## Error handling$/m, 'body has an ## Error handling section');
+  const section = body.slice(body.indexOf('## Error handling'));
+  assert.match(section, /declin/i, 'explains what to do when a gate is declined');
+  assert.match(section, /fail/i, 'explains what to do when a removal step fails');
+  assert.match(section, /partial/i, 'explains what to do on partial removal');
+  assert.ok(section.includes('~/.config/lean-agents/state.json'), 'names state.json where failed undo records remain'); // literal-tilde: checks markdown prose
+  assert.ok(section.includes('~/.config/lean-agents/backups/'), 'names POSIX backup path'); // literal-tilde: checks markdown prose
+  assert.ok(section.includes('%USERPROFILE%\\.config\\lean-agents\\backups\\'), 'names Windows backup path');
+});
