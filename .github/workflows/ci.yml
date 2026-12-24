@@ -124,7 +124,7 @@ jobs:
           SYS_U="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")"
           # PATH is not in here: the probe and the suite each pass their own, so `env -i` gets exactly one.
           ENVS=("PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
-            SystemRoot="${SYSTEMROOT:-C:\\Windows}" COMSPEC="${COMSPEC:-$SYS_U/System32/cmd.exe}"
+            SystemRoot="${SYSTEMROOT:-C:\\Windows}" COMSPEC="${COMSPEC:-${SYSTEMROOT:-C:\\Windows}\\System32\\cmd.exe}"
             SystemDrive="$SYSTEMDRIVE" TEMP="$TEMP_DIR" TMP="$TEMP_DIR" ProgramFiles="$PF"
             USERPROFILE="$H" HOME="$H" CI=true)
           # MSYS `env` takes a POSIX `:`-separated PATH and translates it for each native child; a Windows-form entry
