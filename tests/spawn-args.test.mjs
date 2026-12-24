@@ -1,4 +1,5 @@
 // #475: child processes get their arguments unchanged, with no `shell: true` (DEP0190), on POSIX and Windows.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

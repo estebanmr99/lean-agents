@@ -1,6 +1,7 @@
 // #873: every Serena session started its own dashboard; on Windows that is `app` mode, one tray icon per session. lean launches
 // Serena with --enable-web-dashboard false, and --update moves a lean-written 2.7 entry to it while leaving a user-changed one.
 // #919: the launch is now lean's uv tool copy with no project at start; --update moves lean's 2.7 and 2.8 uvx entries to it.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

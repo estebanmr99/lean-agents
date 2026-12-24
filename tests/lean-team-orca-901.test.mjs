@@ -1,5 +1,6 @@
 // #901: lean-team's Orca path resolves the executable the way the orca-cli skill does before any command, because bare
 // `orca` on Linux outside an Orca terminal is the GNOME Orca screen reader.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

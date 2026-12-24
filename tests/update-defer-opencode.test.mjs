@@ -1,5 +1,6 @@
 // #575: inside an OpenCode session --update applies non-OpenCode steps, defers the OpenCode-touching ones, and the next run finishes them.
 // POSIX shell stubs (ps, opencode, npx); the engine never reaches the network.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

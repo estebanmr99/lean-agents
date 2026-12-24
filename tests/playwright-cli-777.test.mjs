@@ -2,6 +2,7 @@
 // opt-in `playwright-mcp` tool. These tests pin the four promises: a fresh install writes the CLI and the skill (no MCP entry), an
 // --update migrates an unchanged lean entry and keeps one the user changed, --uninstall / --remove-tools undo the skill and only
 // lean's CLI, and --doctor reads the CLI version. Every engine run is --home (a temp dir); commands are undone by no-ops.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

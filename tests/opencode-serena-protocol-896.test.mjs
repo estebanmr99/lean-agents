@@ -1,5 +1,6 @@
 // #896: OpenCode's default MCP protocol negotiation breaks every reconnect to Serena v2.1.0, so lean writes
 // "protocol": "legacy" on the Serena entry, --update moves an unchanged 2.8 entry to it, and --doctor reads the reconnect error.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

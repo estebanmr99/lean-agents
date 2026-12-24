@@ -5,7 +5,7 @@ import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { localServer, localLegacy, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
-import { skillSource, skillsCli } from '../pins.mjs';
+import { CAVEMAN_SKILLS, skillSource, skillsCli } from '../pins.mjs';
 import { skillCommand, cliTool } from '../playwright-cli.mjs';
 
 const TOOLS = {
@@ -100,7 +100,7 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
     if (c) commands.push(c);
   }
   if (tools.includes('caveman')) {
-    const c = skills(home, opts.prior ?? [], 'caveman', 'Caveman skills for Antigravity', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']);
+    const c = skills(home, opts.prior ?? [], 'caveman', 'Caveman skills for Antigravity', skillSource('caveman'), CAVEMAN_SKILLS);
     if (c) commands.push(c);
   }
   if (tools.includes('i-have-adhd')) {

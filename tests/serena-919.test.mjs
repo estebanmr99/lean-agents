@@ -1,5 +1,6 @@
 // #919: Serena runs from one pinned `uv tool install` and starts with no project, so a session costs its Python process
 // until the agent calls activate_project (measured: ~333 MB private per session with uvx + --project-from-cwd, 89 MB now).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

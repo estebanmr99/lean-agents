@@ -1,4 +1,5 @@
 // #548: --update leaves no OpenCode 2 background service behind when its own commands started it.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

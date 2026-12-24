@@ -1,4 +1,5 @@
 // A value option followed by another flag, or by nothing, is a usage error (#891). Temp HOME and cwd, --no-exec.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

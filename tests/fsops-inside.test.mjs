@@ -1,4 +1,5 @@
 // Boundary checks resolve symlinks and fail closed (#645).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,5 +1,6 @@
 // #843: `playwright-extension` gives Claude Code and Antigravity the same pinned Playwright CLI + skill as `playwright` (the CLI
 // attaches to the signed-in Chrome), keeps the MCP entry for the other agents, and each tool removes only the records it owns.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

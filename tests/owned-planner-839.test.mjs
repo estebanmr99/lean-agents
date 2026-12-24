@@ -1,5 +1,6 @@
 // #839 fix round 3: the planner never claims a copy lean-agents did not install, and never reinstalls one it did while its pin
 // holds. Every run is a --dry-run (exec on, so prerequisite steps are planned) in a temp HOME, with stubs on PATH only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
