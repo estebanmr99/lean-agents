@@ -2,12 +2,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
 import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
 import { ownsTool, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
+import { agentNames } from './open-agents.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
@@ -415,7 +417,13 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     add('lean-agents', 'ok', `v${state.version}, agents: ${o.agents.join(', ')}, privacy: ${o.privacy}`);
     add('node for lean-agents', nodeRow.status, nodeRow.detail);
     if (state.leanNode?.version) add('lean Node', 'ok', state.leanNode.version);
-    if (state.pending?.steps?.length) add('pending', 'note', `${state.pending.steps.length} OpenCode steps deferred from ${String(state.pending.since).slice(0, 10)}; close OpenCode, then run \`lean-agents --update\` in a terminal`);
+    if (state.pending?.steps?.length) {
+      const ids = state.pending.steps.map((st) => st.agent);
+      const day = String(state.pending.since).slice(0, 10);
+      add('pending', 'note', ids.every((a) => !a || a === 'opencode-v2')
+        ? `${state.pending.steps.length} OpenCode steps deferred from ${day}; close OpenCode, then run \`lean-agents --update\` in a terminal`
+        : `${state.pending.steps.length} steps deferred from ${day} while ${agentNames(ids)} ${ids.length > 1 && new Set(ids).size > 1 ? 'were' : 'was'} open; close ${agentNames(ids)}, then run \`lean-agents --update --finish\``);
+    }
     const pn = projectNode({ cwd, home, nodeVersion: active, fsx });
     if (pn) add(pn.item, pn.status, pn.detail);
     if (nodeNote) add('context-mode', 'note', nodeNote);
@@ -601,7 +609,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         }
         if (o.tools.includes('playwright-mcp')) add('claude mcp playwright', mcp.ok && mcpListed(mcp.out, 'playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
       }
-      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
+      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp, state);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
       // npx may have to download, which takes longer than a local check.
       if (o.tools.includes('codeburn')) {
@@ -703,17 +711,53 @@ export function staleMcpFields(cfg) {
   return out;
 }
 
-function checkOpenCode(o, add, q, home, fsx, noMcp) {
+// #896: the OpenCode log (XDG data folder, `opencode/log/opencode.log`, as reported on Windows and macOS; **VERIFY** the path on
+// every OS in CI). Its last 256 KB are read for a reconnect that failed on protocol negotiation.
+// `recorded`: the edits state.json records for the OpenCode config. --update rewrites only an entry still equal to what lean
+// wrote there (applyJsonEdits' `ours`), so an entry the user changed gets the hand fix instead.
+const RECONNECT = /mcp reconnect failed\\?"?\s+server=([\w.-]+)[^\n]*Set \\?"protocol/g;
+const TAIL = 262144;
+export function protocolRows(home, fsx, servers, recorded = []) {
+  const log = path.join(envDir(home, 'XDG_DATA_HOME', path.join(home, '.local', 'share')), 'opencode', 'log', 'opencode.log');
+  let text = '';
+  try {
+    if (!fsx.existsSync(log)) return [];
+    const fd = fsx.openSync(log, 'r');
+    try {
+      const size = fsx.fstatSync(fd).size;
+      const buf = Buffer.alloc(Math.min(size, TAIL));
+      fsx.readSync(fd, buf, 0, buf.length, size - buf.length);
+      text = buf.toString('utf8');
+    } finally { fsx.closeSync(fd); }
+  } catch { return []; }
+  const failed = new Set([...text.matchAll(RECONNECT)].map((m) => m[1]));
+  const ours = (name) => recorded.some((e) => e.path?.join('.') === `mcp.servers.${name}` && isDeepStrictEqual(e.value, servers[name]));
+  return [...failed].filter((name) => servers?.[name] && !servers[name].protocol).map((name) => ({
+    item: `opencode mcp ${name} reconnect`,
+    status: 'error',
+    detail: `OpenCode could not reconnect: the server does not take its default protocol negotiation. Fix: ${name === 'serena' && ours(name) ? 'run lean-agents --update (it writes "protocol": "legacy")' : `add "protocol": "legacy" to mcp.servers.${name} yourself${name === 'serena' ? ' (you changed this entry, so lean-agents --update keeps it as it is)' : ''}`}`,
+  }));
+}
+
+function checkOpenCode(o, add, q, home, fsx, noMcp, state) {
   let stale = [];
+  let servers0 = {};
+  let recorded = [];
   try {
     for (const f of ['opencode.jsonc', 'opencode.json']) {
       const p = path.join(configHome(home), 'opencode', f);
       if (!fsx.existsSync(p)) continue;
-      stale = staleMcpFields(parse(fsx.readFileSync(p, 'utf8'), [], { allowTrailingComma: true }));
+      const doc = parse(fsx.readFileSync(p, 'utf8'), [], { allowTrailingComma: true });
+      stale = staleMcpFields(doc);
+      servers0 = doc?.mcp?.servers ?? {};
+      recorded = (state?.files ?? []).filter((x) => x.path === p).flatMap((x) => x.applied ?? []);
       break;
     }
   } catch { /* unreadable config */ }
   if (stale.length) add('opencode mcp 1.x keys', 'changed', `${stale.join('; ')}. Fix: run lean-agents --update to rename them`);
+  // #896: OpenCode logs `mcp reconnect failed ... Set "protocol" ... "legacy"` when a server does not take its default
+  // negotiation. Only a server whose entry still has no `protocol` is reported, so an old log line after the fix is not.
+  for (const row of protocolRows(home, fsx, servers0, recorded)) add(row.item, row.status, row.detail);
   // `debug config` starts the configured MCP servers (docs/compatibility.md, #725).
   if (noMcp) return add('opencode resolved config', 'skipped', 'skipped (--no-mcp): `opencode debug config` not run');
   const r = q(['opencode', 'debug', 'config']);

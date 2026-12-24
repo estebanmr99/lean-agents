@@ -191,7 +191,8 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | `--no-exec` | Write config files only; run no external install commands |
 | `--verbose` | Print full command output instead of one line per step |
 | `--json` | With `--dry-run`, `--doctor`, or `--yes`: print one JSON object on stdout |
-| `--update` | Re-apply saved choices and update all managed configs/pins in one command |
+| `--update` | Re-apply saved choices and update all managed configs/pins in one command. Steps for an open OpenCode (any OS) or, on Windows, an open Claude Code, Antigravity or Cursor wait; the rest runs |
+| `--update --finish` | Run the steps an earlier `--update` left for an agent that was open, once it is closed |
 | re-run without `--update` | A plain re-run with `--yes` keeps your saved network, ponytail mode, i-have-adhd and OpenCode profile (agents and tools are chosen again); a flag such as `--network on` changes it |
 | `--add-tools a,b` | `--update` that also adds these tools to your saved setup |
 | `--remove-tools a,b` | Undo and remove specific optional tools without a full uninstall |

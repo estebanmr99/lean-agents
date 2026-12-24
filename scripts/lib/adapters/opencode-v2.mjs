@@ -395,7 +395,15 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     const cmd = name === 'playwright-mcp' ? [...core.mcp.playwright.command] : localServer(core, name, 'opencode').command;
     // #777: the `playwright-mcp` tool writes the core `playwright` server under its own tool name and with its own command.
     const owner = name === 'playwright-mcp' ? 'playwright-mcp' : (core.mcp[name] ? name : undefined);
-    edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, localLegacy(core, name === 'playwright-mcp' ? 'playwright' : name), true, undefined, owner));
+    // #896: OpenCode's default protocol negotiation ("auto" probes 2026-07-28) breaks every reconnect to Serena v2.1.0, so its
+    // entry opens with the initialize handshake. `protocol` is in OpenCode's Mcp.LocalConfig since 2.2.7 at least (2.5.1 pinned).
+    const extra = name === 'serena' ? { protocol: 'legacy' } : {};
+    const key = name === 'playwright-mcp' ? 'playwright' : name;
+    const edit = mcpEdit(['mcp', 'servers', key], (command) => ({ type: 'local', command, ...extra }), cmd, localLegacy(core, key), true, undefined, owner);
+    // An old launch in core's `legacy` list may sit in the file from before #896 (no `protocol`) or after it (`protocol` legacy):
+    // both shapes count as lean's, as mcpEdit's enabledLegacy does for `enabled`.
+    if (edit.legacy && extra.protocol) edit.legacy = edit.legacy.flatMap((v) => [v, Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'protocol'))]);
+    edits.push(edit);
   }
   // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.
   edits.push(...customMcpEdits(['mcp', 'servers'], opts.customMcp, (s) => {

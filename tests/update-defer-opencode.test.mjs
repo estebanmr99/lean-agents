@@ -88,3 +88,26 @@ test('--doctor shows the pending row and next run outside OpenCode clears it', p
   assert.equal(real.status, 0, real.stderr);
   assert.equal(f.state().pending, undefined);
 });
+
+test('OpenCode open in another window: --update applies the rest, defers OpenCode steps, --update --finish completes them', posix, () => {
+  const f = fixture();
+  assert.equal(f.lean(BOTH).status, 0);
+  const ocAgent = path.join(f.home, '.config', 'opencode', 'agents', 'debug.md');
+  const claudeRules = path.join(f.home, '.claude', 'CLAUDE.md');
+  fs.writeFileSync(ocAgent, '# managed by lean-agents\nstale\n');
+  fs.writeFileSync(claudeRules, '# managed by lean-agents\nstale\n');
+  const r = f.lean(['--update', '--yes']); // no OPENCODE: run from a terminal while `ps` lists opencode
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  assert.doesNotMatch(r.stdout, /nothing changed/);
+  assert.equal(fs.readFileSync(ocAgent, 'utf8'), '# managed by lean-agents\nstale\n');
+  assert.notEqual(fs.readFileSync(claudeRules, 'utf8'), '# managed by lean-agents\nstale\n');
+  assert.match(r.stdout, /^deferred \(OpenCode is open\): update ~\/\.config\/opencode\/agents\/debug\.md$/m); // literal-tilde: POSIX-only test
+  assert.match(r.stdout, /^Close OpenCode, then run `lean-agents --update --finish` to finish \d+ deferred steps?\.$/m);
+  assert.ok(f.state().pending.steps.every((s) => s.agent === 'opencode-v2'));
+
+  fs.writeFileSync(path.join(path.dirname(f.home), 'bin', 'ps'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // OpenCode closed
+  const fin = f.lean(['--update', '--finish', '--yes']);
+  assert.equal(fin.status, 0, fin.stderr || fin.stdout);
+  assert.notEqual(fs.readFileSync(ocAgent, 'utf8'), '# managed by lean-agents\nstale\n');
+  assert.equal(f.state().pending, undefined);
+});

@@ -205,6 +205,7 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
       // lean added it in an earlier release and the user did not change it: replace it, so --update moves it to the new launch.
       commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
     } else {
+      // With --json, main() points console.log at stderr, so this line never lands in the JSON on stdout (#893).
       console.log('Kept your existing Serena MCP entry: it was not added by lean-agents, or you changed it.');
     }
   }
