@@ -1,6 +1,13 @@
 ---
 name: lean-team
-description: Coordinate tasks through fresh-context subagents (or optional Orca workers), requiring command-and-exit-code proof, one high-signal diff review, a 3-round fix cap, and check conversion. Use when the user says "start as orchestrator", "orchestrate this", "coordinate workers", or "use lean-team".
+description: Coordinate subagents (or Orca) with proof, review, and a 3-round fix cap. Use when the user says "start as orchestrator", "orchestrate this", "coordinate workers", or "use lean-team".
+metadata:
+  author: lean-agents
+  tags:
+    - lean-agents
+    - orchestration
+    - subagents
+    - workflow
 ---
 
 # lean-team
