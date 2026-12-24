@@ -1,5 +1,6 @@
 // The background finisher: after an --update that left steps for an open agent, a detached waiter runs
 // `--update --finish` once those agents are closed. The loop is driven with fakes; two POSIX runs start the real engine.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
