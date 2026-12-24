@@ -1,4 +1,5 @@
 // `--dry-run --json` is a read-only plan, so it needs no --yes and must not open menus (#6). Temp HOME, no commands run.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

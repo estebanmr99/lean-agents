@@ -1,4 +1,5 @@
 // #759: three code paths must never read or act on the real HOME when the engine runs with --home <temp>.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

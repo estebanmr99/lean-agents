@@ -1,4 +1,5 @@
 // #731: --doctor checks EGM plugin presence on Claude Code and Antigravity when egm is in active tools.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

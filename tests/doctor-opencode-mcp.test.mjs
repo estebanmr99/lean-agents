@@ -1,4 +1,5 @@
 // --doctor warns when an OpenCode 2 config still carries 1.x MCP names (#556). Temp HOME, stubbed commands.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

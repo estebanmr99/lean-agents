@@ -1,4 +1,5 @@
 // Regression tests for #704: --install-harness configures installed agents and empty prior.agents is not printed.
+import './helpers/temp-cleanup.mjs';
 import './stub-orca.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

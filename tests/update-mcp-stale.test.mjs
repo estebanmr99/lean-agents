@@ -1,4 +1,5 @@
 // --update renames leftover 1.x MCP keys in an already-2.x config (#556). Temp HOME, no real binaries.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

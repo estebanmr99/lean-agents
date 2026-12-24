@@ -1,5 +1,6 @@
 // A moved Claude plugin pin must move lean-agents' own extraKnownMarketplaces ref in ~/.claude/settings.json, back the
 // file up, and leave a user entry with another repo alone (#546). External commands never run: --no-exec.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

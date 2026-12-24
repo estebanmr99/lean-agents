@@ -1,5 +1,6 @@
 // #730: team MCP servers from custom.json reach every agent's own config, keep the user's sibling entries,
 // survive --update and leave only their own entries on --uninstall. Temp HOME, no real binaries.
+import { trackTemp } from './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -126,7 +127,7 @@ const jsonPlan = (h, args) => {
 // No shell: the engine hands the words to Node, so the quoting of a JSON argument cannot decide the result (only the
 // .cmd launcher, which Windows needs, passes them through cmd.exe).
 const stubBin = (h) => {
-  const bin = j(path.dirname(h), `${path.basename(h)}-bin`);
+  const bin = trackTemp(j(path.dirname(h), `${path.basename(h)}-bin`));
   fs.mkdirSync(bin, { recursive: true });
   // The engine asks `mcp get <name>`, `mcp remove --scope user <name>` or `--version`: the mcp calls take the name as
   // their last word.

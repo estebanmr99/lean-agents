@@ -22,8 +22,13 @@ node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$agents" --tools ca
   --privacy standard --lang en </dev/null 2>&1 | tee "$HOME/install.txt"
 refute grep -qE '^ *! ' "$HOME/install.txt"
 
-case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/caveman/SKILL.md" && test -f "$HOME/.claude/skills/lean-team/SKILL.md" ;; esac
-case ",$agents," in *,opencode-v*) test -f "$skills/caveman/SKILL.md" && test -f "$skills/lean-team/SKILL.md" ;; esac
+case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/lean-team/SKILL.md" ;; esac
+case ",$agents," in *,opencode-v*) test -f "$skills/lean-team/SKILL.md" ;; esac
+# #900: ultracave and megacave (the targets of `/caveman ultra` and `/caveman wenyan`) come with Caveman.
+for name in caveman caveman-compress caveman-stats ultracave megacave; do
+  case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/$name/SKILL.md" ;; esac
+  case ",$agents," in *,opencode-v*) test -f "$skills/$name/SKILL.md" ;; esac
+done
 # lean-update comes with --agents alone (#832: its undo is per agent too).
 test -f "$HOME/.claude/skills/lean-update/SKILL.md"
 
@@ -39,7 +44,7 @@ refute grep -qE '^ *! ' "$HOME/uninstall.txt"
 
 # lean-update comes with the same install; --uninstall removes every copy, even with the antigravity dir present (the CLI
 # keeps a folder another skill agent still uses when the undo names an agent, so --uninstall must not).
-for name in caveman caveman-compress caveman-stats; do
+for name in caveman caveman-compress caveman-stats ultracave megacave; do
   refute test -e "$skills/$name"
   refute test -e "$HOME/.claude/skills/$name"
 done

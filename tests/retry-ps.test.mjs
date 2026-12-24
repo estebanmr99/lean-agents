@@ -1,5 +1,6 @@
 // The PowerShell download retry against a local server: a 5xx is retried, a 4xx is requested once.
 // Covers install.ps1's Invoke-Download and tests/Invoke-RetryDownload.ps1 on pwsh 7 and, on Windows, PowerShell 5.1.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

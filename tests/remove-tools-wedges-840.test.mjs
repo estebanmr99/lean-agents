@@ -5,6 +5,7 @@
 // (4) in a superseded chain (pin bump on --update), only the latest entry decides — no older value comes back,
 //     and a user-changed key keeps the entire chain from reverting;
 // (5) untagged records for non-tool keys (e.g. lean's own agents.orchestrator) are never reverted by --remove-tools.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

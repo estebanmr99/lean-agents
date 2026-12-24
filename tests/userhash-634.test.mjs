@@ -1,4 +1,5 @@
 // #634: a marketplace source repinned to another ref is a user edit, so --doctor must not hide it.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // Install-then-uninstall round trip for every adapter: the whole HOME tree must equal its pre-install snapshot.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

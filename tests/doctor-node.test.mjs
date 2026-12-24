@@ -1,4 +1,5 @@
 // --doctor: the Node behind each registered MCP command of a pinned tool, and duplicate skills. Temp HOME, injected env/platform/fs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

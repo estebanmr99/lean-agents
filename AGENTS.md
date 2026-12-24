@@ -39,6 +39,7 @@ Instructions for coding agents (Claude Code, OpenCode 2) that work **on this rep
 - Bash 3.2 compatible (macOS default) and shellcheck clean. PowerShell 5.1 compatible and PSScriptAnalyzer clean.
 - Match the comment density of the surrounding code: a short header per file, comments only where the why is not obvious.
 - Tests in `tests/*.test.mjs` with `node:test`, always against a temp HOME.
+- A test file that makes temp folders imports `./helpers/temp-cleanup.mjs` first (it removes every `mkdtempSync` folder at exit; `trackTemp(dir)` for one made another way), so even a file run alone leaves nothing behind (#895).
 
 ## Git
 

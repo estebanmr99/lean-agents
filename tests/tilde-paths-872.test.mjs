@@ -1,5 +1,6 @@
 // #872: PowerShell does not expand ~ in an argument, so the engine expands a leading ~ in its path flags itself.
 // Temp home, no real HOME, --no-exec only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
