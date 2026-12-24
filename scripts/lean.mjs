@@ -85,6 +85,8 @@ function expandTilde(value, home) {
   return path.join(home, value.slice(2));
 }
 
+const PATH_OPTIONS = new Set(['--home', '--project', '--custom-file']);
+
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
@@ -94,7 +96,12 @@ function parseArgs(argv) {
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const next = () => argv[++i];
+    // A value option needs its value: a missing one, or another flag in its place, is a usage error (#891).
+    const next = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs ${PATH_OPTIONS.has(a) ? 'a path' : 'a value'} (see --help)`);
+      return v;
+    };
     switch (a) {
       case '--dry-run': o.dryRun = true; break;
       case '--yes': case '-y': o.yes = true; break;
@@ -137,7 +144,7 @@ function parseArgs(argv) {
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
+      case '--custom-file': o.customFile = next(); if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
