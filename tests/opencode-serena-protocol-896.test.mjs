@@ -10,8 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { hermeticEnv } from './helpers/hermetic.mjs';
 import { protocolRows } from '../scripts/lib/doctor.mjs';
+import { opencodeV2Adapter, localServer } from '../scripts/lib/adapters/opencode-v2.mjs';
+import { loadCore } from '../scripts/lib/render.mjs';
+import { plan, apply } from '../scripts/lib/fsops.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CORE = loadCore(ROOT);
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
 const newHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'serena-896-'));
 const cfgFile = (h) => path.join(h, '.config', 'opencode', 'opencode.jsonc');
@@ -79,8 +83,34 @@ test('#896 --doctor reports a reconnect that failed on protocol negotiation, onl
     ].join('\n'));
     const rows = protocolRows(h, fs, { serena: { type: 'local' }, other: { type: 'local' } });
     assert.deepEqual(rows.map((r) => [r.item, r.status]), [['opencode mcp serena reconnect', 'error']]);
-    assert.match(rows[0].detail, /lean-agents --update/);
+    assert.match(rows[0].detail, /add "protocol": "legacy" to mcp\.servers\.serena yourself/, 'no record of lean\'s entry: --update would keep it');
+    const entry = { type: 'local', command: ['uvx', 'serena', 'start-mcp-server'] };
+    const ours = protocolRows(h, fs, { serena: entry }, [{ path: ['mcp', 'servers', 'serena'], value: { ...entry } }]);
+    assert.match(ours[0].detail, /run lean-agents --update/, 'the entry lean wrote: --update fixes it');
+    const changed = protocolRows(h, fs, { serena: { ...entry, command: [...entry.command, '--my-flag'] } }, [{ path: ['mcp', 'servers', 'serena'], value: entry }]);
+    assert.match(changed[0].detail, /add "protocol": "legacy" to mcp\.servers\.serena yourself/);
+    assert.doesNotMatch(changed[0].detail, /run lean-agents --update/);
     assert.deepEqual(protocolRows(h, fs, { serena: { type: 'local', protocol: 'legacy' } }), [], 'fixed entry: an old log line is not reported');
     assert.deepEqual(protocolRows(h, fs, {}), [], 'a server lean does not see in the config is not reported');
   } finally { fs.rmSync(h, { recursive: true, force: true }); }
+});
+
+// #919 will list the old uvx launches in core's serena `legacy`: an unchanged old entry, written before #896 (no `protocol`)
+// or after it, must still count as lean's and move to the new launch with protocol legacy.
+test('#896 a core legacy Serena launch matches an old entry with or without protocol', () => {
+  const core = structuredClone(CORE);
+  const old = localServer(CORE, 'serena', 'opencode').command;
+  core.mcp.serena.legacy = [old];
+  core.mcp.serena.command = ['serena-new', 'start-mcp-server'];
+  const now = localServer(core, 'serena', 'opencode').command;
+  for (const before of [{ type: 'local', command: old }, { type: 'local', command: old, protocol: 'legacy' }]) {
+    const h = newHome();
+    try {
+      fs.mkdirSync(path.dirname(cfgFile(h)), { recursive: true });
+      fs.writeFileSync(cfgFile(h), `${JSON.stringify({ mcp: { servers: { serena: before } } }, null, 2)}\n`);
+      const { actions } = opencodeV2Adapter({ home: h, core, profile: null, opts: { tools: ['serena'], network: {}, terminals: [], platform: 'darwin', env: {}, shell: 'default' }, rulesPath: path.join(h, 'rules.md') });
+      apply(plan(actions, [h], []), path.join(h, 'backup'), h, [h], []);
+      assert.deepEqual(read(cfgFile(h)).mcp.servers.serena, { type: 'local', command: now, protocol: 'legacy' }, JSON.stringify(before));
+    } finally { fs.rmSync(h, { recursive: true, force: true }); }
+  }
 });
