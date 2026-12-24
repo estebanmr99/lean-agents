@@ -2,7 +2,8 @@
 # Installs Caveman with the real Skills CLI into a throwaway HOME, then uninstalls.
 # ~/.gemini/antigravity-cli stays in place on purpose: `skills remove -a opencode` then keeps
 # ~/.agents/skills, because it thinks another agent still uses it. Used by CI; safe locally.
-# Usage: tests/real-skills-undo.sh <agents>, for example claude,opencode-v2.
+# Usage: tests/real-skills-undo.sh <agents>, for example claude,opencode-v2,vscode-copilot,cursor. --no-core keeps rtk and
+# context-mode out, so the Skills CLI is the only real installer it runs.
 set -euo pipefail
 
 # `! cmd` never stops a set -e script, so negative checks go through this.
@@ -18,12 +19,12 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 skills="$HOME/.agents/skills"
 
 mkdir -p "$HOME/.gemini/antigravity-cli"
-node "$repo/scripts/lean.mjs" --home "$HOME" --yes --agents "$agents" --tools caveman,lean-team \
+node "$repo/scripts/lean.mjs" --home "$HOME" --yes --no-core --agents "$agents" --tools caveman,lean-team \
   --privacy standard --lang en </dev/null 2>&1 | tee "$HOME/install.txt"
 refute grep -qE '^ *! ' "$HOME/install.txt"
 
 case ",$agents," in *,claude,*) test -f "$HOME/.claude/skills/caveman/SKILL.md" && test -f "$HOME/.claude/skills/lean-team/SKILL.md" ;; esac
-case ",$agents," in *,opencode-v*) test -f "$skills/caveman/SKILL.md" && test -f "$skills/lean-team/SKILL.md" ;; esac
+case ",$agents," in *,opencode-v*|*,vscode-copilot,*|*,cursor,*) test -f "$skills/caveman/SKILL.md" && test -f "$skills/lean-team/SKILL.md" ;; esac
 # lean-update comes with --agents alone (#832: its undo is per agent too).
 test -f "$HOME/.claude/skills/lean-update/SKILL.md"
 
@@ -42,6 +43,8 @@ refute grep -qE '^ *! ' "$HOME/uninstall.txt"
 for name in caveman caveman-compress caveman-stats; do
   refute test -e "$skills/$name"
   refute test -e "$HOME/.claude/skills/$name"
+  refute test -e "$HOME/.copilot/skills/$name"
+  refute test -e "$HOME/.cursor/skills/$name"
 done
 refute test -e "$HOME/.claude/skills/lean-update"
 test -z "$(ls -A "$skills" 2>/dev/null)"

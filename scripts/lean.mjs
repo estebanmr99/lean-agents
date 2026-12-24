@@ -37,7 +37,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent, userCopiesHit } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent, userCopiesHit, pwAgentless, pwUndoOrder } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -1235,15 +1235,11 @@ function summaryPage(o) {
 // agent's folder exists. --uninstall removes every agent, so it drops -a once per skill (`remove <name> -g -y`, the 2.6.0
 // shape); the shared -g key then runs one command for all agents. Every other record (a custom skill) keeps its undo.
 const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-slate']);
-// #777: the playwright-cli skill drops -a too, but only while every agent's copy on disk is one this run undoes: a copy
-// lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
+// #876: the playwright-cli skill keeps -a: an agent-less remove also deletes a copy of the user's in any agent's folder (skills
+// 1.11.0 remove.ts). Its undos run per agent, Claude Code's and Antigravity's first (pwUndoOrder), so the shared copy goes too.
 const PW_SKILL = `${SKILL} skill for `;
-const undoAll = (home) => (c, _, all) => {
-  // #876: OpenCode, VS Code and Cursor share one folder, so a record for any of them covers the others' copy.
-  // A user copy an agent-less remove would also delete (keepsUserPw) keeps -a, so only the undo that reaches it is held back.
-  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a)))
-    && !userCopiesHit(home, ['remove', SKILL]).length;
-  if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
+const undoAll = (c) => {
+  if (!LEAN_SKILLS.has(c.tool)) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
     return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
@@ -1252,8 +1248,9 @@ const undoAll = (home) => (c, _, all) => {
 };
 // #876: one rule for --uninstall, --remove-tools and --remove-agents. A playwright-cli `skills remove` that would also delete
 // a copy of the user's (playwright-cli.mjs userCopiesHit) is not run; lean's ~/.agents/skills copy for that agent stays too.
-// True when the argv is held back.
+// Nor is an agent-less one (a record saved without -a): it reaches every agent's folder. True when the argv is held back.
 const keepsUserPw = (argv, home) => {
+  if (pwAgentless(argv)) { console.log(`  skipped ${argv.join(' ')}: without -a it would reach every agent's skill folder. Remove lean's ${SKILL} copies by hand.`); return true; }
   const hit = userCopiesHit(home, argv);
   for (const p of hit) console.log(`  kept your ${SKILL} copy in ${tilde(p, home)}: the Skills CLI would delete it too, so lean's copy in ${tilde(path.dirname(skillFile(home, 'vscode-copilot')), home)} was left as well. Remove that one by hand if you no longer want it.`);
   return hit.length > 0;
@@ -1267,7 +1264,7 @@ const ownedUndo = (c, S) => !OWNED.has(c.tool) || !/^install /.test(c.desc ?? ''
 async function uninstall(o) {
   const S = readState(o.home);
   if (!S) return console.log('Nothing to uninstall (no state.json found).');
-  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length && ownedUndo(c, S)).map(undoAll(o.home));
+  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length && ownedUndo(c, S)).map(undoAll);
   const cmds = [...priorCommands.filter((c) => !c.harness).reverse(), ...priorCommands.filter((c) => c.harness).reverse()];
   if (o.dryRun) {
     console.log(`This restores ${S.files.length} files and undoes ${cmds.length} commands.`);
@@ -1284,7 +1281,7 @@ async function uninstall(o) {
   let failed = 0;
   const kept = [];
   const undone = new Set(); // several agents share one global undo (`skills remove <name> -g`); run it once
-  for (const c of cmds) {
+  for (const c of pwUndoOrder(cmds)) {
     console.log(`- undo: ${c.desc ?? c.agent ?? 'command'}`);
     const bad = [];
     for (const argv of c.undo) {
@@ -1436,7 +1433,7 @@ async function removeTools(o) {
     : removable.includes('playwright') && !removable.includes('playwright-extension') && saved.includes('playwright-extension') && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null;
   const handover = pwKeep ? (S.commands ?? []).filter((c) => c.tool === (pwKeep === 'playwright' ? 'playwright-extension' : 'playwright') && (c.source === PACKAGE || EXT_AGENTS.includes(c.agent))) : [];
   const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S) && !handover.includes(c));
-  const cmds = owned.map(undoAll(o.home));
+  const cmds = owned.map(undoAll);
   // A CLI install with no undo (copied from PATH) goes as a record only, with the tool that recorded it (#843: playwright-extension too).
   const cliCopied = (removable.includes('playwright') || removable.includes('playwright-extension')) && (S.commands ?? []).some((c) => c.source && !c.undo?.length);
   // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.
@@ -1462,7 +1459,7 @@ async function removeTools(o) {
   const failedTools = new Set();
   let failed = 0;
   const undone = new Set(); // several agents share one global undo (`skills remove <name> -g`); run it once
-  for (const c of [...cmds].reverse()) {
+  for (const c of pwUndoOrder([...cmds].reverse())) {
     console.log(`- undo: ${c.desc}`);
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
@@ -1605,7 +1602,7 @@ async function removeAgents(o) {
   if (!o.exec && cmds.length) throw new Error('--no-exec cannot undo commands; run without --no-exec');
   const keepCmds = [];
   const undone = new Set(); // agents can share one global undo; run it once
-  for (const c of [...cmds].reverse()) {
+  for (const c of pwUndoOrder([...cmds].reverse())) {
     console.log(`- undo: ${c.desc}`);
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv);
