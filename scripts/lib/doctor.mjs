@@ -26,6 +26,7 @@ import { configPath } from './adapters/opencode-v2.mjs';
 import { customMcpFile } from './custom-mcp.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 import { CLI_AGENTS, EXT_AGENTS, skillFile, CLI_TOOL, regexVersion } from './playwright-cli.mjs';
+import { serenaBin, serenaTrees, processTable, withContext } from './serena.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -99,13 +100,16 @@ function checkContextModeAgent(nodes, add, { home, platform }) {
   }
 }
 
-function expectedMcpCommand(name, client) {
+// #919: Serena's launch is lean's uv tool copy at the bin path for this HOME; its context comes from the client.
+const serenaCtx = (client) => (client === 'claude' ? CORE_MCP.serena.context['claude-code'] : CORE_MCP.serena.context.default);
+const realHomeOf = (home) => path.resolve(home) === path.resolve(os.homedir());
+function expectedMcpCommand(name, client, { home, env, platform } = {}) {
   if (!Object.hasOwn(CORE_MCP, name)) return null;
   const server = CORE_MCP[name];
-  const cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
+  let cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
   if (name === 'serena') {
-    const ctx = client === 'claude' ? server.context['claude-code'] : server.context.default;
-    cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', ctx);
+    const bin = serenaBin(home, { env, platform, realHome: realHomeOf(home) });
+    cmd = withContext(cmd.map((a) => (a === '{uvbin:serena}' ? bin : a)), serenaCtx(client));
   }
   if (name === 'context-mode') {
     const agentId = agentFor(client);
@@ -136,14 +140,14 @@ function checkMcpPins({ home, env, platform, fsx }, add) {
       const id = `${file}\0${s.name}`;
       if (seen.has(id)) continue;
       seen.add(id);
-      const expected = expectedMcpCommand(s.name, client);
+      const expected = expectedMcpCommand(s.name, client, { home, env, platform });
       if (!expected) continue;
       const effective = stripCmdPrefix(s.command);
       const matches = (effective.length === expected.length && effective.every((a, i) => a === expected[i]))
         || (s.name === 'context-mode' && isDirectContextMode(effective, client));
       if (matches) continue;
       const actual = s.command.length ? redactText(s.command.join(' '), { home, env }) : (s.url ? 'remote URL' : 'no command');
-      const legacy = CORE_MCP[s.name]?.legacy;
+      const legacy = s.name === 'serena' ? CORE_MCP.serena.legacy.map((c) => withContext(c, serenaCtx(client))) : CORE_MCP[s.name]?.legacy;
       const hint = legacy && isLegacy(effective, legacy, { win: platform === 'win32' }) ? '; run --update' : '';
       add(`${client} mcp ${s.name} pin`, 'note',
         `command differs from pinned launch (${actual}); expected: ${expected.join(' ')}${hint} (${homeRel(file, home, platform)})`);
@@ -528,7 +532,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     // #839: said once, for the tools lean-agents installs but does not own.
     if (['rtk', 'context-mode'].some((t) => o.tools.includes(t))) add('other tools', 'note', UNOWNED_NOTE);
     if (exec) {
-      for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
+      for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode']]) {
         const needed = o.tools.includes(tool);
         if (!needed) continue;
         if (bin === 'context-mode' && ctxNode?.version) {
@@ -545,12 +549,26 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         const v = p.version;
         if (bin === 'rtk' && rtkTooOld(v)) { add('rtk on PATH', 'error', `${v}, older than ${rtkPin().min} (lean-agents min): update it and make it first on PATH`); continue; }
         // #839: below the pin is a warn, with the fix: lean-agents reinstalls its own copy, anyone else's stays theirs.
-        // Only the owned tools (rtk, context-mode) compare against their pin: uvx's version is not Serena's.
+        // Only the owned tools (rtk, context-mode) compare against their pin; Serena has its own row below.
         const owned = tool === 'rtk' || tool === 'context-mode';
         const fresh = !owned || (v && compare(v, PINS[tool].version) >= 0);
         const leap = v && !fresh && ownsTool(state, tool);
         const detail = v && !fresh ? `${v} is below the ${PINS[tool].version} pin${leap ? '; --update reinstalls the copy lean-agents installed' : ' and lean-agents does not own this copy, so it stays: update it yourself'}` : null;
         add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, detail ? 'warn' : v ? 'ok' : 'error', detail ?? v ?? 'not found');
+      }
+      // #919: Serena runs from lean's uv tool copy, so --doctor reads that binary against the pin, and says how many servers
+      // run now with what they started: one per agent session (only the count and memory are shown).
+      if (o.tools.includes('serena')) {
+        const bin = serenaBin(home, { env, platform, realHome: realHomeOf(home) });
+        const v = regexVersion(q([bin, '--version'], 30000).out);
+        const pin = PINS.serena.version.replace(/^v/, '');
+        add('serena (uv tool)', !v ? 'error' : compare(v, pin) < 0 ? 'warn' : 'ok',
+          !v ? `not found at ${homeRel(bin, home, platform)}: lean-agents --update installs it` : compare(v, pin) < 0 ? `${v} is below the ${pin} pin: lean-agents --update` : `${v} (${homeRel(bin, home, platform)})`);
+        const trees = serenaTrees(processTable(q, platform));
+        if (trees.length) {
+          const mb = trees.reduce((n, t) => n + t.mb, 0);
+          add('serena servers running', 'note', `${trees.length} (one per agent session), ${mb} MB with their language servers; each starts its language servers on activate_project`);
+        }
       }
       for (const [bins, agent] of [[['cursor-agent'], 'cursor']]) {
         if (!o.agents.includes(agent)) continue;

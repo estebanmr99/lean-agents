@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
-import { localServer, customMcpEdits } from './opencode-v2.mjs';
+import { localServer, localLegacy, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 import { skillCommand, cliTool } from '../playwright-cli.mjs';
@@ -74,9 +74,9 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   }
   // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no server; `playwright-mcp` writes the
   // core `playwright` server. [server in the file, lean tool that writes it], filtered on the tool, as Cursor does.
+  // #919: mcpEdit moves a lean-written legacy launch (Serena's uvx) to today's and keeps an entry the user wrote.
   for (const [name, owner] of [['serena', 'serena'], ['playwright', 'playwright-mcp']].filter(([, owner]) => tools.includes(owner))) {
-    const [command, ...args] = localServer(core, name).command;
-    edits.push({ path: ['mcpServers', name], value: { command, args }, mode: 'setIfAbsent', tool: owner });
+    edits.push(mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, localLegacy(core, name), false, core, owner));
   }
   // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
   edits.push(...customMcpEdits(['mcpServers'], opts.customMcp, (s) => {

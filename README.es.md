@@ -131,7 +131,7 @@ flowchart LR
 <details>
 <summary>Detalle de herramientas: las experimentales y las opciones de <code>lean-team</code></summary>
 
-- `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros. Panel desactivado: sin icono en la bandeja por sesión.
+- `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros. Panel desactivado: sin icono en la bandeja por sesión. Corre desde un solo `uv tool install` fijado y arranca sin proyecto: sus servidores de lenguaje arrancan cuando el agente llama a `activate_project` (las reglas lo piden), así una sesión inactiva cuesta ~90 MB en vez de ~330 MB.
 - `playwright` (opcional): automatización de navegador para agentes con shell (Claude Code, OpenCode 2, Antigravity): la `@playwright/cli` fijada más la skill `playwright-cli`, instalada por agente con el Skills CLI. No escribe servidor MCP. `--update` sustituye la entrada MCP que escribió una versión anterior (una que cambiaste tú se queda y se avisa).
 - `playwright-mcp` (opcional): el servidor MCP de Playwright, para agentes sin shell (chat de VS Code, Cursor). La misma entrada que antes, con su propio nombre de herramienta.
 - `playwright-extension` (opcional): tu Chrome con sesión iniciada mediante la Playwright Extension. Claude Code y Antigravity reciben la CLI de Playwright y su skill y se conectan con `playwright-cli attach` en modo extensión; OpenCode 2, el chat de VS Code y Cursor reciben el servidor MCP en modo extensión (ver [docs/browser-extension.md](docs/browser-extension.md)).

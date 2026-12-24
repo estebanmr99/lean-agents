@@ -2,7 +2,7 @@
 // so global rules are not written here; `--project` puts them in the repo's AGENTS.md.
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
-import { localServer, mcpEdit } from './opencode-v2.mjs';
+import { localServer, localLegacy, mcpEdit } from './opencode-v2.mjs';
 import { hasProxy } from '../network.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 
@@ -30,7 +30,7 @@ export function cursorServers(core, tools) {
   // [server in the file, lean tool that writes it]
   return [['serena', 'serena'], ['playwright', 'playwright-mcp'], ['playwright-extension', 'playwright-extension']]
     .filter(([server, tool]) => tools.includes(server) || tools.includes(tool))
-    .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy, false, core, tool));
+    .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, localLegacy(core, name), false, core, tool));
 }
 
 const skills = (tool, desc, repo, names) => ({

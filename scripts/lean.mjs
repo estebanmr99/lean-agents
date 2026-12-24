@@ -9,7 +9,8 @@ import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, classifyToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
-import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
+import { loadCore, renderRules, loadProfile, useToolNode, useUvTool } from './lib/render.mjs';
+import { serenaBin, serenaInstallStep } from './lib/serena.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from './lib/adapters/antigravity.mjs';
@@ -531,7 +532,7 @@ function buildPlan(o) {
   const directCtx = !o.toolNode && o.tools.includes('context-mode')
     ? resolveWindowsContextMode({ platform: process.platform, execPath: process.execPath, env: process.env, nvm: o.nvm, exec: o.exec })
     : null;
-  const core = useToolNode(loadCore(ROOT), o.toolNode ?? directCtx, o.nvm);
+  const core = useUvTool(useToolNode(loadCore(ROOT), o.toolNode ?? directCtx, o.nvm), serenaBin(o.home, { realHome: o.home === REAL_HOME }));
   const rulesPath = path.join(stateDir(o.home), 'AGENTS.md');
   const rules = renderRules(ROOT, o);
   const actions = [{ kind: 'file', path: rulesPath, content: rules }];
@@ -623,6 +624,12 @@ function prereqCommands(o, behind = new Set()) {
     if (!p || prereqSkip({ tool: t, bin: p.bin }, behind)) continue;
     if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin });
     else out.push({ tool: t, desc: `${p.bin} is missing: install it from ${p.manual}`, run: [], undo: [], manual: true, optional: t === 'gh', bin: p.bin });
+  }
+  // #919: one pinned Serena install every agent's MCP entry runs, after the uv prereq above. A team repo (--project) keeps uvx.
+  if (o.tools.includes('serena') && !o.project) {
+    const step = serenaInstallStep({ home: o.home, realHome: o.home === REAL_HOME, mine: mine('serena') });
+    const replaces = step && prior.find((r) => r.ok && ownsTool({ commands: [r] }, 'serena'));
+    if (step) out.push({ ...step, ...(replaces && { replaces }) });
   }
   if (o.agents.includes('antigravity')) {
     for (const c of antigravityPrereqs(pm, process.platform, o.home, o.app)) {

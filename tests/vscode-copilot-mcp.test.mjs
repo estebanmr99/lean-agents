@@ -195,9 +195,9 @@ test('#782: --uninstall of a file lean created removes it, so HOME is as it was 
 });
 
 test('#782: VS Code ${env:NAME} becomes ${NAME} in mcp-config.json', () => {
-  const core = { ...CORE, mcp: { ...CORE.mcp, serena: { ...CORE.mcp.serena, command: ['tool', '--env', '${env:HOME}', '--home', '${env:HOME}/x'] } } };
+  const core = { ...CORE, mcp: { ...CORE.mcp, serena: { ...CORE.mcp.serena, command: ['tool', 'start-mcp-server', '--env', '${env:HOME}', '--home', '${env:HOME}/x'] } } };
   const edit = copilotHarnessServers(core, ['serena'], null)[0];
-  assert.deepEqual(edit.value, { command: '--context', args: ['ide', 'tool', '--env', '${HOME}', '--home', '${HOME}/x'] });
+  assert.deepEqual(edit.value, { command: 'tool', args: ['start-mcp-server', '--context', 'ide', '--env', '${HOME}', '--home', '${HOME}/x'] });
 });
 
 test('#782: --project writes .mcp.json (mcpServers, ${VAR}) and keeps .vscode/mcp.json', (t) => {

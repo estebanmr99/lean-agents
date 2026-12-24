@@ -14,6 +14,7 @@ import { contextModeCommand } from '../context-mode.mjs';
 import { winAppData } from '../trust.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillCommand } from '../playwright-cli.mjs';
+import { withContext } from '../serena.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -48,9 +49,15 @@ export function configPath(dir) {
 export function localServer(core, name, client) {
   const server = core.mcp[name];
   let command = [...server.command];
-  if (name === 'serena') command.splice(command.indexOf('start-mcp-server') + 1, 0, '--context', server.context.default);
+  if (name === 'serena') command = withContext(command, server.context.default);
   if (name === 'context-mode') command = contextModeCommand(command, client);
   return { type: 'local', command };
+}
+// The old launches an entry may still hold, in the same shape as localServer's: #919 moves a lean-written uvx Serena entry
+// (any pinned ref, with its --context) to the installed copy.
+export function localLegacy(core, name) {
+  const server = core.mcp[name];
+  return name === 'serena' && server.legacy ? server.legacy.map((c) => withContext(c, server.context.default)) : server.legacy;
 }
 
 // dcp.jsonc thresholds. setIfAbsent keeps any value the user already set.
@@ -388,7 +395,7 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     const cmd = name === 'playwright-mcp' ? [...core.mcp.playwright.command] : localServer(core, name, 'opencode').command;
     // #777: the `playwright-mcp` tool writes the core `playwright` server under its own tool name and with its own command.
     const owner = name === 'playwright-mcp' ? 'playwright-mcp' : (core.mcp[name] ? name : undefined);
-    edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, core.mcp[name === 'playwright-mcp' ? 'playwright' : name].legacy, true, undefined, owner));
+    edits.push(mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command }), cmd, localLegacy(core, name === 'playwright-mcp' ? 'playwright' : name), true, undefined, owner));
   }
   // #730: OpenCode 2's local server shape is `command` as argv and `environment`; its env refs are `{env:VAR}`.
   edits.push(...customMcpEdits(['mcp', 'servers'], opts.customMcp, (s) => {
