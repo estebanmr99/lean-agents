@@ -1,5 +1,6 @@
 // #899: the explore agent may only name tool classes its harness grants it.
 // Every read-only render gets search and read tools and none gets symbol tools, so no render may ask for them.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
