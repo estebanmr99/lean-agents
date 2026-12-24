@@ -79,7 +79,7 @@ test('only Windows locks open files: Claude Code open holds its steps back on wi
   const win = samplePlan(home);
   const held = holdBack({ ...win, open: ['claude'], platform: 'win32' });
   assert.deepEqual(agentsOf(held), ['claude']);
-  assert.equal(held.length, 2, 'the claude CLI step and ~/.claude/CLAUDE.md');
+  assert.equal(held.length, 2, 'the claude CLI step and its CLAUDE.md');
   assert.equal(win.commands.length, 2);
   assert.equal(win.planned.length, 2);
   for (const platform of ['darwin', 'linux']) {
@@ -96,7 +96,7 @@ test('OpenCode open holds back only its own steps on every OS, the rest stays pl
     const p = samplePlan(home);
     const held = holdBack({ ...p, open: ['opencode-v2'], platform });
     assert.deepEqual(agentsOf(held), ['opencode-v2']);
-    assert.deepEqual(held.map((d) => d.desc).sort(), ['RTK plugin for OpenCode', 'update ~/.config/opencode/AGENTS.md']);
+    assert.deepEqual(held.map((d) => d.desc).sort(), ['RTK plugin for OpenCode', 'update ~/.config/opencode/AGENTS.md']); // literal-tilde: a step's text always reads ~/ with forward slashes
     assert.deepEqual(p.commands.map((c) => c.agent), ['claude', 'cursor']);
     assert.equal(p.planned.some((f) => f.path.includes('opencode')), false);
   }
