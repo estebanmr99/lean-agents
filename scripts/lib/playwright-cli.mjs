@@ -22,7 +22,8 @@ export const PACKAGE = PINS[SKILL].source;
 // The folder the Skills CLI writes for each agent's `-a <id> -g`: `skills 1.10.1 add ... -g` in a throwaway HOME (2026-12-11).
 // OpenCode marks its copy `always` and so writes the shared `~/.agents/skills`, the folder its V1 and V2 read
 // (docs/compatibility.md); Claude Code and Antigravity get their own. #876: `-a github-copilot -g` and `-a cursor -g` write the
-// shared `~/.agents/skills` too (skills 1.11.0 in a throwaway HOME, 2026-12-23), which VS Code and Cursor both read.
+// shared `~/.agents/skills` too (skills 1.11.0 in a throwaway HOME, 2026-12-23, and its definitions.ts), which GitHub Copilot,
+// VS Code's Local sessions and Cursor read (docs/compatibility.md, sources checked 2026-12-24).
 const skillDir = (agent) => ({ claude: ['.claude'], 'opencode-v2': ['.agents'], antigravity: ['.gemini', 'config'], 'vscode-copilot': ['.agents'], cursor: ['.agents'] }[agent]);
 const skillRoot = (home, agent) => path.join(home, ...skillDir(agent));
 
@@ -115,7 +116,8 @@ export function migratePlaywrightMcp({ files, read, revert, dryRun = false, home
   }
   const gone = [...new Set(legacy.map((e) => e.file))];
   const kept = [...classify].filter(([, c]) => c.keptTools.has('playwright-mcp')).map(([fp]) => fp);
-  // An entry the user changed stays theirs: --uninstall keeps it while it differs from lean's value (fsops keepIfChanged).
-  const keep = (f) => (kept.includes(f.path) ? { ...f, applied: f.applied?.map((e) => (isPlaywrightMcpEntry(e) && !e.tool ? { ...e, keepIfChanged: true } : e)) } : f);
+  // An entry the user changed stays theirs: --uninstall keeps it while it differs from lean's value (fsops keepIfChanged). Tagged
+  // or not: VS Code's and Cursor's 2.7/2.8 entries carry `tool: 'playwright-mcp'`. An unchanged one is still removed.
+  const keep = (f) => (kept.includes(f.path) ? { ...f, applied: f.applied?.map((e) => (isPlaywrightMcpEntry(e) ? { ...e, keepIfChanged: true } : e)) } : f);
   return { files: next.map(keep), gone, kept };
 }

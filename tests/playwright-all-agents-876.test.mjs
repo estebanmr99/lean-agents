@@ -11,7 +11,7 @@ import { vscodeServers, copilotHarnessServers, vscodeCopilotAdapter } from '../s
 import { cursorServers, cursorAdapter } from '../scripts/lib/adapters/cursor.mjs';
 import { projectPlan } from '../scripts/lib/project.mjs';
 import { CLI_AGENTS, migratePlaywrightMcp, sharesSkill, skillCommand, skillFile } from '../scripts/lib/playwright-cli.mjs';
-import { revertToolEdits } from '../scripts/lib/fsops.mjs';
+import { revertJsonEdits, revertToolEdits, sha, undo } from '../scripts/lib/fsops.mjs';
 import { mcpEditOwner } from '../scripts/lib/remove-edits.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -106,4 +106,39 @@ test('#876 --update moves lean\'s VS Code and Cursor playwright entry, keeps a c
   // Neither agent selected in this run: their files stay as they are.
   const none = go(['opencode-v2']);
   assert.deepEqual([none.gone, none.kept], [[], []]);
+});
+
+test('#876 a user-changed tagged VS Code or Cursor entry --update keeps survives --uninstall; lean\'s unchanged one goes', () => {
+  const h = home();
+  const server = CORE.mcp.playwright;
+  const value = { command: server.command[0], args: server.command.slice(1) };
+  const vscodeFile = path.join(h, 'AppData', 'Roaming', 'Code', 'User', 'mcp.json');
+  const cursorFile = path.join(h, '.cursor', 'mcp.json');
+  const harnessFile = path.join(h, '.copilot', 'mcp-config.json');
+  const slots = [[vscodeFile, 'servers'], [cursorFile, 'mcpServers'], [harnessFile, 'mcpServers']];
+  // As 2.7/2.8 wrote and recorded them: a created file whose `playwright` slot is tagged with the playwright-mcp tool.
+  const files = slots.map(([fp, key]) => {
+    const text = JSON.stringify({ [key]: { playwright: value } }, null, 2);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, text);
+    return { path: fp, kind: 'json', created: true, backup: null, dirs: [], hash: sha(text), applied: [{ path: [key, 'playwright'], value, mode: 'setIfAbsent', tool: 'playwright-mcp' }] };
+  });
+  // The user adds `env` to the VS Code and Cursor entries; the harness entry stays lean's.
+  const mine = { ...value, env: { MY_VAR: '1' } };
+  for (const [fp, key] of slots.slice(0, 2)) fs.writeFileSync(fp, JSON.stringify({ [key]: { playwright: mine } }, null, 2));
+  const read = (fp) => (fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : null);
+  const r = migratePlaywrightMcp({
+    files, home: h, agents: ['vscode-copilot', 'cursor'], read,
+    revert: (fs2, f) => revertToolEdits(fs2, f, ['playwright-mcp'], { toolOf: mcpEditOwner, roots: [h] }),
+  });
+  assert.deepEqual(r.gone, [harnessFile]);
+  assert.deepEqual(r.kept.sort(), [cursorFile, vscodeFile].sort());
+  // Each kept record says so itself, so any revert of it (fsops revertJsonEdits) leaves the user's entry.
+  for (const [fp, key] of slots.slice(0, 2)) {
+    const rec = r.files.find((f) => f.path === fp);
+    assert.deepEqual(JSON.parse(revertJsonEdits(read(fp), rec.applied))[key].playwright, mine, `${fp} keeps the user's entry`);
+  }
+  undo(r.files, [h]);
+  for (const [fp, key] of slots.slice(0, 2)) assert.deepEqual(JSON.parse(read(fp))[key].playwright, mine, `--uninstall keeps ${fp}`);
+  assert.equal(JSON.parse(read(harnessFile) ?? '{}').mcpServers?.playwright, undefined, 'lean\'s unchanged entry is removed');
 });

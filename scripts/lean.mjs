@@ -1565,7 +1565,7 @@ async function removeAgents(o) {
   const perAgent = new Map(mine.commands.filter((p) => (p.undo?.[0] ?? []).includes('-a')).map((p) => [p.desc, p.undo]));
   const undoOf = (c) => (LEAN_SKILLS.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
   // #876: the Skills CLI's `remove -a github-copilot` also deletes the ~/.agents/skills copy OpenCode or Cursor reads (skills
-  // 1.11.0, 2026-12-23), so a playwright-cli skill shared with an agent that stays is dropped from the state, never undone.
+  // 1.11.0 remove.ts and real runs, docs/compatibility.md), so a playwright-cli skill shared with an agent that stays is dropped from the state, never undone.
   const sharedPw = (c) => c.desc?.startsWith(PW_SKILL) && keep.commands.some((k) => k.desc?.startsWith(PW_SKILL) && sharesSkill(skillAgent(k), skillAgent(c)));
   const kept = (S.commands ?? []).filter((c) => c.undo?.length && owned(c) && sharedPw(c));
   const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c) && !sharedPw(c)).map((c) => ({ ...c, undo: undoOf(c) }));
