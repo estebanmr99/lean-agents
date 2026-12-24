@@ -21,7 +21,7 @@ test('#895: every test file that makes a temp folder loads the cleanup helper fi
     const first = text.split('\n').find((l) => l.startsWith('import '));
     return !/temp-cleanup\.mjs'/.test(first ?? '');
   }).map((f) => path.relative(TESTS, f));
-  assert.deepEqual(missing.filter((f) => f !== 'bench-savings.mjs'), []);
+  assert.deepEqual(missing, []);
 });
 
 test('#895: a file run alone with node --test leaves its temp folder empty', () => {
