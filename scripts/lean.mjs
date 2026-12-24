@@ -18,7 +18,8 @@ import { cursorAdapter } from './lib/adapters/cursor.mjs';
 import { projectPlan, projectStateDir } from './lib/project.mjs';
 import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
 import { doctor } from './lib/doctor.mjs';
-import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, opencodeRunningText, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
+import { OPEN_AGENTS, openAgents, holdBack, agentNames } from './lib/open-agents.mjs';
+import { listProcesses, opencodeRunning, opencodePids, runningBlocker, opencodeDefers, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
@@ -85,6 +86,8 @@ function expandTilde(value, home) {
   return path.join(home, value.slice(2));
 }
 
+const PATH_OPTIONS = new Set(['--home', '--project', '--custom-file']);
+
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
@@ -94,7 +97,12 @@ function parseArgs(argv) {
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const next = () => argv[++i];
+    // A value option needs its value: a missing one, or another flag in its place, is a usage error (#891).
+    const next = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs ${PATH_OPTIONS.has(a) ? 'a path' : 'a value'} (see --help)`);
+      return v;
+    };
     switch (a) {
       case '--dry-run': o.dryRun = true; break;
       case '--yes': case '-y': o.yes = true; break;
@@ -131,13 +139,14 @@ function parseArgs(argv) {
       case '--no-adhd-always': o.adhdAlways = false; break;
       case '--ponytail-mode': o.ponytailMode = next(); if (!['lite', 'full', 'ultra', 'off'].includes(o.ponytailMode)) throw new Error('--ponytail-mode takes lite, full, ultra or off'); break;
       case '--update': o.command = 'update'; break;
+      case '--finish': o.finish = true; break;
       case '--add-tools': o.command = 'update'; o.addTools = list(next()); break;
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
       case '--remove-agents': o.command = 'remove-agents'; o.removeAgents = list(next()); break;
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
+      case '--custom-file': o.customFile = next(); if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -187,6 +196,7 @@ const HELP = `Usage: lean-agents [options]
   --verbose              Print every command's output (default: one line per step, log under state dir)
   --json                 With --dry-run, --doctor or --yes: print one JSON object on stdout
   --update               Re-apply saved choices and update all managed tools/pins in one command
+  --finish               With --update: finish the steps an earlier --update left for an agent that was open
   --add-tools a,b        --update that also adds these tools to your saved setup
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
   --remove-agents a,b    Remove these agents only (plan, confirm, undo their files/commands)
@@ -779,6 +789,8 @@ async function install(o) {
   const state = readState(o.home);
   let saved = o.command === 'update' ? state : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
+  if (o.finish && o.command !== 'update') throw new Error('--finish goes with --update: lean-agents --update --finish');
+  if (o.finish && !saved.pending?.steps?.length) { console.log('Nothing pending: every step of the last --update ran.'); return; }
   // #870: a plain re-run keeps the saved network and mode choices; agents and tools are chosen again as on a first run.
   const keptChoice = o.command !== 'update' && !o.project ? state?.options : null;
   const keptLines = keptChoice ? [] : null;
@@ -875,17 +887,35 @@ async function install(o) {
   const deferred = [];
   const optionalFailed = new Set();
   const sawOpenCode = () => { try { return opencodeRunning(listProcesses()); } catch { return false; } };
-  if (o.command === 'update' && o.exec && !o.dryRun && insideOpenCode() && (running ? running === opencodeRunningText() : sawOpenCode())) {
-    for (const c of commands.filter(touchesOpenCode)) { commands.splice(commands.indexOf(c), 1); deferred.push(deferredStep({ tool: c.tool, desc: c.desc }, o.home)); }
-    const ocDir = path.join(configHome(o.home), 'opencode') + path.sep;
-    for (const f of planned.filter((x) => x.status !== 'unchanged' && x.status !== 'skip' && path.resolve(x.path).startsWith(ocDir))) {
-      planned.splice(planned.indexOf(f), 1);
-      deferred.push(deferredStep({ tool: 'opencode', file: true, desc: `update ~/${path.relative(o.home, f.path).split(path.sep).join('/')}` }, o.home));
+  // An agent open now (the skill may be running inside one of them): what it holds waits in `pending` and everything else
+  // runs. OpenCode open inside this session or in another window defers its steps instead of refusing the run.
+  if (o.command === 'update' && o.exec && !o.dryRun) {
+    const ocOpen = opencodeDefers(running, () => o.agents.some((a) => a.startsWith('opencode')) && sawOpenCode());
+    let open = [];
+    // Tests set LEAN_OPEN_PROCESSES (with LEAN_AGENTS_TEST=1): parallel test files run stub `claude` processes, and the
+    // developer's own Claude Code may be open, so the host's process list must not decide a test. LEAN_PLATFORM lets a
+    // test on one OS take the other's rule. A process list that cannot be read defers nothing for these agents.
+    const fake = process.env.LEAN_AGENTS_TEST === '1' ? process.env.LEAN_OPEN_PROCESSES : undefined;
+    const platform = (process.env.LEAN_AGENTS_TEST === '1' && process.env.LEAN_PLATFORM) || process.platform;
+    try { open = openAgents(fake !== undefined ? fake.split(',').filter(Boolean) : listProcesses(), o.agents); } catch { open = []; }
+    const held = holdBack({ commands, planned, open: [...(ocOpen ? ['opencode-v2'] : []), ...open], home: o.home, ocDir: path.join(configHome(o.home), 'opencode') + path.sep, touches: touchesOpenCode, platform });
+    for (const d of held) {
+      const step = { ...deferredStep(d, o.home), agent: d.agent };
+      deferred.push(step);
+      const why = d.agent === 'opencode-v2' ? (insideOpenCode() ? 'OpenCode is running this session' : 'OpenCode is open') : `${OPEN_AGENTS[d.agent].name} is open`;
+      (o.json ? console.error : console.log)(`deferred (${why}): ${step.desc}`);
     }
-    running = null;
-    for (const d of deferred) (o.json ? console.error : console.log)(`deferred (OpenCode is running this session): ${d.desc}`);
+    if (ocOpen) running = null;
   }
-  const deferredLine = () => deferred.length && (o.json ? console.error : console.log)(`Close OpenCode, then run \`lean-agents --update\` in a terminal to finish ${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}.`);
+  const deferredLine = () => {
+    if (!deferred.length) return;
+    const ids = deferred.map((d) => d.agent);
+    const n = `${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}`;
+    const where = ids.includes('opencode-v2') && insideOpenCode() ? ' in a terminal' : '';
+    (o.json ? console.error : console.log)(`Close ${agentNames(ids)}, then run \`lean-agents --update --finish\`${where} to finish ${n}.`);
+  };
+  // Still refused: OpenCode steps when the process list cannot be read (runningBlocker's other text). Whether OpenCode is
+  // open is unknown, and `--finish` could not tell either, so deferring would leave those steps pending with no way out.
   if (running && !o.dryRun) { p.close(); console.error(`! ${running}`); (o.json ? console.error : console.log)('nothing changed'); process.exitCode = 1; return; }
   if (running) (o.json ? console.error : console.log)(`! blocker: ${running}`);
 

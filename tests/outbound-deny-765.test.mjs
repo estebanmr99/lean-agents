@@ -1,5 +1,6 @@
 // #765: with other outbound calls off, each harness must deny its web tools at the harness level, and --uninstall
 // must take back only lean-agents' own entries (temp HOME only). Sources: docs/compatibility.md.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

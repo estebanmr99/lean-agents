@@ -1,4 +1,5 @@
 // The engine warns below the engines floor: read-only paths still run, writing paths stop.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

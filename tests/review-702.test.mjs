@@ -1,5 +1,6 @@
 // Review fixes for PR #702 (2.1.1 update flow): uninstall keeps noRestore, retired JSON hashes stay in step, and
 // context-mode / bun PATH ownership is judged on the right Node and state.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

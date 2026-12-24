@@ -1,5 +1,6 @@
 // #548: a real run that starts the OpenCode 2 service stops it, and --json keeps stdout to the one JSON object.
 // POSIX shell stubs (ps, opencode, npx); the engine never reaches the network.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

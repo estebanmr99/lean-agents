@@ -1,10 +1,11 @@
 // #548: --update leaves no OpenCode 2 background service behind when its own commands started it.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { serviceStopRow, serviceGuard, runningBlocker, OPENCODE_RUNNING, OPENCODE_RUNNING_INSIDE } from '../scripts/lib/opencode-service.mjs';
+import { serviceStopRow, serviceGuard, runningBlocker, opencodeDefers, OPENCODE_RUNNING, OPENCODE_RUNNING_INSIDE } from '../scripts/lib/opencode-service.mjs';
 import { claudeAdapter } from '../scripts/lib/adapters/claude.mjs';
 import { cursorAdapter } from '../scripts/lib/adapters/cursor.mjs';
 import { antigravityAdapter } from '../scripts/lib/adapters/antigravity.mjs';
@@ -133,4 +134,15 @@ test('#546: only Skills CLI add/remove or the RTK OpenCode plugin refresh carry 
     for (const argv of c.undo ?? []) assert.ok(skillRun(argv) || rtkOpencodeRun(argv), `${c.desc} undo: ${argv.join(' ')}`);
   }
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('--update defers OpenCode steps whenever OpenCode is open, outside its session too; an unreadable process list still refuses', () => {
+  const up = { agent: 'opencode-v2', tool: 'opencode-v2', desc: 'upgrade opencode-v2 2.2.5 -> 2.2.7', run: [['npm', 'i', '-g', 'opencode-ai@2.2.7']] };
+  const never = () => { throw new Error('no second process list when runningBlocker already answered'); };
+  assert.equal(opencodeDefers(runningBlocker([up], () => ['opencode'], {}), never, {}), true, 'from a terminal');
+  assert.equal(opencodeDefers(runningBlocker([up], () => ['opencode'], { OPENCODE: '1' }), never, { OPENCODE: '1' }), true, 'inside OpenCode');
+  assert.equal(opencodeDefers(null, () => true, {}), true, 'only files to change, OpenCode seen open');
+  assert.equal(opencodeDefers(null, () => false, {}), false);
+  const unreadable = runningBlocker([up], () => { throw new Error('ps failed'); }, {});
+  assert.equal(opencodeDefers(unreadable, never, {}), false);
 });

@@ -47,7 +47,7 @@ Historical OpenCode 1 configuration used `"compaction": { "auto": true, "reserve
 | Playwright | Node.js | `claude mcp add --scope user playwright -- npx -y @playwright/mcp@0.0.87` | `mcp.servers.playwright` |
 | Ponytail | — | `claude plugin marketplace add DietrichGebert/ponytail` then `claude plugin install ponytail@ponytail` | `"plugins": ["@dietrichgebert/ponytail@5.3.3"]`; default mode in `~/.config/ponytail/config.json` (`%APPDATA%\ponytail` on Windows): `{ "defaultMode": "lite" }` |
 | i-have-adhd | — | `claude plugin marketplace add ayghri/i-have-adhd` then `claude plugin install i-have-adhd@i-have-adhd`; `touch ~/.claude/.i-have-adhd-always` | `git clone https://github.com/ayghri/i-have-adhd ~/.config/opencode/vendor/i-have-adhd`, loader `~/.config/opencode/plugins/i-have-adhd.ts`, `touch ~/.config/opencode/.i-have-adhd-always` |
-| Caveman | Node.js | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a claude-code -g -y` | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a opencode -g -y` |
+| Caveman | Node.js | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats ultracave megacave -a claude-code -g -y` | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats ultracave megacave -a opencode -g -y` |
 | DCP | — | not supported (OpenCode 2 only) | `"plugins": ["@tarquinen/opencode-dcp@3.2.2"]` in `opencode.jsonc`, and `~/.config/opencode/dcp.jsonc` with `compress.minContextLimit` at 50% and `compress.maxContextLimit` at 80% of your context window, plus `"autoUpdate": false` |
 | Codeburn | Node.js | `npx -y codeburn@0.9.28 report` when you want a usage report (nothing to configure) | same |
 | lean-update | Node.js | `npx skills@1.10.1 add estebanmr99/lean-agents#v2.8.0 --skill lean-update -a claude-code -g -y` | same with `-a opencode`, plus `~/.config/opencode/commands/lean-update.md` that loads the skill as `/lean-update` |
@@ -70,7 +70,7 @@ Antigravity CLI:
 | RTK | `rtk init -g --agent antigravity` |
 | Context Mode | not supported by Context Mode 2 |
 | Serena, Playwright | `mcpServers` in `~/.gemini/config/mcp_config.json` |
-| Caveman | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats -a antigravity-cli -g -y` |
+| Caveman | `npx skills@1.10.1 add JuliusBrussee/caveman#v5.1.0 --skill caveman caveman-compress caveman-stats ultracave megacave -a antigravity-cli -g -y` |
 
 Add `.serena/` to your global git ignore (`~/.config/git/ignore`).
 

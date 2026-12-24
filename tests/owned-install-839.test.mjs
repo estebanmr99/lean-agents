@@ -1,5 +1,6 @@
 // #839 fix 1: rtk is installed by the package managers lean already uses (brew on macOS, a version-pinned winget manifest
 // on Windows), never by a custom release-archive script; its undo is recorded only when rtk was missing first.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
