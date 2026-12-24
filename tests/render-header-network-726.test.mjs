@@ -1,4 +1,5 @@
 // Regression tests for #726: rules header personal-rules paths (item 18) and "All on" keeping updaters on (item 20).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

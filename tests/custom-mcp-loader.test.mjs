@@ -1,4 +1,5 @@
 // Custom MCP loader: default path, --custom-file, validation and secret redaction (#730). Temp HOME, no real binaries.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

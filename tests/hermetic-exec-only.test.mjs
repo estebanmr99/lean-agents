@@ -3,6 +3,7 @@
 // (spread, `env: process.env`, `env = process.env`, Object.assign, `PATH: process.env.PATH`) or puts process.execPath's
 // folder on PATH fails, and so does one that spawns without importing the helper,
 // whatever the spawn's flags. Such a file takes its env from tests/helpers/hermetic.mjs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

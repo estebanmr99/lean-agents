@@ -1,4 +1,5 @@
 // --doctor reports a rules import in CLAUDE.md that sits outside the lean-agents block, and never edits the file (#722). Temp HOME only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

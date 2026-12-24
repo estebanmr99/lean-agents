@@ -2,6 +2,7 @@
 // a temp `node` that runs this process's own binary, and a temp HOME, npm prefix, npm cache and NVM_DIR. No host Node folder,
 // no host PATH and no host npm prefix, so a step that skips its plan cannot write into the developer's real Node install.
 // `extra` merges last, and its PATH goes in front of the hermetic PATH.
+import './temp-cleanup.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';

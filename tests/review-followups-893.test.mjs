@@ -1,4 +1,5 @@
 // #893: 2.8.0 review follow-ups that need their own proof (the test-env and ownership-fixture items live in their files).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

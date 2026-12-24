@@ -1,5 +1,6 @@
 // setup-doctor ships by default for every agent, pinned to the release tag like lean-update (#781), and the skill
 // text tells v2 agents to run the doctor through the script.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

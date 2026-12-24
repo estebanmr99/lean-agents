@@ -1,6 +1,7 @@
 // An --update run while Claude Code (or Antigravity, Cursor) is open leaves that agent's files and steps in `pending`,
 // applies the rest, and `--update --finish` does the pending part once the agent is closed.
 // LEAN_OPEN_PROCESSES stands in for the process list; POSIX shell stubs (npx); the engine never reaches the network.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

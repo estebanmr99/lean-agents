@@ -1,4 +1,5 @@
 // #636: on Windows a bare name with no PATH match must never reach libuv, which would search the child's cwd first.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

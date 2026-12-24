@@ -1,4 +1,5 @@
 // #526: a repo ignore hides only the marketplace source, and --update keeps a user-edited keepIfChanged value visible.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
