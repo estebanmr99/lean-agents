@@ -1244,8 +1244,9 @@ const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-
 // lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
 const PW_SKILL = `${SKILL} skill for `;
 // #863: an agent-less `skills remove` also reaches the skill folders of agents lean does not install it for. A user's own copy
-// there (VS Code's ~/.copilot/skills, Cursor's ~/.cursor/skills, ~/.codex/skills: the read folders in docs/compatibility.md)
-// keeps the per-agent undo. A link into a copy lean installed is that same copy.
+// there keeps the per-agent undo: ~/.copilot/skills (read by GitHub Copilot and VS Code), ~/.cursor/skills and ~/.codex/skills
+// (read by Cursor), sourced in docs/compatibility.md (2026-12-24). The first two are also Skills CLI 1.11.0 `-g` folders an
+// agent-less remove targets; ~/.codex/skills is not, and is checked only to stay on the safe side. A link into a copy lean installed is that same copy.
 const OTHER_SKILL_DIRS = [['.copilot'], ['.cursor'], ['.codex']];
 const userPwCopy = (home) => {
   const real = (p) => { try { return fs.realpathSync(path.dirname(p)); } catch { return null; } };
