@@ -32,14 +32,28 @@ test('#894: no real-* job runs just because the PR targets main', () => {
   }
 });
 
-// Runs the platform-paths `case` block from ci.yml on a list of changed files, the way the job does.
-function platformFor(files) {
-  const block = CI.match(/\n(\s*case "\$f" in\n[\s\S]*?\n\s*esac)\n/)[1];
-  const script = `platform=false\nfor f in "$@"; do\n${block}\ndone\necho "$platform"`;
-  const r = spawnSync('bash', ['-c', script, 'x', ...files], { encoding: 'utf8', env: ENV });
+// Runs the whole platform-paths step from ci.yml under `bash -e` (as Actions does), with `git` stubbed: it lists
+// `files`, or fails when `files` is null. Returns the `platform` the step writes to $GITHUB_OUTPUT.
+function platformFor(files, event = 'pull_request') {
+  const body = CI.match(/\n\s*id: diff\n\s*run: \|\n((?: {10}.*\n)+)/)[1].replace(/^ {10}/gm, '')
+    .replaceAll('${{ github.event_name }}', event).replaceAll('${{ github.base_ref }}', 'main');
+  const git = files === null ? 'git() { echo "fatal: bad revision" >&2; return 128; }'
+    : 'git() { [ ${#FILES[@]} -eq 0 ] || printf \'%s\\n\' "${FILES[@]}"; }';
+  const out = path.join(root, 'out.txt');
+  fs.writeFileSync(out, '');
+  const r = spawnSync('bash', ['-e', '-c', `FILES=("$@")\n${git}\n${body}`, 'x', ...(files ?? [])],
+    { encoding: 'utf8', env: { ...ENV, GITHUB_OUTPUT: out, RUNNER_TEMP: root } });
   assert.equal(r.status, 0, r.stderr);
-  return r.stdout.trim() === 'true';
+  const m = fs.readFileSync(out, 'utf8').match(/^platform=(true|false)$/m);
+  assert.ok(m, `the step writes platform: ${fs.readFileSync(out, 'utf8')}`);
+  return m[1] === 'true';
 }
+
+test('#894: platform-paths fails closed: a failed git diff, or a push, runs the real-* jobs', { skip: !hasBash }, () => {
+  assert.equal(platformFor(null), true, 'git diff failed');
+  assert.equal(platformFor([]), false, 'an empty diff that succeeded');
+  assert.equal(platformFor(['docs/a.md'], 'push'), true, 'not a PR');
+});
 
 test('#894: platform-paths is false only for docs, true for any other file', { skip: !hasBash }, () => {
   assert.equal(platformFor(['docs/SPEC.md', 'docs/ROADMAP.md']), false, 'the 2.8.0 record PR');

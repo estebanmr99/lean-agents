@@ -45,7 +45,7 @@ jobs:
 
   # On a push or workflow_dispatch every real-* part runs, so `platform` reports true. On a PR `platform` is false only when
   # every changed file is docs (docs/*, changes/*, a top-level *.md); any other file, or the `ci:full` label, runs them (#894).
-  # Fail-safe: a new code path needs no list entry. A release PR bumps package.json, so it always runs. The aggregators need `platform` too: when it reports false, every part
+  # Fail-safe: a new code path needs no list entry, and a git diff that fails runs them too. A release PR bumps package.json, so it always runs. The aggregators need `platform` too: when it reports false, every part
   # and the aggregators are skipped and a required check does not block the PR.
   platform:
     name: platform-paths
@@ -62,15 +62,18 @@ jobs:
         run: |
           platform=true
           if [ "${{ github.event_name }}" = pull_request ]; then
-            platform=false
-            for f in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD"); do
-              case "$f" in
-                docs/*|changes/*) ;;
-                */*) platform=true ;;
-                *.md) ;;
-                *) platform=true ;;
-              esac
-            done
+            # Fail closed: a diff that errors (bad base ref, shallow clone) keeps platform=true.
+            if git diff --name-only "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/changed.txt"; then
+              platform=false
+              while IFS= read -r f; do
+                case "$f" in
+                  docs/*|changes/*) ;;
+                  */*) platform=true ;;
+                  *.md) ;;
+                  *) platform=true ;;
+                esac
+              done < "$RUNNER_TEMP/changed.txt"
+            fi
           fi
           echo "platform=$platform" >> "$GITHUB_OUTPUT"
 
