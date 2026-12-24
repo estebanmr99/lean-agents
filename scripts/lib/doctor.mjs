@@ -169,6 +169,8 @@ function hasClaudePlugin(home, id, reader) {
 // lives in (Claude's record sits on settings.json, the server in ~/.claude.json), so the check maps a record to the agent's files.
 // #897: what --doctor says for a Claude Code MCP server the organization's managed settings refused.
 export const POLICY_NOTE = "blocked by your organization's Claude Code policy; ask your admin to allow it (managed MCP settings: allowedMcpServers or managed servers). lean-agents --update cannot change it";
+// #897: the note for a team server an --update removed (its refresh) before the policy refused adding it back.
+export const policyRemovedNote = (name) => `"${name}" was removed: your organization's Claude Code policy now refuses it, and --update takes a team server out before adding it again. Ask your admin to allow it (managed MCP settings), then run lean-agents --update to restore it`;
 
 export function checkCustomMcp({ home, state, platform, fsx }, add) {
   const reader = fsx?.readFileSync ? fsx : fs;
@@ -208,10 +210,10 @@ export function checkCustomMcp({ home, state, platform, fsx }, add) {
       const missing = gone.length ? [] : files.filter(([file, key]) => !mcpServers(file, key, reader).some((m) => m.name === name));
       const ok = missing.length === 0 && gone.length === 0;
       // #897: Claude Code refused it for the organization's policy, so --update would only be refused again.
-      const policy = agent === 'claude' && (state?.commands ?? []).some((c) => c.customMcp === name && !c.ok && c.blocked === 'policy');
+      const policy = agent === 'claude' && (state?.commands ?? []).find((c) => c.customMcp === name && !c.ok && c.blocked === 'policy');
       add(`${label} mcp ${name}`, ok ? 'ok' : 'note',
         ok ? `team server, in ${files.map(([file]) => rel(file)).join(', ')}`
-          : policy ? POLICY_NOTE
+          : policy ? (policy.removed ? policyRemovedNote(name) : POLICY_NOTE)
           : missing.length ? `declared in ${rel(customMcpFile(home))} but missing from ${rel(missing[0][0])}; run lean-agents --update`
             : `the config file is gone (${rel(gone[0][0])}); run lean-agents --update`);
     }
@@ -524,7 +526,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const now = h?.version && h.owner === 'lean' && h.source === c.harnessSource ? h.version : null;
       if (now) add(c.desc, 'note', `failed in an earlier run; ${c.harness} ${now} is installed now`);
       // #897: a refusal by the organization's Claude Code policy is the admin's to lift; --update cannot change it.
-      else if (!c.ok && c.blocked === 'policy') add(c.desc, 'note', POLICY_NOTE);
+      else if (!c.ok && c.blocked === 'policy') add(c.desc, 'note', c.removed && c.customMcp ? policyRemovedNote(c.customMcp) : POLICY_NOTE);
       else add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
     }
     if (o.tools.includes('i-have-adhd')) {

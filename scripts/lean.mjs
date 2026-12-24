@@ -1124,20 +1124,11 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
-        // A refresh step is a best-effort remove before the add: its failure is reported, never counted.
-        if (c.refresh?.length) {
-          for (const argv of c.refresh) run(argv, { dryRun: false, log: (l) => tail.push(tilde(l, o.home)), env: c.env, json: o.json, codes, logFile, tail });
-          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${codes.every((x) => x === 0) ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
-        }
-        // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
-        // lines are buffered and masked as one block, since a path inside an argv does not end the line.
-        const plain = (l) => { const t = tilde(l, o.home); return console.log(redactText(t, { home: o.home })); };
-        const logBuf = [];
-        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
         // #897: Claude Code refuses `mcp add` with "not allowed by enterprise policy" when the organization's managed settings
         // block it. That is the admin's decision, not a failure: the step is recorded as blocked, never worked around (no direct
         // ~/.claude.json write), and the later Claude MCP adds of this run are skipped. Verbose runs inherit the terminal, so
-        // these steps capture their output there to read the refusal.
+        // these steps capture their output there to read the refusal. A skipped step is skipped before its refresh, so the
+        // team server an earlier run added is not removed for an add that never runs.
         const mcpAdd = policyStep(c);
         if (mcpAdd && claudePolicy) {
           console.log(redactText(`  - ${c.desc}: skipped, Claude Code refused an MCP server for your organization's policy earlier in this run.`, { home: o.home }));
@@ -1148,6 +1139,19 @@ async function install(o) {
           save();
           continue;
         }
+        // A refresh step is a best-effort remove before the add: its failure is reported, never counted.
+        // #897: `removed` is whether it took the old entry out, so a refused add can say the server is gone.
+        let removed = false;
+        if (c.refresh?.length) {
+          for (const argv of c.refresh) run(argv, { dryRun: false, log: (l) => tail.push(tilde(l, o.home)), env: c.env, json: o.json, codes, logFile, tail });
+          removed = codes.every((x) => x === 0);
+          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${removed ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
+        }
+        // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
+        // lines are buffered and masked as one block, since a path inside an argv does not end the line.
+        const plain = (l) => { const t = tilde(l, o.home); return console.log(redactText(t, { home: o.home })); };
+        const logBuf = [];
+        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
         const policyBuf = [];
         const policyCapture = mcpAdd && !logFile && !c.removeCmdDesc ? { capture: (so, se) => { const t = `${so ?? ''}${se ?? ''}`; policyBuf.push(t); for (const l of t.split(/\r?\n/).filter(Boolean)) out(l); } } : {};        const ok = c.run.every((argv, i) => {
           // A plan-carrying step prints one object at the end of its output: keep every line of that step (only the last command's).
@@ -1188,10 +1192,13 @@ async function install(o) {
           blocked++;
           if (logFile && !ui) stepLine(c, false, 'blocked by policy');
           if (ui) ui.result(true, `${c.desc} (blocked by policy)`);
-          console.log(redactText(`  ! ${c.desc}: blocked by your organization's Claude Code policy. Ask your admin to allow it (managed MCP settings); lean-agents does not work around it.`, { home: o.home }));
+          // #897: the refresh already removed the team server, so the refusal leaves it uninstalled: say so, by name.
+          const gone = removed && c.customMcp ? ` The team server "${c.customMcp}" was removed: --update takes it out before adding it again, and the policy now refuses the add. Once your admin allows it, run lean-agents --update to restore it.` : '';
+          console.log(redactText(`  ! ${c.desc}: blocked by your organization's Claude Code policy. Ask your admin to allow it (managed MCP settings); lean-agents does not work around it.${gone}`, { home: o.home }));
           refreshHashes(before);
-          report.push({ desc: c.desc, ok: false, exit: codes.at(-1) ?? null, blocked: 'policy' });
+          report.push({ desc: c.desc, ok: false, exit: codes.at(-1) ?? null, blocked: 'policy', ...(gone && { removed: true }) });
           rec.blocked = 'policy';
+          if (gone) rec.removed = true;
           save();
           continue;
         }
