@@ -1,6 +1,7 @@
 // #876: `skills remove playwright-cli -a github-copilot|cursor|opencode -g` also deletes a copy in that agent's own folder
 // (~/.copilot/skills, ~/.cursor/skills, OpenCode's skills folder) that lean never wrote, and an agent-less remove every agent's. --uninstall, --remove-tools and --remove-agents must not run that
 // undo while the user has a copy there. Every engine run is --home (a temp dir) with a PATH of stubs that only log their argv.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

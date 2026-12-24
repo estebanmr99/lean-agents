@@ -1,5 +1,6 @@
 // #876: `--tools playwright` is the pinned CLI + skill for VS Code Copilot and Cursor too; the MCP server is `playwright-mcp`
 // only, except in `--project` repo files, which run no commands. Adapters and the migration are read directly: no command runs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
