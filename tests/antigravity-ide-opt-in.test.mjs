@@ -1,4 +1,5 @@
 // The Antigravity IDE is opt-in (--antigravity-ide); the default no longer installs the agent platform app either (#1). Temp HOME only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

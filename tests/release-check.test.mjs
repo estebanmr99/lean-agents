@@ -1,4 +1,5 @@
 // scripts/release-check.mjs: the offline release gate passes only on a folded tree whose versions and tags match (#758).
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

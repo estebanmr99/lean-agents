@@ -1,6 +1,7 @@
 // #839 fix 2: state.json owns rtk through the record the engine itself writes (tool, owner, undo, no binary path), and
 // --uninstall/--update act only on that record. Every case here goes through the engine: install -> state.json -> doctor /
 // update / uninstall. rtk is a fake brew-backed stub on PATH; nothing real is installed.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

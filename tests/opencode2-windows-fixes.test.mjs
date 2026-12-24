@@ -1,5 +1,6 @@
 // Step 1 regression tests: OpenCode 2.0 + Windows fixes (direct node.exe for Context Mode, case/slash-insensitive
 // legacy matching, strict --agent validation, Windows instructions dedup, copilot-usage resilience, doctor checks).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

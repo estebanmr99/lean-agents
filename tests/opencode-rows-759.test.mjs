@@ -1,5 +1,6 @@
 // Rows from the 2.4.0 audit (#759) for the OpenCode 2 adapter: dangling meter entries, a duplicate json action
 // fed to fsops.plan, localServer called without a Context Mode client, Windows path shapes, and --APPDATA isolation.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,6 +1,7 @@
 // --update fixes (#700): a moved npx pin needs no prereq step, a tool left as it is keeps its old pin, a removed tool's
 // env key is reverted only while unchanged, an OpenCode value lean wrote is upgraded, and the rtk advice follows the path.
 // Stub npx and claude on PATH; temp HOMEs only.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
