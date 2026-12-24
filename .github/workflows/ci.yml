@@ -219,7 +219,7 @@ jobs:
         run: python3 tests/real-usage-v2.py
       - name: Real Skills CLI install and undo
         if: matrix.group == 'restored'
-        run: bash tests/real-skills-undo.sh claude,opencode-v2
+        run: bash tests/real-skills-undo.sh claude,opencode-v2,vscode-copilot,cursor
       - name: Real lean-update skill, DCP and Ponytail on OpenCode 2
         if: matrix.group == 'restored'
         run: bash tests/real-restored.sh

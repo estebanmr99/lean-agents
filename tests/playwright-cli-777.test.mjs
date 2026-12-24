@@ -710,7 +710,7 @@ test('#777 --remove-agents opencode-v2 keeps Claude Code\'s playwright-cli skill
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and drops -a only when every copy is lean\'s', () => {
+test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and keeps -a for every agent', () => {
   for (const [label, userCopy] of [['user copy', true], ['all lean', false]]) {
     const home = sandbox();
     setHome(home);
@@ -730,7 +730,9 @@ test('#777 --uninstall never removes a playwright-cli skill the user installed f
       assert.equal(r.status, 0, r.stdout + r.stderr);
       const removes = lines(home, 'npx.log').filter((l) => l.includes(`remove ${CLI}`));
       if (userCopy) assert.ok(removes.length > 0 && removes.some((l) => / -a opencode /.test(l)) && removes.every((l) => / -a /.test(l) && !/ -a claude-code /.test(l)), `${label}: only OpenCode's own copy is removed\n${removes.join('\n')}`);
-      else assert.ok(removes.some((l) => !/ -a /.test(l)), `${label}: one agent-less remove also takes the shared .agents/skills copy\n${removes.join('\n')}`);
+      // #876: no agent-less remove (it reaches every agent's folder); the agents with their own folder go first, so OpenCode's
+      // remove, last, takes the shared copy.
+      else assert.ok(removes.some((l) => / -a claude-code /.test(l)) && removes.every((l) => / -a /.test(l)) && / -a opencode /.test(removes.at(-1)), `${label}: one remove per agent, OpenCode's last\n${removes.join('\n')}`);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });
@@ -867,7 +869,7 @@ test('#863 --uninstall runs a CLI undo recorded without --prefix as it was saved
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('#863 --uninstall keeps -a while a playwright-cli copy of the user sits in another agent\'s skill folder', () => {
+test('#863 --uninstall keeps -a, with or without a playwright-cli copy of the user in another agent\'s skill folder (#876)', () => {
   for (const [label, userCopy] of [['user copy in ~/.cursor/skills', true], ['all lean', false]]) {
     const home = sandbox();
     setHome(home);
@@ -885,8 +887,7 @@ test('#863 --uninstall keeps -a while a playwright-cli copy of the user sits in 
       const r = run(home, ['--uninstall'], { exec: true, stub: false });
       assert.equal(r.status, 0, r.stdout + r.stderr);
       const removes = lines(home, 'npx.log').filter((l) => l.includes(`remove ${CLI}`));
-      if (userCopy) assert.ok(removes.length > 0 && removes.every((l) => / -a /.test(l)), `${label}: every remove names its agent\n${removes.join('\n')}`);
-      else assert.ok(removes.some((l) => !/ -a /.test(l)), `${label}: one agent-less remove\n${removes.join('\n')}`);
+      assert.ok(removes.length > 0 && removes.every((l) => / -a /.test(l)), `${label}: every remove names its agent\n${removes.join('\n')}`);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });

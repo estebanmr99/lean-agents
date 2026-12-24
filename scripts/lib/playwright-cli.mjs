@@ -8,6 +8,7 @@ import { classifyToolEdits, revertToolEdits } from './fsops.mjs';
 import { PINS, npmSpec, skillSource, skillsCli } from './pins.mjs';
 import { SKILLS_AGENT } from './lean-team.mjs';
 import { isPlaywrightMcpEntry, mcpEditOwner } from './remove-edits.mjs';
+import { configHome } from './system.mjs';
 
 export const CLI_TOOL = 'playwright-cli';
 export const SKILL = 'playwright-cli';
@@ -39,28 +40,36 @@ const DESC_AGENT = Object.fromEntries(Object.entries(SKILLS_AGENT).map(([a, id])
 export const skillAgent = (c) => c?.agent ?? DESC_AGENT[c?.desc];
 
 // #876: `skills remove <skill> -a <id> -g` (1.11.0, src/commands/remove.ts) also deletes the copy in the agent's own
-// `globalSkillsDir`, whoever wrote it, and an agent-less remove does so for every agent. lean's copy for these ids is the shared
-// ~/.agents/skills one, so a copy in their own folder is the user's (a link into lean's copy is lean's).
-const OWN_DIRS = { 'github-copilot': ['.copilot', 'skills'], cursor: ['.cursor', 'skills'], opencode: ['.config', 'opencode', 'skills'] };
+// `globalSkillsDir`, whoever wrote it, and an agent-less remove does so for every agent, so lean never runs one (pwAgentless).
+// lean's copy for these ids is the shared ~/.agents/skills one, so a copy in their own folder is the user's (a link into lean's
+// copy is lean's). OpenCode's folder follows XDG_CONFIG_HOME, as the CLI's does (the run hands it configHome).
+const OWN_DIRS = { 'github-copilot': (h) => path.join(h, '.copilot', 'skills'), cursor: (h) => path.join(h, '.cursor', 'skills'), opencode: (h) => path.join(configHome(h), 'opencode', 'skills') };
 const realDir = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 const userCopy = (home, id) => {
-  const dir = path.join(home, ...OWN_DIRS[id], SKILL);
+  const dir = path.join(OWN_DIRS[id](home), SKILL);
   try { fs.lstatSync(dir); } catch { return null; }
   const lean = new Set(CLI_AGENTS.map((a) => realDir(path.dirname(skillFile(home, a)))).filter(Boolean));
   return lean.has(realDir(dir)) ? null : dir;
 };
-// The user copies a `skills remove` argv of the playwright-cli skill would delete: its `-a` agent's, or every one without `-a`.
+const pwRemove = (argv) => argv.includes('remove') && argv.includes(SKILL);
+// A playwright-cli `skills remove` with no `-a`: it reaches every agent's folder, so it is never run.
+export const pwAgentless = (argv) => pwRemove(argv) && !argv.includes('-a');
+// The user copy a per-agent playwright-cli `skills remove` argv would delete, in its `-a` agent's own folder.
 export function userCopiesHit(home, argv) {
-  if (!argv.includes('remove') || !argv.includes(SKILL)) return [];
-  const i = argv.indexOf('-a');
-  const ids = i === -1 ? Object.keys(OWN_DIRS) : [argv[i + 1]].filter((id) => OWN_DIRS[id]);
-  return ids.map((id) => userCopy(home, id)).filter(Boolean);
+  if (!pwRemove(argv)) return [];
+  const id = argv[argv.indexOf('-a') + 1];
+  return OWN_DIRS[id] ? [userCopy(home, id)].filter(Boolean) : [];
 }
+// #876: per-agent removes leave the shared ~/.agents/skills copy while an agent with its own folder still holds one (skills
+// 1.11.0, real runs 2026-12-24), so the skill undos for Claude Code and Antigravity run before the shared ones. Every other
+// record keeps its place.
+const ownPw = (c) => c.desc?.startsWith(`${SKILL} skill for `) && skillDir(skillAgent(c))?.[0] !== '.agents';
+export const pwUndoOrder = (list) => [...list.filter(ownPw), ...list.filter((c) => !ownPw(c))];
 
 // #148/#777: the skill folder is ours only if an earlier run recorded it or it was not there before; a folder of the user's own
 // with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
-// time (`-a`), so the undo names that agent only, as lean-team's does (#832). --uninstall and --remove-tools drop the `-a`, and so the
-// shared `~/.agents/skills` copy OpenCode reads, only while no other agent keeps a copy (lean.mjs undoAll).
+// time (`-a`), so the undo names that agent only, as lean-team's does (#832). Every undo keeps the `-a` (#876: an
+// agent-less remove reaches every agent's folder); the shared `~/.agents/skills` copy goes with the last one (pwUndoOrder).
 export function skillCommand({ agent, home, prior = [], tool = 'playwright' }) {
   const desc = `${SKILL} skill for ${SKILLS_AGENT[agent]}`;
   // A copy an earlier run installed for an agent sharing this folder is lean's too (#876: OpenCode, then VS Code).
