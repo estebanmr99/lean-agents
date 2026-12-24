@@ -25,6 +25,10 @@ import { sys32 } from './system.mjs';
 
 export const LIMIT_MS = 24 * 60 * 60 * 1000;
 export const POLL_MS = 30 * 1000;
+// After a --finish that left the same steps pending, the next try with the same agents open waits this long, doubling
+// up to RETRY_MAX_MS (an agent reopened and closed between two polls changes nothing the waiter can see).
+export const RETRY_MS = 10 * 60 * 1000;
+export const RETRY_MAX_MS = 2 * 60 * 60 * 1000;
 export const FINISHER_FILE = 'finisher.json';
 // The only command the waiter runs.
 export const FINISH_ARGS = ['--update', '--finish', '--yes', '--no-finisher'];
@@ -59,6 +63,8 @@ export function stopFinisher(dir, { kill = (pid) => process.kill(pid), ...deps }
   const rec = readJson(file);
   // Checked while the record still exists: once it is gone the waiter may exit before its command line is read.
   const w = rec && ['starting', 'waiting'].includes(rec.status) ? ownWaiter(rec, deps) : null;
+  // A --finish child of the waiter is running now: ending the waiter would not end it, and it could write after the undo.
+  if (w?.live && rec.finishing) return 'busy';
   fs.rmSync(file, { force: true });
   if (!w) return 'none';
   if (w.verified) { try { kill(rec.pid); return 'stopped'; } catch { /* ended meanwhile */ } }
@@ -92,7 +98,7 @@ export function startFinisher({ dir, script, home, node = process.execPath, env 
 
 // The waiter's loop, with every effect passed in so tests drive it without real processes or real time.
 // `token` is the one startFinisher passed; a waiter started by hand (no token) owns a record that has none.
-export async function waitAndFinish({ dir, token, readPending, listProcesses, runFinish, sleep, now = Date.now, limit = LIMIT_MS, poll = POLL_MS, say = console.log }) {
+export async function waitAndFinish({ dir, token, readPending, listProcesses, runFinish, sleep, now = Date.now, limit = LIMIT_MS, poll = POLL_MS, retry = RETRY_MS, say = console.log }) {
   const file = path.join(dir, FINISHER_FILE);
   const start = now();
   const record = (status, extra = {}) => mine() && writeJson(file, { ...(readJson(file) ?? {}), status, pid: process.pid, updatedAt: new Date(now()).toISOString(), ...extra });
@@ -101,6 +107,8 @@ export async function waitAndFinish({ dir, token, readPending, listProcesses, ru
   function mine() { const r = readJson(file); return token ? r?.token === token : !r?.token; }
   const sig = (steps) => JSON.stringify(steps.map((s) => `${s.agent ?? ''}|${s.desc}`).sort());
   let stuck = null; // the open agents when a --finish left the same steps pending: no retry until that set changes
+  let lastRun = 0; // ...or until `backoff` has passed since that run
+  let backoff = retry;
   if (token && !mine()) { say('finisher.json was removed or names another waiter: stopping'); return 'stopped'; }
   record('waiting', { since: readJson(file)?.since ?? new Date(start).toISOString() });
   for (;;) {
@@ -111,10 +119,13 @@ export async function waitAndFinish({ dir, token, readPending, listProcesses, ru
     let open;
     try { open = stillOpen(steps, listProcesses()); } catch (e) { say(`cannot list the running processes (${String(e.message).split('\n')[0]}): waiting`); open = ['unknown']; }
     const openKey = JSON.stringify([...open].sort());
-    if (stuck !== null && openKey !== stuck) { stuck = null; record('waiting', { attention: undefined }); }
-    if (!open.length && stuck === null) {
+    if (stuck !== null && openKey !== stuck) { stuck = null; backoff = retry; record('waiting', { attention: undefined }); }
+    if (!open.length && (stuck === null || now() - lastRun >= backoff)) {
+      lastRun = now();
+      record('waiting', { finishing: true }); // --uninstall refuses while this child may still write files
       say(`${new Date(now()).toISOString()} the agents are closed: running lean-agents ${FINISH_ARGS.join(' ')}`);
       const r = runFinish();
+      record('waiting', { finishing: undefined });
       say(r.output ?? '');
       if (!mine()) { say('finisher.json was removed or names another waiter: stopping'); return 'stopped'; }
       if (r.status !== 0) { say(`--update --finish failed (exit ${r.status})`); record('failed', { exit: r.status }); return 'failed'; }
@@ -122,9 +133,11 @@ export async function waitAndFinish({ dir, token, readPending, listProcesses, ru
       if (!left.length) { record('done'); return 'done'; }
       // The same steps are still pending: an agent was reopened at that moment, or something keeps deferring them. Wait
       // until an agent opens or closes instead of running --finish every poll.
-      if (sig(left) === sig(steps)) {
+      if (sig(left) !== sig(steps)) { stuck = null; backoff = retry; }
+      else {
+        if (stuck !== null) backoff = Math.min(backoff * 2, RETRY_MAX_MS);
         stuck = openKey;
-        say(`--update --finish left the same ${left.length} step(s) pending: waiting until an agent opens or closes`);
+        say(`--update --finish left the same ${left.length} step(s) pending: next try when an agent opens or closes, or in ${Math.round(backoff / 60000)} min`);
         record('waiting', { attention: left.length });
       }
     }

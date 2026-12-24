@@ -1307,6 +1307,7 @@ async function uninstall(o) {
   if (!o.exec && cmds.length) throw new Error('--no-exec cannot undo the commands this install ran; run --uninstall without --no-exec');
   // First, so a background --update --finish cannot run while (or after) this undoes the install.
   const fin = stopFinisher(stateDir(o.home));
+  if (fin === 'busy') throw new Error('a background `lean-agents --update --finish` is running right now; run --uninstall again in a few minutes');
   if (fin === 'stopped') console.log('- stopped the background check that was waiting to run --update --finish');
   if (fin === 'left') console.log('- the background check that was waiting to run --update --finish stops by itself within a minute');
   Object.assign(process.env, childEnv(S.options?.network ?? fromPrivacy(S.options?.privacy) ?? {}));

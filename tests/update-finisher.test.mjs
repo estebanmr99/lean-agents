@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
-import { waitAndFinish, startFinisher, stopFinisher, ownWaiter, stillOpen, finisherRow, FINISHER_FILE, FINISH_ARGS } from '../scripts/lib/finisher.mjs';
+import { waitAndFinish, startFinisher, stopFinisher, ownWaiter, stillOpen, finisherRow, FINISHER_FILE, FINISH_ARGS, RETRY_MS } from '../scripts/lib/finisher.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -55,13 +55,11 @@ test('an agent reopened at the last moment only means another wait', async () =>
     const c = clock();
     let pending = STEP;
     let runs = 0;
-    let lists = 0;
     const result = await waitAndFinish({
       dir, ...c, say: () => {},
       readPending: () => pending,
-      // The first --finish finds Claude Code open again and defers the step once more; it is seen open, then closed, and the
-      // second finishes it.
-      listProcesses: () => (runs === 1 && lists++ === 0 ? ['claude'] : []),
+      listProcesses: () => [],
+      // The first --finish finds Claude Code open again and defers the step once more; the second finishes it.
       runFinish: () => { runs++; if (runs === 2) pending = []; return { status: 0 }; },
     });
     assert.equal(result, 'done');
@@ -289,4 +287,49 @@ test('--uninstall stops a live waiter of ours and removes finisher.json', async 
   assert.equal(fs.existsSync(path.join(dir, FINISHER_FILE)), false);
   await gone;
   assert.equal(child.exitCode === 0 && child.signalCode === null, false, 'it was ended, not left to finish');
+});
+
+test('Claude Code reopened inside a --finish and closed before the next poll: it retries after the backoff, not before', async () => {
+  const dir = tmp();
+  try {
+    const c = clock();
+    const start = c.now();
+    const at = [];
+    let pending = STEP;
+    const result = await waitAndFinish({
+      dir, ...c, poll: 30_000, say: () => {},
+      readPending: () => pending,
+      listProcesses: () => [], // the same open set (none) before and after every --finish
+      // The first two runs defer the step again (Claude Code was open at that moment); the third finishes it.
+      runFinish: () => { at.push(c.now() - start); if (at.length === 3) pending = []; return { status: 0 }; },
+    });
+    assert.equal(result, 'done');
+    assert.equal(at.length, 3);
+    assert.equal(at[0], 0);
+    assert.ok(at[1] >= RETRY_MS && at[1] < RETRY_MS + 30_000, `second run after the backoff, not before (${at[1]} ms)`);
+    assert.ok(at[2] - at[1] >= 2 * RETRY_MS && at[2] - at[1] < 2 * RETRY_MS + 30_000, `the backoff grows (${at[2] - at[1]} ms)`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--uninstall is refused while the waiter runs a --finish, and the record is kept', async () => {
+  const dir = tmp();
+  try {
+    let during;
+    let pending = STEP;
+    const result = await waitAndFinish({
+      dir, ...clock(), say: () => {},
+      readPending: () => pending,
+      listProcesses: () => [],
+      runFinish: () => { during = rec(dir).finishing; pending = []; return { status: 0 }; },
+    });
+    assert.equal(result, 'done');
+    assert.equal(during, true, 'the record says a finish is running while it runs');
+    assert.equal(rec(dir).finishing, undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const dir2 = tmp();
+  try {
+    fs.writeFileSync(path.join(dir2, FINISHER_FILE), JSON.stringify({ status: 'waiting', pid: process.pid, token: 'tok-busy', finishing: true, since: '2026-12-23T00:00:00.000Z' }));
+    assert.equal(stopFinisher(dir2, { cmdline: () => '--wait-finish --finisher-token tok-busy', kill: () => assert.fail('not while it finishes') }), 'busy');
+    assert.equal(fs.existsSync(path.join(dir2, FINISHER_FILE)), true);
+  } finally { fs.rmSync(dir2, { recursive: true, force: true }); }
 });
