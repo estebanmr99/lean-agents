@@ -38,6 +38,25 @@ const DESC_AGENT = Object.fromEntries(Object.entries(SKILLS_AGENT).map(([a, id])
 // The agent a skill record is for: its `agent`, or the one its desc names.
 export const skillAgent = (c) => c?.agent ?? DESC_AGENT[c?.desc];
 
+// #876: `skills remove <skill> -a <id> -g` (1.11.0, src/commands/remove.ts) also deletes the copy in the agent's own
+// `globalSkillsDir`, whoever wrote it, and an agent-less remove does so for every agent. lean's copy for these ids is the shared
+// ~/.agents/skills one, so a copy in their own folder is the user's (a link into lean's copy is lean's).
+const OWN_DIRS = { 'github-copilot': ['.copilot', 'skills'], cursor: ['.cursor', 'skills'], opencode: ['.config', 'opencode', 'skills'] };
+const realDir = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+const userCopy = (home, id) => {
+  const dir = path.join(home, ...OWN_DIRS[id], SKILL);
+  try { fs.lstatSync(dir); } catch { return null; }
+  const lean = new Set(CLI_AGENTS.map((a) => realDir(path.dirname(skillFile(home, a)))).filter(Boolean));
+  return lean.has(realDir(dir)) ? null : dir;
+};
+// The user copies a `skills remove` argv of the playwright-cli skill would delete: its `-a` agent's, or every one without `-a`.
+export function userCopiesHit(home, argv) {
+  if (!argv.includes('remove') || !argv.includes(SKILL)) return [];
+  const i = argv.indexOf('-a');
+  const ids = i === -1 ? Object.keys(OWN_DIRS) : [argv[i + 1]].filter((id) => OWN_DIRS[id]);
+  return ids.map((id) => userCopy(home, id)).filter(Boolean);
+}
+
 // #148/#777: the skill folder is ours only if an earlier run recorded it or it was not there before; a folder of the user's own
 // with that name is kept and reported, never overwritten or removed. The Skills CLI writes and removes one agent's copy at a
 // time (`-a`), so the undo names that agent only, as lean-team's does (#832). --uninstall and --remove-tools drop the `-a`, and so the

@@ -37,7 +37,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent, userCopiesHit } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -1240,13 +1240,23 @@ const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-
 const PW_SKILL = `${SKILL} skill for `;
 const undoAll = (home) => (c, _, all) => {
   // #876: OpenCode, VS Code and Cursor share one folder, so a record for any of them covers the others' copy.
-  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a)));
+  // A user copy an agent-less remove would also delete (keepsUserPw) keeps -a, so only the undo that reaches it is held back.
+  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a)))
+    && !userCopiesHit(home, ['remove', SKILL]).length;
   if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
     return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
   });
   return { ...c, undo };
+};
+// #876: one rule for --uninstall, --remove-tools and --remove-agents. A playwright-cli `skills remove` that would also delete
+// a copy of the user's (playwright-cli.mjs userCopiesHit) is not run; lean's ~/.agents/skills copy for that agent stays too.
+// True when the argv is held back.
+const keepsUserPw = (argv, home) => {
+  const hit = userCopiesHit(home, argv);
+  for (const p of hit) console.log(`  kept your ${SKILL} copy in ${tilde(p, home)}: the Skills CLI would delete it too, so lean's copy in ${tilde(path.dirname(skillFile(home, 'vscode-copilot')), home)} was left as well. Remove that one by hand if you no longer want it.`);
+  return hit.length > 0;
 };
 
 // #839: an owned tool's install (brew, winget, npm) is undone only while state.json says lean-agents installed it: its
@@ -1280,7 +1290,7 @@ async function uninstall(o) {
     for (const argv of c.undo) {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) continue;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) continue;
       if (run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
       else bad.push(argv);
     }
@@ -1457,7 +1467,7 @@ async function removeTools(o) {
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) return true;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) return true;
       const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
@@ -1600,7 +1610,7 @@ async function removeAgents(o) {
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv);
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) return true;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) return true;
       const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
