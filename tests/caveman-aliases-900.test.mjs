@@ -1,5 +1,6 @@
 // #900: the caveman skill sends `/caveman ultra` and `/caveman wenyan` to the ultracave and megacave skills,
 // so every harness installs and undoes those two next to caveman, caveman-compress and caveman-stats.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,10 +29,11 @@ test('the caveman skill list carries the alias targets', () => {
 
 test('every harness plans ultracave and megacave with caveman (#900)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
+  const root = tempRoot();
   try {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--yes', '--no-exec',
       '--agents', AGENTS.join(','), '--tools', 'caveman', '--lang', 'en'],
-    { encoding: 'utf8', env: hermeticEnv(tempRoot(), { LEAN_AGENTS_NODE: TOOL_NODE }) });
+    { encoding: 'utf8', env: hermeticEnv(root, { LEAN_AGENTS_NODE: TOOL_NODE }) });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     const adds = r.stdout.split('\n').filter((l) => /skills@\S+ add \S*caveman/.test(l));
     for (const id of ['claude-code', 'opencode', 'antigravity-cli', 'cursor', 'github-copilot']) {
@@ -41,6 +43,7 @@ test('every harness plans ultracave and megacave with caveman (#900)', () => {
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
