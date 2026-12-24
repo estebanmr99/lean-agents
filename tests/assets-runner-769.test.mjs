@@ -1,6 +1,7 @@
 // #769: the demo GIF render was cancelled because GitHub could not get it a macOS arm64 runner within 15 minutes.
 // The job keeps macOS (the tapes show the macOS plan); a repository variable can move it to the x64 macOS runner, and a
 // newer push replaces an older render.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
