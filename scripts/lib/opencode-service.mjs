@@ -67,3 +67,7 @@ export function runningBlocker(commands, list = listProcesses, env = process.env
   try { names = list(); } catch (e) { return `cannot list the running processes (${String(e.message).split('\n')[0]}): not safe to update OpenCode; close it, then run this again`; }
   return opencodeRunning(names) ? opencodeRunningText(env) : null;
 }
+// --update defers OpenCode's steps when OpenCode is open, inside this session or in another window. `blocker` is
+// runningBlocker's answer; `saw` lists the processes when no step needed that. A process list that cannot be read
+// (runningBlocker's other text) is not "open": that run is still refused.
+export const opencodeDefers = (blocker, saw, env = process.env) => (blocker ? blocker === opencodeRunningText(env) : saw());
