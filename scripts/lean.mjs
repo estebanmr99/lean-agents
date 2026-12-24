@@ -37,7 +37,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent, userCopiesHit } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -1243,28 +1243,28 @@ const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-
 // #777: the playwright-cli skill drops -a too, but only while every agent's copy on disk is one this run undoes: a copy
 // lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
 const PW_SKILL = `${SKILL} skill for `;
-// #863: an agent-less `skills remove` also reaches the skill folders of agents lean does not install it for. A user's own copy
-// there keeps the per-agent undo: ~/.copilot/skills (read by GitHub Copilot and VS Code), ~/.cursor/skills and ~/.codex/skills
-// (read by Cursor), sourced in docs/compatibility.md (2026-12-24). The first two are also Skills CLI 1.11.0 `-g` folders an
-// agent-less remove targets; ~/.codex/skills is not, and is checked only to stay on the safe side. A link into a copy lean installed is that same copy.
-const OTHER_SKILL_DIRS = [['.copilot'], ['.cursor'], ['.codex']];
-const userPwCopy = (home) => {
-  const real = (p) => { try { return fs.realpathSync(path.dirname(p)); } catch { return null; } };
-  const lean = new Set(CLI_AGENTS.map((a) => real(skillFile(home, a))).filter(Boolean));
-  return OTHER_SKILL_DIRS.some((d) => {
-    const file = path.join(home, ...d, 'skills', SKILL, 'SKILL.md');
-    return fs.existsSync(file) && !lean.has(real(file));
-  });
-};
+// #863: an agent-less `skills remove` also reaches the skill folders of agents lean does not install it for, and a per-agent
+// one the agent's own folder (#876). A user's copy there keeps the per-agent undo, and that undo is held back (keepsUserPw).
+// The folders and their sources: playwright-cli.mjs userCopiesHit and docs/compatibility.md (2026-12-24).
 const undoAll = (home) => (c, _, all) => {
   // #876: OpenCode, VS Code and Cursor share one folder, so a record for any of them covers the others' copy.
-  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a))) && !userPwCopy(home);
+  // A user copy an agent-less remove would also delete (keepsUserPw) keeps -a, so only the undo that reaches it is held back.
+  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.desc?.startsWith(PW_SKILL) && (skillAgent(x) === a || sharesSkill(skillAgent(x), a))) || !fs.existsSync(skillFile(home, a)))
+    && !userCopiesHit(home, ['remove', SKILL]).length;
   if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
     return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
   });
   return { ...c, undo };
+};
+// #876: one rule for --uninstall, --remove-tools and --remove-agents. A playwright-cli `skills remove` that would also delete
+// a copy of the user's (playwright-cli.mjs userCopiesHit) is not run; lean's ~/.agents/skills copy for that agent stays too.
+// True when the argv is held back.
+const keepsUserPw = (argv, home) => {
+  const hit = userCopiesHit(home, argv);
+  for (const p of hit) console.log(`  kept your ${SKILL} copy in ${tilde(p, home)}: the Skills CLI would delete it too, so lean's copy in ${tilde(path.dirname(skillFile(home, 'vscode-copilot')), home)} was left as well. Remove that one by hand if you no longer want it.`);
+  return hit.length > 0;
 };
 
 // #839: an owned tool's install (brew, winget, npm) is undone only while state.json says lean-agents installed it: its
@@ -1298,7 +1298,7 @@ async function uninstall(o) {
     for (const argv of c.undo) {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) continue;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) continue;
       if (run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
       else bad.push(argv);
     }
@@ -1477,7 +1477,7 @@ async function removeTools(o) {
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) return true;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) return true;
       const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
@@ -1620,7 +1620,7 @@ async function removeAgents(o) {
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv);
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) return true;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) return true;
       const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
