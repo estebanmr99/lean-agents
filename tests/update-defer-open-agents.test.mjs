@@ -10,7 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
-import { openAgents, touchesAgent, inAgentConfig, agentNames } from '../scripts/lib/open-agents.mjs';
+import { openAgents, touchesAgent, inAgentConfig, agentNames, holdBack, locksOpenFiles } from '../scripts/lib/open-agents.mjs';
+import { touchesOpenCode } from '../scripts/lib/opencode-service.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LEAN = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -22,14 +23,16 @@ function fixture() {
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   let procs = '';
+  let platform = 'win32';
   const setPs = (names) => { procs = names.join(','); };
+  const setPlatform = (p) => { platform = p; };
   for (const name of ['npx', 'git', 'claude']) fs.writeFileSync(path.join(bin, name), OK, { mode: 0o755 });
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
   const env = hermeticEnv(home, { PATH: bin, LEAN_AGENTS_NODE: TOOL_NODE });
-  const lean = (args) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', env: { ...env, LEAN_OPEN_PROCESSES: procs }, input: '' });
+  const lean = (args) => spawnSync(process.execPath, [LEAN, '--home', home, ...args], { encoding: 'utf8', env: { ...env, LEAN_OPEN_PROCESSES: procs, LEAN_PLATFORM: platform }, input: '' });
   const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
-  return { dir, home, lean, setPs, state: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')) };
+  return { dir, home, lean, setPs, setPlatform, state: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')) };
 }
 
 const INSTALL = ['--yes', '--agents', 'claude,cursor', '--no-core', '--tools', 'caveman', '--lang', 'en', '--profile', 'none', '--no-exec'];
@@ -51,6 +54,70 @@ test('a skill copy is not held back; the agent CLI and its config files are', ()
   assert.equal(inAgentConfig(path.join(home, '.claude.json'), 'claude', home), true);
   assert.equal(inAgentConfig(path.join(home, '.claude-other', 'x'), 'claude', home), false);
   assert.equal(agentNames(['claude', 'cursor', 'claude']), 'Claude Code and Cursor');
+});
+
+// A plan with one step and one config file per agent, as holdBack sees it.
+function samplePlan(home) {
+  const commands = [
+    { tool: 'caveman', agent: 'claude', desc: 'claude plugin install caveman', run: [['claude', 'plugin', 'install', 'caveman']] },
+    { tool: 'rtk', agent: 'opencode-v2', desc: 'RTK plugin for OpenCode', run: [['rtk', 'init', '-g', '--opencode']] },
+    { tool: 'caveman', agent: 'cursor', desc: 'cursor skill', run: [['npx', 'skills', 'add']] },
+  ];
+  const planned = [
+    { path: path.join(home, '.claude', 'CLAUDE.md'), status: 'update' },
+    { path: path.join(home, '.config', 'opencode', 'AGENTS.md'), status: 'update' },
+    { path: path.join(home, '.cursor', 'rules', 'lean.mdc'), status: 'update' },
+  ];
+  return { commands, planned, home, ocDir: path.join(home, '.config', 'opencode') + path.sep, touches: touchesOpenCode };
+}
+const agentsOf = (held) => [...new Set(held.map((d) => d.agent))].sort();
+
+test('only Windows locks open files: Claude Code open holds its steps back on win32, not on darwin or linux', () => {
+  assert.equal(locksOpenFiles('win32'), true);
+  assert.equal(locksOpenFiles('darwin'), false);
+  const home = path.join(os.tmpdir(), 'h');
+  const win = samplePlan(home);
+  const held = holdBack({ ...win, open: ['claude'], platform: 'win32' });
+  assert.deepEqual(agentsOf(held), ['claude']);
+  assert.equal(held.length, 2, 'the claude CLI step and ~/.claude/CLAUDE.md');
+  assert.equal(win.commands.length, 2);
+  assert.equal(win.planned.length, 2);
+  for (const platform of ['darwin', 'linux']) {
+    const mac = samplePlan(home);
+    assert.deepEqual(holdBack({ ...mac, open: ['claude', 'cursor'], platform }), []);
+    assert.equal(mac.commands.length, 3);
+    assert.equal(mac.planned.length, 3);
+  }
+});
+
+test('OpenCode open holds back only its own steps on every OS, the rest stays planned', () => {
+  const home = path.join(os.tmpdir(), 'h');
+  for (const platform of ['win32', 'darwin']) {
+    const p = samplePlan(home);
+    const held = holdBack({ ...p, open: ['opencode-v2'], platform });
+    assert.deepEqual(agentsOf(held), ['opencode-v2']);
+    assert.deepEqual(held.map((d) => d.desc).sort(), ['RTK plugin for OpenCode', 'update ~/.config/opencode/AGENTS.md']);
+    assert.deepEqual(p.commands.map((c) => c.agent), ['claude', 'cursor']);
+    assert.equal(p.planned.some((f) => f.path.includes('opencode')), false);
+  }
+});
+
+test('on macOS an open Claude Code holds nothing back: --update applies its files', posix, () => {
+  const f = fixture();
+  try {
+    assert.equal(f.lean(INSTALL).status, 0);
+    const claudeRules = path.join(f.home, '.claude', 'agents', 'debug.md');
+    fs.writeFileSync(claudeRules, STALE);
+    f.setPs(['/usr/local/bin/claude']);
+    f.setPlatform('darwin');
+    const r = f.lean(['--update', '--yes']);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.notEqual(fs.readFileSync(claudeRules, 'utf8'), STALE);
+    assert.doesNotMatch(r.stdout, /deferred \(/);
+    assert.equal(f.state().pending, undefined);
+  } finally {
+    fs.rmSync(f.dir, { recursive: true, force: true });
+  }
 });
 
 test('with Claude Code open, --update leaves its files pending and updates Cursor; --finish does the rest', posix, () => {
