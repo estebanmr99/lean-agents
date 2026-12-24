@@ -1,0 +1,2576 @@
+
+> lean-agents@2.8.0 test
+> node scripts/run-tests.mjs
+
+✔ adhdSkillFiles finds the skills 1.7 layout (6.4772ms)
+✔ adhdSkillFiles finds the skills 1.8 Antigravity layout (23.5302ms)
+✔ adhdSkillFiles returns every layout that exists (38.3577ms)
+✔ i-have-adhd changes are backed up and restored byte-for-byte (1270.4164ms)
+✔ i-have-adhd undo preserves a skill file edited after install (906.8585ms)
+✔ i-have-adhd does not change a pre-existing false setting (1233.7425ms)
+✔ legacy i-have-adhd undo restores the upstream default without a journal (468.3755ms)
+✔ i-have-adhd reports a missing invocation field without changing the skill (439.5053ms)
+﹣ i-have-adhd keeps the config directory permissions unchanged (0.1983ms) # SKIP
+﹣ i-have-adhd refuses a dangling journal symlink before changing the skill (0.2433ms) # SKIP
+✔ i-have-adhd skips an old cached skill copy without the managed field (687.404ms)
+﹣ i-have-adhd keeps its journal when an installed skill path becomes a symlink (0.1237ms) # SKIP
+✔ agy candidates: install.sh folder on POSIX, install.ps1 and #211 folders on Windows (2.3138ms)
+﹣ a fake agy outside PATH is found and its version read; absent is missing (0.2227ms) # POSIX shell script fake
+✔ an unmarked user skill with a managed name is neither installed over nor removed on undo (30.0007ms)
+✔ a skill recorded in state.json from an earlier run stays managed (34.8754ms)
+✔ opts.prior unset keeps an unmarked caveman folder out of run and undo; prior set installs and removes it (3.6999ms)
+✔ IDE on macOS: brew installs the antigravity-ide cask, with an uninstall undo (592.9845ms)
+✔ IDE on Windows: winget installs Google.AntigravityIDE at user scope, with an uninstall undo (794.7902ms)
+✔ default: neither the IDE nor the agent platform app is planned on macOS or Windows (1137.6055ms)
+✔ dry run: default plan has no IDE line; --antigravity-ide is accepted (6598.3616ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ footprint: empty HOME finds nothing, seeded HOME finds folders and the extension (33.9279ms)
+✔ doctor: no row without config; config alone is never ok (#466) (13834.4976ms)
+✔ doctor: ok when the app is installed (macOS app folder, Windows winget) (15207.3085ms)
+✔ doctor lists the Antigravity proxy and CA variables as set or not set, never values (1249.9006ms)
+✔ generateChart contains bar pairs and footer (24.9075ms)
+✔ checkQuotaError detects 402 and provider.quota (2.2964ms)
+✔ checkQuotaError detects a BYOK spend cap (provider.auth 403, reason in the body) (0.4665ms)
+✔ checkQuotaError ignores quota text and 403s outside error events (0.2222ms)
+✔ isEmptyErrorRun: zero tokens plus an error event, even after step_start (0.2445ms)
+✔ getStats on known arrays (0.3265ms)
+✔ parseTokenUsage extracts tokens from OpenCode 2 JSON format, counts turns, and splits cache (1.2565ms)
+✔ priceUsage calculates priced cost correctly and defaults missing keys to 0 (0.2009ms)
+▶ bench-savings budget guards
+  ✔ fails when estimated runs exceed max-runs (419.555ms)
+✔ bench-savings budget guards (421.7159ms)
+✔ bench-savings env forwarding (0.2924ms)
+✔ bench-savings dry-run prints plan and exits 0 (721.94ms)
+✔ bench-savings --run without --model fails (445.9305ms)
+✔ doctor Active setup row content and summary line (1561.2511ms)
+✔ keySpend adds credit and BYOK usage and fails closed (0.9937ms)
+✔ redactKey removes every copy of the key (0.297ms)
+✔ failureReason names the failing check with the last error line, redacted and capped at 200 chars (27.311ms)
+✔ written artifacts drop a base64 copy of the key (56.9015ms)
+✔ written artifacts drop base64, base64 of key+newline, base64url and hex copies of the key (30.8409ms)
+✔ budget floor stops on summed session cost when the key spend stays flat (13.3583ms)
+✔ bench-savings reports n/a for a run with no step-finish cost (0.7881ms)
+✔ parseTokenUsage reads step_finish with a nested part and cache object (0.1977ms)
+✔ finalText keeps assistant text and drops tool output (0.1908ms)
+✔ lastText returns the final answer, not the narration before tool calls (11.3333ms)
+✔ lastText is empty with no text and skips a trailing whitespace-only event (0.3027ms)
+✔ bench-savings variant and task parsing (4396.2313ms)
+✔ renderResultsMarkdown variants table and overhead, and prices (0.6145ms)
+✔ bench-savings --long and --tasks conflict (348.0727ms)
+✔ bench-savings task9 check function (16685.6126ms)
+✔ bench-savings task10 check function (5167.3596ms)
+✔ bench-savings task11 check function (2356.5044ms)
+✔ bench-savings task12 check requires four features and their tests (2830.4459ms)
+✔ bench-savings checkEnv has no OPENROUTER_API_KEY even when it is set (0.2868ms)
+✔ bench-savings fixture generation is deterministic and task9 is large (570.7152ms)
+✔ rules-full keeps every term and placeholder from core/AGENTS.md (1.1843ms)
+✔ complianceChecks grades only the checks each task asks for (14.7513ms)
+✔ summarizeCompliance counts only applicable checks per variant (0.3846ms)
+✔ abVerdict needs task parity, 2 more check passes, and at most 10% more tokens (0.4008ms)
+✔ rules-ab preset freezes its inputs and clamps the USD cap to 2 (3084.12ms)
+✔ nextStop stops on the token cap, then the USD cap, and is null under both (0.2722ms)
+✔ partialFields writes true with a reason, and false with no reason, when complete (0.1614ms)
+✔ token cap accumulates fake usage through the exported stop decision (0.2039ms)
+✔ lean-full setup replaces the installed rules with bench/rules-full.md (1890.8052ms)
+✔ lean-full setup ignores an inherited XDG_CONFIG_HOME and COPILOT_HOME (1457.4427ms)
+✔ lean-full setup fails clearly when the adapter config is missing (429.7416ms)
+✔ promptTokens counts uncached input plus cache read and write (0.1996ms)
+✔ A/B verdict ignores cache split when prompt totals match (0.9723ms)
+✔ 2026-11-29 results.json A/B prompt-token delta is +2% to +6% (7.9142ms)
+✔ 2026-11-29 results.json A/B separator row has one cell per header cell (1.1067ms)
+✔ per-task table and lean-vs-baseline use prompt tokens, not uncached input (0.3739ms)
+✔ jobCheckNames reads job keys, names and matrix values (3.0989ms)
+✔ jobCheckNames keeps a matrix name without interpolation, the GitHub suffix, and ignores blanks and comments (1.5383ms)
+✔ jobCheckNames reads only the jobs: section, so trigger keys are not jobs (0.1675ms)
+✔ branch-protection.md lists exactly the live required checks (0.4987ms)
+✔ branch-protection.md: every required check is a job name in ci.yml or secret-scan.yml (20.647ms)
+✔ branch-protection.md has no stale check list or filters (0.3557ms)
+﹣ Assert-FileSha256: a matching hash passes, a mismatch and a missing file fail (the ci-downloads.json entries) (0.1065ms) # pwsh not on PATH
+✔ folds fragments from two sections into one dated block below Unreleased (141.624ms)
+✔ deletes the fragments and keeps changes/README.md (106.4273ms)
+✔ a second run is a no-op (81.1873ms)
+✔ an empty changes/ fails with a clear error and a nonzero exit (587.0681ms)
+✔ rejects an unknown section instead of writing it (53.6319ms)
+✔ folds a CRLF fragment (76.8617ms)
+✔ folds a fragment without a trailing newline (47.6423ms)
+✔ refuses non-blank lines left under Unreleased and changes nothing (448.6793ms)
+✔ rejects a malformed version (369.5869ms)
+﹣ rejects a symlinked fragment (29.8206ms) # symlink creation needs Developer Mode or admin on Windows
+✔ --check accepts valid fragments, writes nothing and never touches CHANGELOG.md (545.7259ms)
+✔ --check rejects a table fragment, names the file and writes nothing (552.0845ms)
+✔ --check reports every bad fragment, not only the first (510.4766ms)
+✔ --check on this repo passes (484.0368ms)
+✔ check-claims: every ✅ with evidence passes (10.9318ms)
+✔ check-claims: a ✅ without an evidence row fails and names the cell (3.2272ms)
+✔ check-claims: an evidence test file that does not exist fails (0.7064ms)
+✔ check-claims: an unknown ci job id fails (0.3967ms)
+✔ check-claims: README and README.es.md disagreeing on a cell fails (0.3347ms)
+✔ check-claims: the localised ES headers map to the same columns (0.377ms)
+✔ check-claims: parseJobIds reads top-level job keys only (0.2086ms)
+✔ check-claims: an evidence ref that is a directory, escapes tests/ or is absolute fails (28.7797ms)
+✔ check-claims: .sh and .ps1 runners inside tests/ count as evidence (0.366ms)
+✔ check-claims: parseEvidence stops at the first line after the rows and at any heading (20.0081ms)
+✔ check-claims: the real evidence table has exactly one row per ✅ cell (round 2) (14.1007ms)
+✔ check-claims: an agent row only in README.es.md fails (0.4392ms)
+✔ check-claims: the real docs cite only evidence that exercises that agent (round 1 review) (14.4403ms)
+✖ check-claims: the real repository passes, and a mutated copy fails (119.3126ms)
+✔ check-claims: the default existence check rejects a directory and accepts a real file (0.5334ms)
+✔ check-claims: the real repository passes (379.9819ms)
+✔ check-script: every tool present runs every step in order (31.6578ms)
+✔ check-script: without shellcheck the step is skipped with a note (0.3055ms)
+✔ check-script: without bash check-private is skipped with a note (15.4194ms)
+✔ check-script: on win32 check-private is skipped with a note even when bash exists (WSL) (1.0743ms)
+✔ check-script: with neither bash nor shellcheck the node steps still run (0.2272ms)
+✔ check-script: a tool whose probe exits non-zero is not available (0.7637ms)
+✔ check-script: shellcheck gets the expanded list of shell files, no globs left (17.0837ms)
+✔ check-script: the gate runs check-claims and the #815 tests with node, no shell (0.2846ms)
+✔ check-stale: a marker on a plain docs line fails with file:line, no git repo involved (5.8022ms)
+✔ check-stale: the same marker with "removed in 2.0.0" passes (0.4459ms)
+✔ check-stale: the allow words are words, not prefixes (0.2351ms)
+✔ check-stale: a CHANGELOG.md or tests/ hit passes, and a path join is not GSD (0.5308ms)
+✔ check-stale: markers are whole words, so a model id, a path or an author never hits (0.2837ms)
+✔ check-stale: every marker is found and each ALLOW entry names a file with a reason (0.8785ms)
+✔ check-stale: the real repo passes (496.6485ms)
+✔ check-stale: the script exits 0 on this repo and names file:line of a new hit (in a temp git repo) (3489.3714ms)
+✔ check-stale: a tracked file deleted but not staged is skipped, not an error (#837) (627.2872ms)
+✔ check-stale: no git repository is an error, not a pass (475.0672ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR, HOMEBREW_GITHUB_API_TOKEN, npm_config__authToken
+lean-agents: not passed to child processes (unsafe or carries a credential): UV_INDEX_X_PASSWORD
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS_TOKEN
+lean-agents: not passed to child processes (unsafe or carries a credential): NODE_OPTIONS
+lean-agents: not passed to child processes (unsafe or carries a credential): NODE_PATH
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_CONFIG_COUNT
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_CONFIG_VALUE_0
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_SSH_COMMAND
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_PROXY_COMMAND
+lean-agents: not passed to child processes (unsafe or carries a credential): npm_config_//registry.example/:_authToken
+lean-agents: not passed to child processes (unsafe or carries a credential): NPM_CONFIG__AUTH
+lean-agents: not passed to child processes (unsafe or carries a credential): NPM_CONFIG_REGISTRY
+lean-agents: not passed to child processes (unsafe or carries a credential): NPM_CONFIG_USERCONFIG
+lean-agents: not passed to child processes (unsafe or carries a credential): NPM_CONFIG_FOO
+lean-agents: not passed to child processes (unsafe or carries a credential): git_config_value_0
+lean-agents: not passed to child processes (unsafe or carries a credential): node_options
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_EXEC_PATH
+lean-agents: not passed to child processes (unsafe or carries a credential): NPM_CONFIG_SCRIPT_SHELL
+lean-agents: not passed to child processes (unsafe or carries a credential): UV_INDEX_URL
+✔ quiet: secrets stay behind, proxy, CA and strict-privacy vars get through (355.4749ms)
+✔ run: the allowlist applies even without a per-command env (352.3208ms)
+✔ allowedEnv: names match case-insensitively; Windows names only on win32 (1.3693ms)
+✔ allowedEnv keeps git identity and curl/pip CA vars (0.308ms)
+✔ allowedEnv: one key per name, whatever the case (0.2842ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.9178ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.2154ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.1846ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.2097ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.2556ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.1768ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.138ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.1843ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.1984ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.1541ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.1416ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.0951ms)
+✔ allowedEnv #163: NODE_OPTIONS is kept (0.0842ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.2533ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.1555ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.1089ms)
+✔ allowedEnv #163: NODE_OPTIONS is dropped (0.0839ms)
+✔ allowedEnv #163: NODE_PATH is dropped (0.2836ms)
+✔ allowedEnv #163: GIT_CONFIG_COUNT is dropped (0.1607ms)
+✔ allowedEnv #163: GIT_CONFIG_VALUE_0 is dropped (0.1525ms)
+✔ allowedEnv #163: GIT_ASKPASS is dropped (0.1021ms)
+✔ allowedEnv #163: GIT_SSH_COMMAND is dropped (0.1313ms)
+✔ allowedEnv #163: GIT_PROXY_COMMAND is dropped (0.2984ms)
+✔ allowedEnv #163: npm_config_//registry.example/:_authToken is dropped (0.2519ms)
+✔ allowedEnv #163: NPM_CONFIG__AUTH is dropped (0.1406ms)
+✔ allowedEnv #163: NPM_CONFIG_REGISTRY is dropped (0.1137ms)
+✔ allowedEnv #163: NPM_CONFIG_USERCONFIG is dropped (0.1116ms)
+✔ allowedEnv #163: NPM_CONFIG_FOO is dropped (0.1501ms)
+✔ allowedEnv #163: git_config_value_0 is dropped (0.2386ms)
+✔ allowedEnv #163: node_options is dropped (0.1421ms)
+✔ allowedEnv #163: GIT_EXEC_PATH is dropped (0.139ms)
+✔ allowedEnv #163: GIT_EDITOR is dropped (0.1415ms)
+✔ allowedEnv #163: NPM_CONFIG_SCRIPT_SHELL is dropped (0.1698ms)
+✔ allowedEnv #163: UV_INDEX_URL is dropped (0.1252ms)
+✔ allowedEnv #163: UV_INDEX_URL is dropped (0.0811ms)
+✔ allowedEnv #163: PATH is kept (0.0841ms)
+✔ allowedEnv #163: GIT_TERMINAL_PROMPT is kept (0.0858ms)
+✔ allowedEnv #163: GIT_SSL_CAINFO is kept (0.1236ms)
+✔ allowedEnv #163: NODE_EXTRA_CA_CERTS is kept (0.1917ms)
+✔ allowedEnv #163: NODE_USE_SYSTEM_CA is kept (0.0939ms)
+✔ allowedEnv #163: NPM_CONFIG_PREFIX is kept (0.1445ms)
+✔ allowedEnv #163: NPM_CONFIG_CACHE is kept (0.08ms)
+✔ allowedEnv #163: NPM_CONFIG_REGISTRY is kept (0.0656ms)
+✔ allowedEnv #163: NVM_DIR is kept (1.3061ms)
+✔ allowedEnv #163: XDG_CONFIG_HOME is kept (0.0923ms)
+✔ allowedEnv #163: HTTPS_PROXY is kept (0.0672ms)
+✔ allowedEnv #163: https_proxy is kept (0.0785ms)
+✔ allowedEnv #163: HTTPS_PROXY is kept (0.0695ms)
+✔ allowedEnv: dropped variables are reported by name, never by value (#235) (0.275ms)
+✔ allowedEnv warns once per name on stderr, and resetDropWarnings starts over (0.3823ms)
+✔ an import above the block is a note naming its line (1401.8193ms)
+✔ only the import inside the block: no row (1370.8145ms)
+✔ absolute path, CRLF, and an import below the block (1057.8689ms)
+✔ Windows: backslashes and another case match (930.2114ms)
+✔ the clean-slate pin rides along with every install, from the setup-doctor pin (1.2062ms)
+﹣ --no-exec plans one clean-slate step per agent and --uninstall plans its removal (0.579ms) # POSIX-only stub
+﹣ --doctor --json prints one parseable document with rows and the state-owned items (0.4217ms) # POSIX-only stub
+﹣ --doctor --json redacts every owned field, not just run (0.3361ms) # POSIX-only stub
+﹣ an upgraded record for the same path lands in files or edits once, never both (8.7344ms) # POSIX-only stub
+✔ the skill names all five phases, the never-touch list and --doctor --json (0.9457ms)
+﹣ --doctor --json carries no absolute home path in any string, details included (0.2694ms) # POSIX-only stub
+Kept your existing Context Mode MCP entry: it has different args. Add --agent claude-code to it, or remove it and run lean-agents --update.
+✔ CTX_AGENT_IDS is lean-agents' tracked subset of the 2.2.11 ids (upstream also has omp, unused), and every MCP client maps to an id or none (2.1586ms)
+✔ VS Code, OpenCode and the Claude MCP fallback get --agent; Cursor gets no Context Mode entry (5.2252ms)
+✔ --update replaces an old lean-agents Claude Context Mode entry that lacks --agent (15.1581ms)
+✔ --update leaves a Claude entry that already has --agent and one the user wrote alone (27.3341ms)
+✔ context-mode-plugin matches context-mode unless the plugin pin has a note (1.1379ms)
+✔ #860: every ctx_* tool the rendered rules name exists in the pinned Context Mode (2.1039ms)
+✔ #860: --update rewrites installed rules that still name stale Context Mode tools (4630.8374ms)
+(node:18708) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ --usage: limited, unlimited, failure (never zero) (3297.9664ms)
+✔ opencode-v2: plugin file only (no tui.json entry), undone by --uninstall (3180.7633ms)
+✔ --outbound off keeps a requested copilot-usage, notes it, and --update still lists it (#871) (5158.7453ms)
+✔ --network on with copilot-usage prints no outbound note (7707.3597ms)
+✔ tui.js: limited credits paint into the mounted nodes after data arrives; no model request (1035.9856ms)
+✔ tui.js: unlimited and gh failure (unavailable, not zero) (650.9469ms)
+✔ tui.js on 2.x: setup registers the sidebar slot and the /copilot-usage layer, and toasts through ui.toast.show (983.6598ms)
+✔ tui.js on 2.x: a finished turn refreshes the meter only after 5 minutes; cleanup unsubscribes (3044.9836ms)
+✔ tui.js on 2.x: turn events during the first fetch start no second gh call (#235) (736.0037ms)
+✔ tui.js: unusable numbers show unavailable, an out-of-range percent is clamped (912.741ms)
+✔ tui.js: percent left shows exactly one decimal and never rounds up (#190) (851.3619ms)
+✔ --usage under --outbound off prints a skip note and makes no call (437.9189ms)
+✔ claude + opencode-v2 + copilot-usage: no Claude statusline file, no statusLine edit (1938.2106ms)
+✔ --update removes the managed 1.3.0 statusline file and its record; uninstall stays clean (4919.4759ms)
+✔ --update keeps an unmarked user file with that name, and uninstall leaves it (4136.5478ms)
+✔ --update with another pending settings.json change still takes our statusLine back; uninstall stays clean (4218.5729ms)
+✔ --update leaves a user statusLine alone, with or without another pending change (3320.3142ms)
+✔ --update keeps a marked script the user edited and says so; the dry run does not list it as removed (5780.5101ms)
+✔ --update does not fail when a folder sits where the script was (3040.5938ms)
+﹣ --update does not write through a symlinked settings.json; it reports it and keeps the record (1497.7792ms) # symlink creation needs developer mode on Windows
+✔ --update on a settings.json the user edited takes back only our statusLine (2856.5793ms)
+﹣ --update and its dry run keep a retired script they cannot read (0.2169ms) # chmod does not deny reading on Windows
+✔ #730 claude: plans `claude mcp add-json` and its remove, never a settings.json mcpServers entry (9.2799ms)
+✔ #730 vscode-copilot: writes the custom server in its own format and keeps sibling entries (110.9325ms)
+✔ #730 opencode-v2: writes the custom server in its own format and keeps sibling entries (111.8453ms)
+✔ #730 antigravity: writes the custom server in its own format and keeps sibling entries (94.9739ms)
+✔ #730 opencode-v2: an env ref inside an argument also becomes {env:VAR} (98.5644ms)
+✔ #730 vscode-copilot: the #782 Copilot harness file keeps ${VAR} where the profile mcp.json gets ${env:VAR} (102.7715ms)
+✔ #730 claude: --update replans a changed team server as a refresh (remove) step plus add-json (140055.4731ms)
+✔ #730 claude: --update still adds the server when the refresh remove fails (69647.1361ms)
+✔ #730 --remove-tools custom-mcp is rejected like any unknown tool (54900.1485ms)
+✔ #730 a team server command carries no tool tag (8.9327ms)
+✔ #730 a literal env value is rejected and never printed (1169.2711ms)
+✔ #730 --json and the plan never print the env value of a team variable (2781.3094ms)
+✔ #730 an env key may point at a differently named variable: ${env:NAME} in VS Code, {env:NAME} in OpenCode 2 (92.8314ms)
+✔ #730 an env value that is not exactly ${NAME} is rejected (2690.1225ms)
+✔ #730 vscode-copilot: an env ref inside an argument also becomes ${env:VAR} in the profile mcp.json (48.7629ms)
+✔ #730 --update refreshes a lean-owned entry, keeps a hand-made one, and --uninstall leaves only the hand-made one (3787.2312ms)
+✔ #730 a hand-made entry under a team name is kept on --update (2617.0471ms)
+✔ #730 --doctor reports the custom servers for claude and vscode-copilot, never an env value (8173.9213ms)
+✔ #730 --doctor covers opencode-v2 and antigravity, and a deleted config file is not ok (69264.678ms)
+✔ #730 opencode-v2: mergeJsonActions keeps the team record when a legacy action shares the path (0.44ms)
+✔ #730 --remove-tools keeps a custom server whose name starts with the tool name (2581.1959ms)
+✔ #730 --remove-agents reverts an agent's custom-MCP file and keeps the other agents' files (3404.948ms)
+✔ #730 --remove-agents reverts the vscode-copilot harness file when the editor file planned unchanged (1741.2529ms)
+✔ #730 claude: --update records a server added after a custom-MCP-free install, and --doctor lists it (51219.4334ms)
+✔ #730 doctor: a recorded folder is a note, not a crash, and the team server still gets its row (1084.9552ms)
+✔ normalizes { name, command, args, env } and fills defaults (38.0861ms)
+✔ a missing default file is a no-op (1.0528ms)
+✔ the default file lives under XDG_CONFIG_HOME when it is set (55.077ms)
+✔ --help names --custom-file and the custom.json default (1011.0964ms)
+✔ --custom-file reads another file (10.7395ms)
+✔ a missing explicit --custom-file is an error that names the path (1.9704ms)
+✔ rejects bad schema: name, command, args, env and the file shape (150.61ms)
+✔ rejects names the built-in MCP servers already use (41.2909ms)
+✔ never prints env values from the CLI path (2954.6793ms)
+✔ --dry-run --json reports the loaded custom servers with env values redacted (3657.1483ms)
+✔ the CLI errors on a missing explicit --custom-file and writes nothing (1304.8097ms)
+✔ an invalid custom file stops the CLI before it writes anything (7092.1204ms)
+✔ rejects malformed JSON instead of using the parser's recovery (52.1997ms)
+✔ rejects env keys that are not shell-style identifiers (245.8468ms)
+✔ --custom-file --dry-run --json loads that file and redacts env values to "<set>" (2320.4596ms)
+✔ rejects unknown keys on a server and at the top level (27.4527ms)
+✔ a malformed custom file does not block --doctor or --remove-tools (8941.8966ms)
+✔ a malformed custom file does not block --remove-agents (4063.4362ms)
+✔ rejects __proto__ in env and in a server entry (14.5285ms)
+✔ names the jsonc parse error in the malformed JSON message (5.0905ms)
+✔ rejects an empty --custom-file value (317.0103ms)
+✔ --custom-file as the last argument reports the missing path (291.4336ms)
+✔ BUILTIN_MCP_NAMES matches the built-in servers in core/mcp.json (0.5212ms)
+✔ a malformed custom file does not block --uninstall (3164.3477ms)
+✔ #816 the loader returns { servers, skills } and both arrays are optional (183.3497ms)
+✔ #816 rejects a skill source without a #ref, and one with shell characters (480.2346ms)
+✔ #816 rejects a skill name lean-agents installs itself in any case, and two names that differ only in case (209.7453ms)
+✔ #816 rejects a source whose owner, repo or ref is a path or a flag (298.6611ms)
+✔ #816 rejects a bad skill name, an unknown key, a duplicate and a built-in name (612.0236ms)
+✔ #816 customSkillCommands: one add and one per-agent undo for each selected agent, through the shared SKILLS_AGENT map (16.8632ms)
+✔ #816 a dry run shows the skill add for both agents and reports it in --json (13865.1839ms)
+✔ #816 one server and one skill in one file: both are planned, and a bad skill stops the run before writing (5125.8694ms)
+✔ #816 a real install runs one add per agent, saves the declared skill, and --uninstall undoes it (98526.8268ms)
+✔ #816 --remove-agents plans and runs only the dropped agent's skill removal (93360.3662ms)
+✔ #816 after --update, --remove-agents drops the claude skill record and keeps the opencode one (209011.7738ms)
+✔ #816 a ref bump leaves one skill record per agent in state.json (46013.6834ms)
+✔ #816 the doctor lists the custom skill each install record names, with no file read (33.8852ms)
+✔ #816 --doctor lists the custom skill names with no network (16850.3039ms)
+✔ #816 a skill entry that is not an object is named in the error like a server entry (3.4816ms)
+✔ #816 --remove-tools caveman keeps a custom skill named caveman.extra (31611.5005ms)
+✔ #816 --update records a skill added to custom.json when nothing else changed (20507.4475ms)
+✔ relativeLinks skips URLs, mailto, anchors and code (3.0955ms)
+✔ every relative link in tracked Markdown resolves (280.2142ms)
+✔ slug matches GitHub for the README headings the docs link to (2.21ms)
+✔ docs/team-rollout.md anchors point at a current heading of README.md (2.1644ms)
+✔ docs/team-rollout.es.md anchors point at a current heading of README.es.md (0.8137ms)
+✔ every README flag appears in --help (456.9822ms)
+✔ README EN and ES support tables match row for row (68.9319ms)
+✔ manual-install lean-update tag matches package.json (0.5745ms)
+✔ team-rollout pins a version, never @latest or a release (26.9234ms)
+✔ docs do not point at files removed in 2.0.0 (29.3345ms)
+✔ browser-extension docs use the pinned Playwright MCP version (0.9289ms)
+✔ privacy docs no longer list the removed agents (0.5006ms)
+✔ pins notes say a job CI runs is green, and name the job (1.3428ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ #718: VS Code mcp.json goes only to the builds that exist (8.0715ms)
+✔ #718: the Orca skill or Warp plugin alone does not make a user-installed app lean-owned (4078.4741ms)
+✔ #718: VS Code Insiders installed after the last run satisfies vscode-copilot (2747.6147ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ terminalCommands records harness and harnessSource for Warp and Orca on darwin and win32 (6.0998ms)
+✔ Warp and Orca installed by lean show owner lean on win32 and darwin; without lean state they show yours (31609.021ms)
+✔ Antigravity IDE and app rows never list antigravity-cli and isolate their own config dirs (6817.2889ms)
+✔ agy self-update newer than pin is ok, never a failure, and never downgraded (2.1751ms)
+✔ cursor skill dirs: copies under ~/.claude/skills and ~/.codex/skills are duplicates (1160.7577ms)
+✔ egm active on claude and antigravity: present plugins report ok (2178.219ms)
+✔ egm active on claude and antigravity: missing claude reports missing, missing antigravity reports note (2662.3704ms)
+✔ egm active on antigravity only: absent plugin is a note and does not fail doctor (1722.2994ms)
+✔ egm active on antigravity: elephant-goldfish-model folder name also reports ok (6770.8924ms)
+✔ egm not in active tools emits no egm rows (2107.0254ms)
+✔ npxFailDetail: ECOMPROMISED or EINTEGRITY appends fix (11.1368ms)
+✔ npxFailDetail: other errors stay as is (1.4572ms)
+✔ #828: --doctor names a leftover GSD Core skill open-gsd-core, never GSD (13047.7267ms)
+✔ #493: a lowercase drive letter still prints as ~ in doctor --json (Windows) (4075.0389ms)
+✔ #493: homeRel is case-insensitive on Windows only, and stops at a path boundary (0.2262ms)
+✔ #493: tilde in plan and failure lines matches any case on Windows only (0.6021ms)
+✔ one row per tool, paths shortened to ~, nothing deleted or edited (961.5597ms)
+✔ plugins/gsd-core.js is an error: it stops OpenCode from starting (6225.1585ms)
+✔ a clean HOME, and look-alike user files, give no rows (2690.0886ms)
+✔ unpinned @playwright/mcp@latest --extension emits a note row with expected command across all clients (6907.6536ms)
+✔ pinned lean MCP entries emit no pin note row (2528.1497ms)
+✔ non-lean server names are ignored even when unpinned (2083.7006ms)
+✔ user server named constructor or __proto__ does not crash doctor (1315.7691ms)
+✔ leading cmd /c before a pinned launch emits no false note (1488.3392ms)
+✔ entry matching a core/mcp.json legacy command suggests run --update (1368.6448ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ strict: children get DO_NOT_TRACK and no mcp list runs (5647.3714ms)
+✔ on: no extra env, mcp list runs, no skipped row (4598.2008ms)
+✔ strict: no skipped row when no selected agent runs mcp list (76947.6959ms)
+✔ strict: codeburn doctor does not run npx (1978.6774ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ linux: an absolute Node 24 entry is ok (882.6684ms)
+✔ linux: an absolute entry on too old a Node is flagged (1395.6194ms)
+✔ linux: a symlink Node that points at 22 is flagged (1252.1724ms)
+✔ linux: a bare node and a bare npx follow PATH and are flagged (1032.4739ms)
+✔ linux: an absolute npx runs 22.20.0 (1539.0576ms)
+✔ linux: a symlink Node is fine for a tool that needs only Node 18 (1190.368ms)
+✔ linux: servers of your own are not listed (1221.2994ms)
+✔ win32: an absolute Node 24 entry is ok (989.2973ms)
+✔ win32: an absolute entry on too old a Node is flagged (791.661ms)
+✔ win32: a symlink Node that points at 22 is flagged (988.1328ms)
+✔ win32: a bare node and a bare npx follow PATH and are flagged (1067.0413ms)
+✔ win32: an absolute npx runs 24.15.0 (1165.5218ms)
+✔ win32: a symlink Node is fine for a tool that needs only Node 18 (1085.8538ms)
+✔ win32: servers of your own are not listed (915.3585ms)
+✔ a context-mode MCP entry without --agent is an error with the fix line (#562) (1205.8572ms)
+✔ the context-mode agent fix names only the clients --update rewrites; Cursor gets its entry path (4852.5574ms)
+✔ linux: a symlink that points at Node 24 is ok but marked as able to change (749.3098ms)
+✔ JSON: nodes and skills are always arrays; the home is shown as ~ (849.5177ms)
+✔ duplicate skills: same content is a note, different content is changed; the doctor stays ok (711.3958ms)
+✔ no duplicate when each agent reads one folder (774.9813ms)
+✔ context-mode on Node is checked using findNvm, not on PATH (1755.191ms)
+✔ npxFailDetail extracts the first error line and appends a hint for broken cache (5.3746ms)
+✔ projectNode: no package.json up to home -> null (13.7871ms)
+✔ projectNode: package.json without engines -> null (34.1704ms)
+✔ projectNode: nested cwd finds parent package.json with range checks (46.8162ms)
+✔ doctor: with exec false and a cwd at a temp project includes a project Node row (711.0384ms)
+✔ nodeFloorFix: returns nvm use <version> for highest fit, else install line (0.4109ms)
+✔ doctor: node for lean-agents row added for managed and unmanaged (2691.6247ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ a 2.x config with each stale 1.x MCP key gets one warning row with the 2.x name (278285.9614ms)
+✔ a config already using the 2.x names gets no warning (35641.9377ms)
+✔ ownSkills: names come from successful Skills CLI undo records only (2.4101ms)
+✔ duplicate skills: identical own skill copies are ok, differing copies are changed, unmanaged identical copies are note (1314.047ms)
+✔ #782: a project .mcp.json on Node 22 is a note, the home copilot harness entry stays an error (1470.6637ms)
+✔ doctor: an old failed agy update is a note while agy is installed, an error when it is gone (9520.2723ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ emits one trust row per CLI and per known IDE extension service with model-listing note (1547.8212ms)
+✔ reports trust source and set / not set / file exists for env CA, PEM setting, and system trust (852.3485ms)
+✔ marks missing PEM file as note without printing its path (41.7887ms)
+✔ never prints env or settings values (secrets absent from doctor output) (957.3946ms)
+✔ classifyProbeFailure maps DNS, TLS, proxy auth, and HTTP status and redacts details (1.2694ms)
+✔ existing failed probe attaches only redacted failure class to the matching CLI row with no extra calls (3316.6181ms)
+✔ reads antigravity.caCertificates from Antigravity user-data dir on macOS and win32 with APPDATA (72.5331ms)
+✔ does not attribute bare agent binary failures to cursor CLI (14.3946ms)
+✔ --dry-run --json without --yes exits 0 and prints JSON (2241.1747ms)
+✔ --json without --dry-run still needs --yes (591.7398ms)
+✔ #717: --dry-run --json never prints the home, even with the drive letter in the other case (4002.2698ms)
+✔ dry run without TTY picks defaults and ends with the --yes hint (2487.7828ms)
+✔ dry run without TTY and no --agents picks defaults (2486.8252ms)
+✔ --update without a TTY and without --yes fails before printing the plan (2236.7281ms)
+✔ --update --dry-run without a TTY ends with the --yes hint (3277.3646ms)
+✔ piped stdin with a terminal available still asks (#548: curl ... | bash) (3654.8672ms)
+✔ --update --dry-run with a terminal available does not print the --yes hint (3478.402ms)
+✔ --update --dry-run --json lists cli.json once with both edits (3641.2219ms)
+✔ plan throws when two json actions share a path (4.4867ms)
+✔ install then --uninstall restores every same-file edit, cli.json included (2430.3536ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ dry run changes nothing (1400.4319ms)
+✔ install keeps user values and comments, and is idempotent (2690.7995ms)
+✔ uninstall restores untouched files and removes only our keys from edited ones (1868.5674ms)
+✔ --uninstall --dry-run lists what it undoes without running commands (2786.0223ms)
+✔ uninstall runs harness undos after plugin and MCP undos (2042.5745ms)
+✔ existing unmanaged agent files are not overwritten (1721.8974ms)
+✔ rules mention only installed tools and honor the language (1274.0442ms)
+✔ core rules keep the full safety, subagent and explain wording (1362.5554ms)
+✔ AGENTS.es.md mirrors the English rules line for line, placeholders included (1.1027ms)
+✔ rules say when to use each installed tool (1266.1895ms)
+✔ unknown tools are rejected and --all-tools includes active optional tools (1551.9981ms)
+✔ json edits round-trip (4.4066ms)
+✔ XDG_CONFIG_HOME inside --home moves the OpenCode config (1218.0825ms)
+✔ XDG_CONFIG_HOME outside --home is ignored, so a test run cannot escape (1267.8111ms)
+﹣ a failed install command exits 1 and still records state (0.1285ms) # SKIP
+﹣ --doctor does not flag a file our own commands edited; user edits still show (#470) (0.0795ms) # SKIP
+✔ --update replaces a stale settings.json hash from before #470; a user key still shows (#492) (5958.9019ms)
+✔ --update refreshes the user hash only when the file is exactly lean-agents' JSON plus plugin keys (#492) (13007.4782ms)
+✔ --update ignores plugin keys from an earlier install, even without --terminal (#492) (8917.0808ms)
+﹣ the Antigravity RTK step is described as a rules file (#784) (0.095ms) # SKIP
+﹣ an rtk older than the pinned min skips the rtk steps and says how to update (#467) (0.0731ms) # SKIP
+✔ winget installs accept agreements, or they stop at a prompt without a TTY (0.3929ms)
+✔ Antigravity: files, kept user values, full uninstall (1459.0055ms)
+✔ --all-tools leaves out opt-in and experimental tools; --tools adds them (2581.4428ms)
+✔ --no-core installs only the listed tools, and --update keeps it (4511.7877ms)
+﹣ --update --dry-run --no-exec runs no version probe and survives an unreadable agents.json (0.1269ms) # sh stubs
+✔ Context Mode v2: Antigravity skips with a note (1241.0924ms)
+✔ --doctor reports a skipped Context Mode as a note, not an error (619.3502ms)
+✔ the engine drops Context Mode on an old Node without nvm, with the one-line reason (2521.5988ms)
+﹣ with nvm, Context Mode is registered with an absolute Node in every agent config; reruns, user entries and --uninstall behave (0.0812ms) # SKIP
+﹣ entries the user wrote stay: context-mode@latest, and an absolute Node outside the nvm dir (0.1031ms) # SKIP
+✔ an NVM_DIR outside the target home is ignored, so a dev run never reaches the real nvm (1021.585ms)
+✔ Claude: a run on a new Node removes the absolute Context Mode MCP an earlier run added, once, and adds the plugin (10564.0936ms)
+﹣ --update replaces an old Claude Context Mode entry without --agent and leaves one that has it (0.1073ms) # SKIP
+﹣ a Node that nvm has to install is planned with nvm install <major>, an unchanged default alias, and Claude gets the MCP instead of the plugin (0.0884ms) # SKIP
+﹣ --home reaches child tools, and a failed undo exits 1 (0.1159ms) # SKIP
+✔ --home drops XDG cache, data and state dirs outside it (229.6226ms)
+✔ real-binary scripts run no agent CLI before HOME is a throwaway (2.3798ms)
+✔ release notes come from one CHANGELOG section, and a wrong version stops the build (177.8154ms)
+﹣ without a TTY and without --yes: asks nothing, changes nothing, says why (0.0783ms) # SKIP
+✔ --network off turns every telemetry, update and outbound switch off and is recorded (2052.5718ms)
+✔ --privacy strict equals --network off; --network on and the --yes default set no switch (4072.8766ms)
+✔ the research agent keeps its web tools unless outbound is off (7218.9444ms)
+✔ --project drops the research agent web tools when outbound is off (2209.6523ms)
+✔ --network off still plans the tools you pick (privacy.md: the preset sets switches, it does not filter tools) (1211.8611ms)
+✔ one category flag overrides the preset (6857.3998ms)
+✔ self-updaters: left on by default (#726), disabled with --auto-update off, undone on uninstall (#182) (3258.4794ms)
+✔ --update keeps the network choice of a state file that only has privacy (1906.1031ms)
+✔ proxy variables are shown redacted, shared in both cases, and never written to disk (2748.8862ms)
+✔ doctor network rows print only set / not set, in text and JSON (2187.9261ms)
+✔ gh installs at user scope with brew or winget, only when asked for (5264.5379ms)
+✔ VS Code Copilot: user MCP and strict settings, shared ~/.copilot files written once, full uninstall (1705.0567ms)
+✔ --project writes the team files into the repo, keeps user content, and undoes cleanly (1840.2917ms)
+✔ --project refuses --agents (319.0631ms)
+✔ Cursor: subagents, MCP, kept user values, no global rules, full uninstall (1620.1851ms)
+✔ VS Code Insiders: its user dir gets MCP and strict settings when it exists, stable only if it exists too (#718), full uninstall (3176.5122ms)
+✔ with --home, %APPDATA% outside it is never written (VS Code) (1165.0412ms)
+✔ playwright-extension: opt-in, written for agents without a browser, never for Claude Code, and undone (3343.5646ms)
+✔ re-run (#304): --add-tools keeps the saved agents and profile, a plain re-run says it changes them (6269.4219ms)
+✔ bunInstall: pinned zip on Windows, Homebrew on macOS, SHA256 check before extraction (3252.1858ms)
+✔ bunPathCommand returns the same PowerShell strings as bunInstall on Windows (1021.599ms)
+✔ bunPathCommand and bunInstall normalize Windows PATH entries by trimming trailing backslashes (1047.2797ms)
+✔ verify-sha256: a mismatch deletes the file and exits 1 so the chain stops before extraction (384.7111ms)
+✔ Bun: on by default with Context Mode, --no-bun is saved and reused, --update keeps it (3437.4463ms)
+✔ ~/.bunfig.toml: telemetry block at the top only with telemetry off, user content kept, undone (4174.1132ms)
+✔ #843 playwright-extension rules: Claude Code gets playwright-cli attach, other agents also get the MCP tools line (2550.4748ms)
+✔ terminals: nothing detected means no integration; --terminal adds Warp and Orca and uninstall undoes it (4447.1019ms)
+✔ terminals: all-off network prints the Warp and Orca privacy switches (1281.7099ms)
+✔ Orca on Windows: skill for Cursor and VS Code Copilot, telemetry and NO_PROXY commands only for the real home (348.6839ms)
+✔ shellNotice: Git Bash present, missing, and non-Windows (0.2196ms)
+✔ Git Bash: marked .bashrc block with the Cursor aliases and loopback NO_PROXY, undone byte for byte (142.473ms)
+✔ gitBashPath: the standard install folders, missing, and non-Windows (4.3963ms)
+✔ shellEdit (#124 follow-up): Windows + Git Bash found only, setIfAbsent, --shell default opts out (4.5671ms)
+✔ OpenCode shell default on Windows: written, kept if user-set, --shell default opts out, --uninstall removes it (3995.7898ms)
+✔ Cursor behind a proxy: only useHttp1ForAgent is merged into cli-config.json and uninstall restores it (2868.3606ms)
+✔ Still needed from you: printed after install and by --doctor, Orca hooks found even when PowerShell-encoded (3799.959ms)
+✔ Antigravity app and CLI install only through verified ids, else print the vendor link (242.2076ms)
+✔ core/pins.json: every pin has version, date and a CI job that exists; no plan fetches @latest or an unpinned skill (2855.1684ms)
+✔ #777 the installed rules name playwright-cli and its skill, and name the MCP only for playwright-mcp (4904.2258ms)
+✔ --doctor reports no pin drift after install and a changed row when a recorded pin differs (2824.4246ms)
+✔ --update prints old -> new for pins in use; --doctor --json lists them under behind (5899.4781ms)
+✔ pinned OpenCode plugins: an old unversioned entry is replaced in place, a user-chosen version is kept, uninstall removes the pinned entry (3247.2435ms)
+✔ --version prints the package.json version and writes nothing (220.9197ms)
+✔ dry run plans EGM commands and lean-team skill installs for each selected agent (1568.0415ms)
+✔ --all-tools excludes experimental EGM and its help hint is explicit (1508.5978ms)
+✔ removing note-only EGM from Antigravity-only setup clears the saved tool (1209.3382ms)
+✔ install writes the team roster and command; uninstall removes only unchanged defaults (1602.8165ms)
+note: no tool-version table: this checkout has no release tags
+﹣ #759: a failed undo prints its output with the home path and user name redacted (1.1327ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+﹣ #759: --verbose shows a failed undo with the home path and user name redacted (0.1689ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+﹣ #759: --json reports a failed undo with the home path and user name redacted (0.1375ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+﹣ #759: the --json plan of an old Node copy hides the home path (0.1216ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+﹣ #759: an undo of a copy that is already there masks the home path and user name (0.1257ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+﹣ #759: an old Node copy that is still there is still a step to run, not skipped (0.1279ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+✔ #759: run() in --json mode still shows the command's own stdout and stderr (558.084ms)
+✔ #759: run() in --json mode accepts a command whose output is over 1 MiB (496.1713ms)
+✔ #759: --remove-tools still warns for a saved tool with no record that writes files (1955.1303ms)
+✔ #759: a shallow clone says why the tool-version table is missing (0.8261ms)
+✔ #759: a shallow checkout of the released tag itself says why the tool-version table is missing (0.5637ms)
+✔ #759: a full clone with no release tags skips the table without calling it shallow (0.9922ms)
+✔ #759: judge fails when every check is skipping (1.367ms)
+﹣ a symlinked target is skipped and its file stays unchanged (1.2478ms) # SKIP
+﹣ a symlinked parent that leaves the roots is skipped (0.1226ms) # SKIP
+﹣ a symlinked parent that stays inside the roots still works (0.1229ms) # SKIP
+✔ a target outside both roots is skipped, and apply throws when forced (6.5387ms)
+﹣ undo leaves a path that became a symlink (0.1572ms) # SKIP
+✔ the owned mark counts only in the first 10 lines (34.3978ms)
+✔ every file the engine owns carries the mark in its first 10 lines (1352.7526ms)
+﹣ backups and state.json are owner-only (0.1914ms) # SKIP
+✔ a valid JSONC file with a UTF-8 BOM is still edited (52.3434ms)
+✔ a JSON file that does not parse is skipped, left unchanged, and the note says so (17.9326ms)
+✔ --uninstall --yes keeps the backups; dropBackups deletes them (2300.4071ms)
+✔ a rerun fixes the old Context Mode entry, keeps an edited one, and uninstall restores it (4012.5696ms)
+✔ undo removes the folders apply created only while they are empty (#223) (36.7496ms)
+✔ every flag the engine parses is in --help (2.8483ms)
+✔ every flag the engine parses is in README.md (2.7805ms)
+✔ every flag the engine parses is in README.es.md (0.9947ms)
+✔ a pin we wrote moves to the new pin, one entry, uninstall removes it (70.9915ms)
+✔ a rerun leaves no backup of a file we created; a file the user edited still gets one (51.2227ms)
+✔ a version the user typed stays, even next to our state (7.3848ms)
+✔ user entry survives bump and uninstall of a pre-existing list (61.824ms)
+✔ mode remove drops the key, records the old value, and undo writes it back (6.2218ms)
+✔ revert arrayRemove does not insert a second copy when the value is already back (0.6761ms)
+✔ arrayRemove keeps JSONC valid with trailing commas and keeps neighbouring comments (0.931ms)
+﹣ two id blocks live in one rc file; each undo removes only its own and the file still parses (1.0621ms) # sh
+✔ removeBlock without an id keeps an id block; with an id it keeps the others (0.5006ms)
+✔ isInside: a prefix collision is not inside (9.3388ms)
+✔ isInside: a not-yet-created child is inside its existing root (2.9255ms)
+﹣ isInside: a symlink inside the root that points outside is not inside (6.283ms) # symlink creation needs developer mode on Windows
+✔ isInside: any realpath error other than a missing path fails closed (0.3445ms)
+✔ isInside: win32 short names, case and \\?\ prefixes compare canonically (0.785ms)
+﹣ envDir: a symlink inside home that points outside falls back (6.6147ms) # symlink creation needs developer mode on Windows
+﹣ findNvm: NVM_DIR through a symlink inside home that points outside is not used (25.8806ms) # symlink creation needs developer mode on Windows
+﹣ envDir: a value with a `..` segment falls back, since the OS resolves it after the link (13.7572ms) # symlink creation needs developer mode on Windows
+﹣ isInside and unsafe: a dangling symlink on the path fails closed (4.7456ms) # symlink creation needs developer mode on Windows
+✔ isInside: win32 \\?\UNC\ paths compare as \\server\share (2724.0266ms)
+﹣ unsafe: a symlinked parent that points outside the roots is refused (6.7135ms) # symlink creation needs developer mode on Windows
+﹣ unsafe: a parent that cannot be read (EACCES) is refused (0.2104ms) # chmod does not deny access on Windows
+﹣ findNvm: NVM_DIR with a `..` segment after a link is not used (5.3195ms) # symlink creation needs developer mode on Windows
+✔ isInside: a root with a `..` segment is not trusted either (5.5794ms)
+✔ isInside: win32 UNC prefix, another server or share is outside and the prefix is case-insensitive (0.272ms)
+﹣ isInside: a dangling link that points inside the root still fails closed (4.0438ms) # symlink creation needs developer mode on Windows
+✔ undo: a recorded Orca skill folder outside the roots is left and reported, never removed (45.5942ms)
+✔ undo: an Orca skill row whose path is already gone is not reported as edited (6.8891ms)
+✔ undo: an Orca skill row naming a root itself, or a folder holding one, is refused (13.1634ms)
+﹣ undo: a recorded Orca skill link that now dangles is removed (8.529ms) # symlink creation needs developer mode on Windows
+✔ install and undo code writes user files only through the fsops action kinds (#305) (21.6692ms)
+✔ #755: uninstall does not restore a hand-added backslash duplicate of the rules path (261.0606ms)
+✔ #759: retireOwned keeps a statusLine the user changed (36.741ms)
+﹣ #759: a file action is created owner-only (0o600) (0.1535ms) # SKIP
+✔ #759: undo does not claim "you edited it" when the backup is gone (23.8669ms)
+✔ --install-harness claude,opencode-v2 with no state and nothing on PATH configures both agents (6242.9482ms)
+✔ --install-harness antigravity --antigravity-ide --yes plans antigravity and the IDE step (2836.1805ms)
+✔ --agents claude --install-harness opencode-v2 includes both agents (1623.4441ms)
+✔ saved-setup note is omitted when prior.agents is empty and shown when non-empty (2978.536ms)
+✔ #878: a lean record survives a managed -> native switch at the same path, case-insensitive on win32 (139.635ms)
+✔ #877: the organization Claude Code system package stays yours and --doctor says why, text and json (774.093ms)
+✔ #877: --doctor says a lean-owned harness newer than its pin updated itself, text and json (854.6786ms)
+✔ detection classifies managed, npm, brew, zip, and unknown sources and defaults to yours (18.2087ms)
+✔ nvm-windows npm shim is npm, and a 2.2.0 "unknown" lean record migrates to native (#711) (34.129ms)
+✔ --install-harness skips an existing user-owned harness (0.3428ms)
+✔ --install-harness plans pinned native install and undo commands for claude (4.0507ms)
+✔ --update plans only lean-owned harnesses (0.4397ms)
+✔ Windows Antigravity install verifies owner hash and preserves expandable User Path (0.4962ms)
+✔ generated Windows Antigravity scripts contain no control characters (0.3219ms)
+✔ Windows PowerShell 5.1 runs Antigravity path logic with temporary LOCALAPPDATA (1236.4049ms)
+✔ Windows locator ignores CWD hits and selects an executable extension (3.2121ms)
+✔ doctor harness rows compare versions without treating user drift as an error (0.9356ms)
+✔ terminal detection falls back to the installed app version when its CLI is absent (0.8676ms)
+✔ --doctor --json includes tracked harness records (852.4257ms)
+✔ planHarnesses deduplicates ids, classifies npm before brew, and does not upgrade a newer cask (0.7938ms)
+✔ --install-harness is skipped with a temporary home (1367.1768ms)
+✔ engine dry run includes the pinned harness install command only for the real home planner (1215.7224ms)
+✔ a second copy on PATH is reported as shadowed; one copy changes nothing (#722) (0.9966ms)
+✔ locate all: every where hit in order, duplicates and non-executables dropped (#722) (1.2375ms)
+✔ the rule catches every way to hand a child the host env (2.2199ms)
+✔ no test that references the engine builds its env from process.env (#868) (106.2355ms)
+﹣ hermeticEnv puts a node shim on PATH and keeps everything inside root (1.0405ms) # SKIP
+✔ projectNode: stops at home when the cwd reaches it through a symlink (21.3713ms)
+✔ projectNode: a package.json in home itself is not used (4.0426ms)
+✔ bun undo script targets the home argument, not os.homedir() (15.2237ms)
+✔ localPluginFiles: a ~ plugin entry resolves under the engine home, not process.env.HOME (49.1444ms)
+✔ localPluginFiles: no home argument never reads process.env.HOME for ~ entries (30.9366ms)
+✔ #506: tilde only shortens the home at the start of a path, never one inside a longer path (1.9469ms)
+✔ #541: tilde shortens a home right after a Windows long-path prefix (0.5708ms)
+✔ #506: describe shortens a mixed-case win32 home (0.3775ms)
+✔ #717: tilde shortens a bare home at the end of the text or before a space, in any drive case (0.5723ms)
+✔ install.sh Homebrew installer pin equals core/pins.json (1.3173ms)
+✔ launchOf linux: absolute node (2.6016ms)
+✔ launchOf linux: symlink resolves to its real version (0.383ms)
+✔ launchOf linux: bare node takes the first node on PATH (0.3397ms)
+✔ launchOf linux: bare npx runs the first node on PATH (0.2278ms)
+✔ launchOf linux: absolute npx (0.2723ms)
+✔ launchOf linux: no node on PATH gives no version (1.0155ms)
+✔ launchOf win32: absolute node (0.1711ms)
+✔ launchOf win32: symlink resolves to its real version (2.7589ms)
+✔ launchOf win32: bare node takes the first node on PATH (0.2905ms)
+✔ launchOf win32: bare npx runs the first node on PATH (0.3001ms)
+✔ launchOf win32: absolute npx (0.1775ms)
+✔ launchOf win32: no node on PATH gives no version (0.1525ms)
+✔ launchOf: bun, other commands and url servers have no node (1.1907ms)
+✔ pinOf: matches a pinned npm tool by package name, ignores the rest (3.3018ms)
+✔ classify: the pin range decides, a symlink or PATH entry is fragile (0.6123ms)
+✔ skillDirs: the folders each agent reads (4.1326ms)
+✔ clients: MCP files per client live under the given home (5.4541ms)
+✔ duplicateSkills: same content and different content, single copies ignored (44.4083ms)
+﹣ duplicateSkills: a folder that is a link to the other is one copy (0.5152ms) # SKIP
+✔ launchOf: a Homebrew-style link is a fixed path, not an nvm link; the real path gives the version (0.2053ms)
+✔ duplicateSkills: an unreadable skill file gives the unreadable marker instead of throwing (13.9116ms)
+✔ two names for one MCP server in one file are grouped; across clients they are not (#722) (932.9549ms)
+✔ claude mcp list is matched by exact server name (#722) (0.2946ms)
+﹣ item 3: --help documents --node and --node validates missing or too-old versions (0.9903ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+﹣ item 3: --node <version> moves leanNode and plans removal of old Node tool copy (0.1456ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+✔ item 4: state with leanNode 24.11.0 + context-mode installed there, active Node 24.15.0 -> --update --dry-run --no-exec plans no install (1677.3119ms)
+✔ item 5: doctor shows lean Node row and warns on old lean-recorded npm copy on another Node (937.7775ms)
+﹣ fix 3: after --node move, no install context-mode on Node <old> record remains in state.commands (0.1936ms) # POSIX shell stub
+﹣ round2 fix 4: --node keeps old Node copy when new install fails (0.1229ms) # POSIX shell stub
+﹣ round2 fix 5: recorded leanNode 24.11.0 is not reused when context-mode needs >=24.15.0 (0.1231ms) # fake nvm via NVM_DIR (nvm-windows reads NVM_HOME)
+✔ the review agent ships the method rules to all 5 adapters (1721.3003ms)
+✔ the lean-team skill source carries the same rules (0.7288ms)
+✔ opencode-v2: install writes the marked command file, --uninstall removes it, doctor reports it (66234.0603ms)
+✔ a user lean-update.md without the mark is kept and doctor says missing (65056.1468ms)
+✔ the plan installs the pinned skill once per Skills CLI agent, optional, with a per-agent undo (2.9039ms)
+✔ doctor: /lean-update is ok once the skill install succeeded, and on OpenCode only with the marked command file (3488.5354ms)
+✔ --uninstall runs a global undo shared by several agents only once (447.9464ms)
+✔ a failed lean-update install keeps the old pin, and the next --update records the new one (74511.0946ms)
+✔ duplicateMcp: a version or dist-tag suffix is ignored, a git ref is kept (#759) (151.6724ms)
+✔ treeSha: stable across runs, changes with content and with a file name (17.52ms)
+✔ staleLeftovers: the GSD package.json check uses the injected fsx, never the real disk (#759) (1.9916ms)
+✔ lean-team roster: install and uninstall resolve team.json in the same dir under XDG_CONFIG_HOME (#759) (1765.9095ms)
+✔ lint-workflows: the fixture with curl | bash, curl | sh and irm | iex fails (207.1769ms)
+✔ lint-workflows: the real workflows and actions pass (168.8355ms)
+✔ lint-workflows: no check name keeps a matrix expression, so a skipped job reads well (#805) (132.4013ms)
+✔ lint-workflows: the line number is the file line, and every matrix form in a job name is caught (#805) (0.5909ms)
+✔ lint-workflows: the lint job validates changes/ fragments with changelog --check (#813) (0.6394ms)
+✔ lint-workflows: a setup-node step without package-manager-cache: false fails (179.9879ms)
+✔ lint-workflows: a quoted package-manager-cache is accepted (0.6482ms)
+✔ lint-workflows: id: and if: between uses: and with: do not end the step (0.3095ms)
+✔ lint-workflows: a download to a file that the same run block executes fails (194.2951ms)
+✔ lint-workflows #759: every runnable file on a line is checked, piped or backgrounded (2.3285ms)
+✔ lint-workflows #759: an operator with no spaces around a URL still splits the line (0.4797ms)
+✔ lint-workflows: a sibling env: after with: ends the setup-node with: block (0.1583ms)
+✔ ci-downloads.json users include shell scripts under tests/, not test files or fixtures (51.1782ms)
+✔ lint-workflows: every && segment of a run block is checked, not only the first command (0.4224ms)
+✔ lint-workflows: a run: block under - name: is read, with any block scalar and || between commands (0.5288ms)
+✔ lint-workflows: PowerShell -Command with iwr/irm to a file then iex fails (0.278ms)
+✔ lint-workflows: a download run through a flag-carrying interpreter, source, . or a redirect is caught (3.6878ms)
+✔ ci-downloads.json entries have the core/pins.json version when they map to one (0.9923ms)
+✔ ci-downloads.json: every entry is used by a workflow or script (64.7637ms)
+✔ ci-downloads.json usage: test files and fixtures do not count as users, shell scripts do (28.7402ms)
+﹣ ci-download.sh: a matching SHA256 passes, a mismatch fails and deletes the file (0.0891ms) # SKIP
+✔ item 1: claude installCommand uses native installer on macOS and Windows, never removes user data (4.4797ms)
+✔ item 1: opencode-v2 installCommand uses pinned zip with SHA256 and owner marker on macOS and Windows (0.9464ms)
+✔ item 1: pathSource reports zip for ~/.opencode/bin/opencode and native for ~/.local/bin/claude (2.4386ms)
+✔ item 2: migration from lean-owned npm harness installs native/zip then removes npm copy with same Node (19.4557ms)
+✔ item 2: migration never touches a user-owned npm harness (0.2832ms)
+✔ item 5: doctor warns on lean-recorded npm claude/opencode-v2 copy (692.1155ms)
+✔ fix 1: self-updated lean-owned claude and opencode-v2 newer than pin never downgrade and doctor is ok (0.4754ms)
+﹣ fix 2: migration skips npm removal and keeps npm record when native install fails (0.1398ms) # macOS bash stub
+﹣ fix 3: after successful migration, state.commands has no npm rm -g undo record for that harness (0.1867ms) # macOS bash stub
+✔ round2 fix 1: darwin native harness install adds reversible PATH block for ~/.local/bin and ~/.opencode/bin (56.828ms)
+﹣ round2 fix 2: native install ok + npm rm fails keeps the npm record in state.commands (2.67ms) # macOS bash stub
+✔ round2 fix 3: claude fresh native install refuses existing binary; update does not (0.5447ms)
+✖ test assertions build home-relative paths with path.join, not a literal tilde (72.2376ms)
+✔ meetsEngines reads the common engines ranges (2.4024ms)
+✔ meetsEngines returns null for a clause it cannot parse fully (0.589ms)
+✔ below the floor, read-only paths warn once and keep running (1337.6404ms)
+✔ below the floor, writing paths exit 1 unless LEAN_AGENTS_ALLOW_OLD_NODE=1 (1847.7692ms)
+✔ at the floor, nothing is printed (307.6841ms)
+✔ below the floor, --usage runs and warns (226.8233ms)
+✔ LEAN_AGENTS_NODE=99.0.0 on an old real Node still stops writing paths (255.695ms)
+✔ a malformed LEAN_AGENTS_NODE is ignored; a prerelease is compared by its core (#235) (824.6072ms)
+✔ satisfies: >= with 1 to 3 parts, a missing range accepts anything, other ranges throw (3.5754ms)
+✔ findNvm: POSIX NVM_DIR counts only inside the target home (or for the real home), else <home>/.nvm; nvm-windows needs NVM_HOME; nothing otherwise (15.1941ms)
+✔ installedNodes skips a folder without its node binary (a failed install) (12.2699ms)
+✔ installedNodes: lowest first, POSIX and Windows layouts (15.8974ms)
+✔ resolveToolNodes: nothing fails on a new enough Node (0.6933ms)
+✔ resolveToolNodes: reuses the lowest installed Node that meets the highest floor (9.0616ms)
+✔ resolveToolNodes: installs the newest of the floor major when none fits, and keeps nothing else (6.3139ms)
+✔ resolveToolNodes: no nvm skips each tool with the one-line reason; nvm-windows cannot install (1.9999ms)
+﹣ nvm commands run without npm_config_prefix and NPM_CONFIG_PREFIX, even when the user has them set (0.1947ms) # SKIP
+﹣ --node switch with the old context-mode on PATH installs on the new Node and removes the old copy, or neither (0.9828ms) # POSIX shell stubs
+﹣ the record of the install on the new Node carries the new Node's undo and env (0.1612ms) # POSIX shell stubs
+✔ doctor warns about a stale tui.json next to cli.json and never deletes it (637.819ms)
+✔ doctor: a 1.x-shaped local plugin is named by path as not loaded on OpenCode 2 (582.1828ms)
+✔ doctor: a hand copy of the #123 meter gets the --add-tools copilot-usage offer (634.3973ms)
+✔ copilot-usage on 2.x removes the hand-made meter entry only, and undo restores it (147.9133ms)
+✔ --update --yes replaces the hand-made #123 meter with the managed tool (2748.3076ms)
+✔ --update --yes treats a copilot-usage-tui entry whose target file is missing as dead (3270.0468ms)
+✔ --add-tools copilot-usage removes the entry too, and undo restores it (4262.1482ms)
+✔ --add-tools copilot-usage with the hand meter in cli.json AND tui.json clears both, and undo restores both byte for byte (#591) (861.1989ms)
+✔ copilot meter with a missing target: entry is removed and the hit carries no dangling file (24.0602ms)
+✔ copilot meter with a missing target: the editor action removes it from cli.json (57.9676ms)
+✔ two json actions for one cli.json reach plan merged into one (62.8968ms)
+✔ localServer without a client keeps serena args intact (1.0998ms)
+✔ antigravity keeps serena args intact: --project-from-cwd stays last (3.0746ms)
+✔ cursor serena entry splits the shared localServer command into command and args (0.6695ms)
+✔ winAppData compares the home captured at import, not the one isolate() moved (161.379ms)
+✔ win32 writers put ponytail and VS Code under an %APPDATA% inside the temp home (2.9595ms)
+✔ win32 writers ignore an %APPDATA% outside the temp home (7.2699ms)
+✔ win32 configPath prefers opencode.jsonc, then opencode.json, then jsonc (18.7363ms)
+✔ win32 serverDcpSpecs reads opencode.jsonc then opencode.json and keeps matching specs (0.596ms)
+✔ win32 dcpPluginEdit targets the plugins key with the pinned spec (0.1521ms)
+✔ win32 profileEdits writes only the keys it has: no model, no agents entry (0.1542ms)
+✔ win32 dcpTuiActions repairs every file holding the duplicate (1.0094ms)
+✔ insideOpenCode ignores 0, empty and blank values (1.2104ms)
+✔ deferredStep redacts the home directory (18.1882ms)
+✔ touchesOpenCode uses the agent and the explicit flag, not text (0.2608ms)
+✔ parity: every command the old regex flagged still matches (2437.1714ms)
+✔ parity: a claude-only plan matches no OpenCode command (1468.1565ms)
+✔ only rtk and context-mode prereqs carry the OpenCode flag (4515.6323ms)
+✔ a claude-only plan carries no OpenCode flag (4232.4044ms)
+﹣ --doctor stops the service its own probe started (2.2483ms) # POSIX shell stubs, as in opencode-service-run.test.mjs
+﹣ --doctor keeps a service the user started (0.1517ms) # POSIX shell stubs, as in opencode-service-run.test.mjs
+﹣ --update leaves no service running that its run started (0.1365ms) # POSIX shell stubs, as in opencode-service-run.test.mjs
+﹣ --doctor --no-exec neither lists processes nor stops the service (0.1415ms) # POSIX shell stubs, as in opencode-service-run.test.mjs
+﹣ --json --yes: stdout is one JSON object and the stop lines go to stderr (1.0884ms) # POSIX shell stubs; real-opencode covers Windows service stop
+﹣ a thrown error mid-run still stops the service this run started (0.2111ms) # POSIX shell stubs; real-opencode covers Windows service stop
+! lean-agents could not stop the OpenCode 2 background service its commands started: run `opencode service stop` by hand.
+✔ no pid before and a new one after: one opencode service stop row (4.6088ms)
+✔ the same pid before and after: nothing is stopped (0.2681ms)
+✔ a pid before and a new one after: nothing is stopped (not ours) (0.2645ms)
+✔ no pid before and none after: nothing is stopped (0.2646ms)
+✔ OpenCode 2 not configured: nothing is stopped (2.939ms)
+✔ cannot list the processes: nothing is stopped (0.5624ms)
+✔ the before list could not be read: nothing is stopped (0.2978ms)
+✔ #592: a guard stops the service its call started (1.041ms)
+✔ #592: a guard leaves a service that was running before its call (0.2222ms)
+✔ #592: a guard lists nothing and stops nothing without OpenCode 2 (0.2883ms)
+✔ #592: a guard whose process list cannot be read never stops anything (0.3543ms)
+✔ the refusal names the safe service stop command (0.484ms)
+✔ #546: the OpenCode CLI upgrade still blocks on a running service (0.2293ms)
+✔ #546: inside OpenCode the fix never tells the agent to stop its own service (0.2524ms)
+✔ #546: the RTK OpenCode plugin refresh does not block inside OpenCode (8.2529ms)
+✔ #546: only Skills CLI add/remove or the RTK OpenCode plugin refresh carry filesOnly (7.8895ms)
+✔ --update defers OpenCode steps whenever OpenCode is open, outside its session too; an unreadable process list still refuses (0.3594ms)
+✔ --update keeps the record, --doctor notes it, --uninstall removes the binary and keeps the data (#720) (3766.8116ms)
+✔ --uninstall with a recorded PATH entry and --no-exec keeps the record on Windows (#720) (1838.8197ms)
+✔ a hand-edited record outside the layout removes nothing (#720) (23.4772ms)
+✔ without a record the doctor says delete by hand and --uninstall removes nothing (#720) (2664.4025ms)
+✔ leftovers: nothing to report on a clean home or when only the data is left (#720) (16.6442ms)
+✔ Windows removes the PATH entry only when it was recorded for <root>/bin (#720) (19.4558ms)
+✔ resolveWindowsContextMode resolves NVM_SYMLINK to concrete node.exe + global context-mode/cli.mjs (2.5154ms)
+✔ useToolNode with direct Windows node replaces bare npx and adds its own legacy shape (99.3176ms)
+✔ isLegacy matches Windows drive-letter casing and slash variants when win=true (1.8169ms)
+✔ opencodeV2Adapter replaces a Windows backslash duplicate in instructions instead of appending a second copy (60.6896ms)
+✔ doctor flags invalid --agent id, Windows bare npx, leftover 1.x plugins on disk, 1.x rtk.ts, missing subagent models, and leftover gsd agents (667.8397ms)
+✔ Windows real home with no opt-out var set: the reminder shows (1.6371ms)
+✔ Windows real home with DO_NOT_TRACK set: hidden (1.1317ms)
+✔ Windows real home with ORCA_TELEMETRY_DISABLED set: hidden (0.1741ms)
+✔ Windows --home run (not the real home): the env is ignored, reminder shows (0.317ms)
+✔ macOS and Linux: unchanged, the env is ignored (0.2053ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+{
+  "plan": {
+    "skills": []
+  }
+}
+warning: {noise
+✔ orcaCliPath: PATH first, else the folder Orca's installer ships (118.8508ms)
+✔ orcaCliPath: a PATH `orca.cmd` becomes the orca.exe beside it (#842) (0.4268ms)
+✔ orca skills install: the three default skills, Orca --agent names, no Skills CLI copy (471.1099ms)
+✔ orca missing: every Orca step is skipped with one clear row, and a bare `orca` is never spawned (36910.0279ms)
+✔ orca skills install: --force only when the dry run says the shared copy is someone else's (`leave`) (48065.4031ms)
+✔ parseOrcaPlan: the real --json object, not a skill listing (0.9135ms)
+✔ summary tips: the three Orca settings, printed not written (#728) (292.0108ms)
+✔ install records what Orca wrote; --uninstall takes back only the copies nobody changed, and stays quiet about --force (105939.9765ms)
+✔ orcaSkillsToReplace: no orca means no probe, never a bare `orca` (2.4049ms)
+✔ parseOrcaPlan: text printed after the object is ignored (0.4852ms)
+✔ run keep without a step log: tail holds stdout only, so a stderr line cannot break the plan (108.1937ms)
+✔ install records only a skill's own folder: a plan naming any other path never becomes deletable (39229.2391ms)
+✔ Windows fixtures: .cmd stubs for git and npx, junctions instead of dir symlinks (13.2802ms)
+✔ summary tips: a missing orca on Windows is one "Install CLI & Skills" tip, looked up on the given PATH (3.3985ms)
+✔ parseOrcaPlan: output that starts with a non-plan object returns null instead of looping forever (157.8676ms)
+✔ --home: the probe and the install both give Orca that folder as HOME and USERPROFILE (10162.8738ms)
+✔ --uninstall of a `replace` row says where Orca put the original copy, once (9.9577ms)
+✔ orca missing: the skip row is not a failure, and no empty command is printed by the plan, the install or --doctor (67073.0596ms)
+✔ whereFirstIn win32: a PATH entry in 8.3 short form holds the long path `where.exe` prints (0.3524ms)
+✔ whereFirst win32: only `orca.js` on the PATH means orca is missing (0.2374ms)
+✔ whereFirst win32: an extensionless `orca` listed first does not hide `orca.cmd` (0.3505ms)
+✔ Claude Code: outbound off denies WebFetch and WebSearch for the main session; outbound on writes neither (2613.4012ms)
+✔ Claude Code: outbound off drops only the web tools from the read-write debug agent; outbound on keeps it inheriting all (3207.2175ms)
+✔ VS Code Copilot: outbound off lists documented tool aliases without the web; outbound on keeps the agent inheriting all (2741.2251ms)
+✔ OpenCode 2: outbound off denies webfetch and websearch for the main session; outbound on writes neither (2727.9527ms)
+✔ Antigravity: outbound off denies read_url and execute_url for the main session; outbound on writes no deny (2778.0456ms)
+✔ Claude Code: a JSONC settings file keeps its comment and its user deny rule (1396.1741ms)
+✔ OpenCode 2: a JSONC config keeps its comment and its user rule object (1316.0925ms)
+✔ Antigravity: the user's settings file keeps its deny rule and the user's own rules (1420.3278ms)
+✔ a two-argument render of debug keeps the agent inheriting every tool (48.8703ms)
+✔ --uninstall leaves the user's JSONC comment and rule and takes back only lean-agents' rules (4829.0233ms)
+✔ --uninstall removes only lean-agents' two rules, after the user adds their own (4725.7907ms)
+✔ a second run leaves every deny list as it was (8426.4323ms)
+✔ outbound off: no subagent file lean-agents writes grants a web tool (4894.0851ms)
+✔ outbound off: every OpenCode subagent denies webfetch and websearch (1694.3511ms)
+✔ outbound on: the research subagent keeps the web tools it had (4930.0326ms)
+✔ --project: outbound off drops the web tools from the repository subagents too (2168.161ms)
+✔ the agent renderers keep web tools when called without the web argument (2.974ms)
+✔ rtk install is brew on macOS and the pinned winget manifest on Windows, and no step runs a shell (2.6922ms)
+✔ a copy already on PATH is the user's: no install and no undo (0.2057ms)
+✔ the engine plans rtk through the package manager only, never a shell or a downloaded archive (2107.1383ms)
+✔ a context-mode step is npm install -g at the pin when the active Node needs no tool Node (4125.7992ms)
+✔ an rtk and a context-mode the user installed are skipped: no install step, so no undo either (4225.5021ms)
+﹣ a copy lean-agents installed, still at its pin, is not installed or undone by --update (0.1497ms) # POSIX stubs
+﹣ --doctor compares only rtk and context-mode with their pins, never uvx with Serena (0.1224ms) # POSIX stubs
+✔ install records rtk the way the engine writes it: tool, owner and undo, no bin path (70680.497ms)
+✔ --uninstall runs the recorded undo of the rtk lean-agents installed, and the record it wrote is gone after (46858.2963ms)
+✔ --remove-tools rtk is allowed and runs only the owned undo (48642.6143ms)
+✔ --update keeps undo and opencode on the rtk record and replaces the old install rtk record (89437.4827ms)
+✔ a second run keeps the install rtk record it already has, instead of replacing it with nothing (115390.8454ms)
+opencode-task: delivery check failed: no terminal in C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-par-CcqQ8h/proj.lean/opencode-task shows the prompt; read it with: orca terminal read --worktree path:C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-par-CcqQ8h/proj.lean/opencode-task
+antigravity-task: delivery check failed: no terminal in C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-par-CcqQ8h/proj.lean/antigravity-task shows the prompt; read it with: orca terminal read --worktree path:C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-par-CcqQ8h/proj.lean/antigravity-task
+two: delivery check failed: no terminal in C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-par-MHKMLp/proj.lean/two shows the prompt; read it with: orca terminal read --worktree path:C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-par-MHKMLp/proj.lean/two
+dead: delivery check failed: orca terminal read: runtime starting
+no-tail: delivery check failed: orca terminal read returned no terminal tail
+✔ default tiers by role, override, and profile mapping (4.2636ms)
+✔ worker commands are argv arrays with the model flag per agent (0.4843ms)
+✔ #756: the Orca worker argv is built per agent, with the model flag only where Orca takes one (0.5026ms)
+✔ #759: the Claude worker edits without plan mode (acceptEdits, not bypassPermissions) (0.3855ms)
+✔ #756: an empty or unknown --orca-agent fails before a git call or a file write (579.9685ms)
+✔ #756: a harness without a model flag records model null (1688.8428ms)
+✔ task file parsing rejects unsafe names (1.7713ms)
+﹣ start, status, ordered merge with rebase, clean (0.1421ms) # stub agent is a shebang script
+﹣ merge refuses unfinished workers; clean keeps unmerged ones (2.4937ms) # stub agent is a shebang script
+✔ #756: the Orca worker agent defaults to claude, --orca-agent picks another, a failed delivery check only warns (1607.5472ms)
+✔ #756: the CLI takes --orca-agent anywhere, needs a value, and warns without --agent orca (2047.3689ms)
+✔ #756: a transient read error does not stop the check, a lasting one is reported (1293.4061ms)
+✔ #756: a missing result.terminal.tail is a miss, not a crash (936.3035ms)
+✔ #756: an error, then two clean reads without the prompt, warns that no prompt was shown (0.3669ms)
+✔ #756: a Windows prompt path matches the path a terminal renders (0.2026ms)
+✔ loadWorkers refuses a hand-edited worker name that could escape the state dir (65.7735ms)
+✔ warp-claude-plugin pin uses commit ref and marketplaceSource returns repo#branch (Claude Code 2.1.322 cannot clone a SHA) (1.3603ms)
+✔ pinInUse and behindPins track warp-claude-plugin including same-version sha bumps (1.805ms)
+✔ claudeAdapter plans Warp plugin with pinned source and plugin-only undo; terminalCommands does not duplicate it (7.2522ms)
+✔ claudeAdapter sets source.ref before marketplace add when existing Warp marketplace entry has no ref (67.3102ms)
+✔ egmCommands: Antigravity manual line prints the pinned EGM version from core/pins.json (0.3194ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ #777 a fresh install writes the pinned CLI and one skill per terminal agent, and no Playwright MCP entry (1641.7231ms)
+✔ #777 the opt-in playwright-mcp tool still writes the server under its own tool name (1697.8035ms)
+✔ #777 --update removes an unchanged lean Playwright MCP entry with its record and keeps one the user changed (4530.2662ms)
+✔ #777 --uninstall undoes each skill and the CLI lean installed, as the records saved in state.json (141870.8864ms)
+✔ #777 --remove-tools playwright takes the skill of each agent and the shared CLI with the last agent that uses it (108784.8818ms)
+✔ #777 --doctor reads playwright-cli against the pin and each terminal agent's skill file (21529.5491ms)
+✔ #777 an untagged 2.6.0 Playwright MCP entry is migrated for each terminal agent (2195.8942ms)
+✔ #777 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone (4091.343ms)
+✔ #777 --update keeps a `playwright` server the user changed in Claude Code, and plans no `claude mcp` call to plan it (3830.0442ms)
+✔ #777 the Claude Code migration step is planned with no undo, so --uninstall leaves the server alone (1929.3676ms)
+✔ #777 the terminal agents get the CLI + skill only for playwright and the MCP server only for playwright-mcp (12465.961ms)
+✔ #777 --doctor asks a terminal agent for no MCP server on playwright alone, and a VS Code/Cursor-only install for no CLI (47510.0717ms)
+✔ #777 a lean-installed CLI is upgraded when the pin moves, a copy from PATH is left alone (37334.783ms)
+✔ #777 --remove-tools playwright never uninstalls a CLI that was already on PATH (25217.0402ms)
+✔ #777 --remove-tools playwright takes a VS Code/Cursor MCP entry it owns and leaves one from playwright-mcp (101246.1131ms)
+✔ #777 the installed rules name playwright-cli and its skill, and mention the MCP only for playwright-mcp (2.5404ms)
+✔ #777 the real Playwright check keeps its socket folder short and its npm prefix inside its HOME (0.7765ms)
+✔ #777 the dependency pins keep one SHA for the pinned tag, and the skill is added at that SHA (0.3191ms)
+✔ #777 --update (really run) never removes a Claude Code `playwright` server the user customized, and removes lean's own (56775.0749ms)
+✔ #777 a Claude Code dry run asks `claude mcp get` nothing, even with no earlier record (45234.2989ms)
+✔ #777 with playwright and playwright-mcp both installed, --remove-tools playwright leaves the MCP entry and the tool playwright-mcp (19853.2827ms)
+✔ #777 with playwright and playwright-mcp both installed, --remove-tools playwright-mcp leaves the CLI and the skill (18982.075ms)
+✔ #777 an MCP edit the user changed keeps its own tool only: playwright-mcp still goes beside it (18571.586ms)
+✔ #777 --doctor with --tools playwright-mcp checks the OpenCode `playwright` server (5576.0666ms)
+✔ #777 --remove-agents opencode-v2 keeps Claude Code's playwright-cli skill: OpenCode's undo names its own agent (46957.1332ms)
+✔ #777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and drops -a only when every copy is lean's (91520.6252ms)
+✔ #777 a Claude Code `playwright` server kept on --update leaves no undo for --uninstall (26702.626ms)
+✔ #777 an OpenCode `playwright` entry the user changed, kept on --update, survives --uninstall (1526.8675ms)
+✔ #777 the CLI install record uninstalls from the npm prefix the install used (88942.7229ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ #843 claude + playwright-extension plans the pinned CLI + skill, no MCP entry, and the attach note (75174.9232ms)
+✔ #843 antigravity + playwright-extension plans the pinned CLI + skill, no MCP entry, and the attach note (63437.8372ms)
+✔ #843 with playwright selected too, --remove-tools playwright-extension keeps the CLI and the skill (112538.4154ms)
+✔ #843 claude + both Playwright tools: --remove-tools playwright-extension drops it from the saved tools, then --remove-tools playwright removes the CLI and the skill (55682.5136ms)
+✔ #843 claude + playwright-extension, --add-tools playwright, --remove-tools playwright drops it from the saved tools and keeps the CLI and the skill for playwright-extension (66296.6124ms)
+✔ #843 a CLI record an earlier run tagged playwright-extension is kept and retagged when playwright-extension goes and playwright stays (55759.5458ms)
+✔ #843 --remove-tools playwright while playwright-extension stays hands the CLI and the Claude Code skill over, and removing the extension then takes them (51367.4254ms)
+✔ #843 playwright-extension alone: --remove-tools takes the CLI and skill it installed (47270.3801ms)
+✔ #843 opencode-v2 keeps its playwright-extension MCP entry and gets no CLI for it (675.4164ms)
+✔ #843 --doctor checks the CLI and the skill for claude + playwright-extension (2595.2891ms)
+✔ --update moves our marketplace ref before the add, backs settings.json up, and --uninstall restores it (4152.2694ms)
+✔ a marketplace entry with another repo is the user's: left alone with a warning naming it (1379.0572ms)
+✔ a fresh install records the marketplace entry and --uninstall removes it (1505.1121ms)
+✔ a prior record with the update sequence is installed again through marketplace update + plugin update (1169.5297ms)
+✔ a real state record (desc and undo, no run) still counts as installed (1277.9286ms)
+✔ a prior record with ok:false is not installed: a fresh plugin install runs (1374.9167ms)
+✔ no ref move keeps origin/main commands: marketplace add + plugin install, no update step (1114.2692ms)
+✔ pr-green: no checks fails (1.7373ms)
+✔ pr-green: a pending check fails and is named (0.5625ms)
+✔ pr-green: a failed check fails and is named (0.2329ms)
+✔ pr-green: a cancelled check fails and is named (0.2216ms)
+✔ pr-green: all passing is ok (1.0736ms)
+✔ pr-green: pass with skipping is ok and warns (0.2289ms)
+✔ pr-green: an unknown bucket fails closed (0.1749ms)
+✔ pr-green: only fields listed by gh pr checks are requested (0.1739ms)
+✔ pr-green: a cancelled job with no runner and no steps is reported separately (0.8744ms)
+✔ pr-green: a cancelled job that ran steps is a normal failure (3.8973ms)
+﹣ pr-green: a green set with job details still exits 0 (0.2005ms) # needs a shell gh shim; on Windows gh is gh.exe
+✔ pr-green: a no-runner cancel from an older run is ignored when a newer run passed (0.6617ms)
+✔ pr-green: a no-runner cancel is ignored when only the latest newer run counts (0.2157ms)
+✔ pr-green: a no-runner cancel stays when the latest newer run has a pending check (0.2375ms)
+✔ pr-green: a no-runner cancel without a newer run still fails (0.1531ms)
+✔ pr-green: a no-runner cancel next to a newer run with a failure still fails (0.1867ms)
+✔ pr-green: a cancelled check that ran steps is not superseded (0.1481ms)
+✔ pr-green: a newer run of another workflow does not supersede (0.134ms)
+✔ pr-green: usage errors exit 2 (728.432ms)
+﹣ pr-green CLI: pending JSON with gh exit 8 still judges and exits 1 (0.0881ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green CLI: failing JSON with gh exit 0 exits 1 (0.0606ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green CLI: null JSON with gh exit 0 exits 2 (0.0586ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green CLI: an object instead of an array exits 2 (0.0681ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green CLI: green JSON with gh exit 0 exits 0 (0.0614ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green --wait: all green exits 0 after one poll (0.0586ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green --wait: pending then one failure exits 1, names the check and its URL, stops polling (0.0693ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green --wait: cancelled and timed-out checks exit 1 at once (0.072ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green --wait: a cancelled job with no runner exits 1 at once (0.1027ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green: a superseded no-runner cancel exits 0 through gh, without a job lookup (0.0739ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green --wait: pending then green exits 0 after more than one poll (0.089ms) # needs a shell gh shim; on Windows gh is gh.exe
+﹣ pr-green without --wait: a pending check still exits 1 on the first poll (0.0617ms) # needs a shell gh shim; on Windows gh is gh.exe
+✔ #828: no profile lists opencode-v1 or Copilot CLI (4.2942ms)
+✔ #828: the github-copilot profile lists vscode-copilot and keeps its unprefixed-model note (2.1961ms)
+﹣ A1: steps print one line each, child output goes to the log, none on the terminal (1.29ms) # SKIP
+﹣ A1: a failing step prints its last lines and the log path (0.1855ms) # SKIP
+﹣ A5: --verbose keeps the full child output on the terminal (0.1282ms) # SKIP
+﹣ A5: --json --dry-run output is one JSON object with the usual keys (0.1274ms) # SKIP
+﹣ prompts never hang: a child that reads stdin gets EOF (0.1329ms) # SKIP
+✔ A2: the file list shows only changes, then one "N unchanged" line (0.8867ms)
+﹣ a chatty child (over 1 MB) is not killed and the tail is the last lines (0.1163ms) # SKIP
+﹣ the log dir is owner-only (0.1778ms) # SKIP
+﹣ a log that cannot be written falls back to the terminal and the install goes on (0.1443ms) # SKIP
+✔ tilde only replaces a whole home folder, never an empty home or / (0.918ms)
+﹣ A4: plan command lines print the home dir as ~ (0.1401ms) # SKIP
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ #489: a command that reads stdin does not wait (quiet) (583.0487ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ #489: a command that reads stdin does not wait (verbose) (426.3046ms)
+﹣ #489: rtk init gets no stdin either (0.1647ms) # SKIP
+✔ a folded release state passes every check (54.4154ms)
+✔ a leftover changelog fragment fails (28.3615ms)
+✔ a stale version in the root of the lockfile fails (57.732ms)
+✔ a stale version in packages[""] of the lockfile fails (44.3148ms)
+✔ a stale pin fails on its own key: only lean-team behind (54.9091ms)
+✔ a pre-release tag is not the pin (95.4283ms)
+✔ every lean-agents# tag in the manual install must be v<version> (37.0354ms)
+✔ a manual install without any lean-agents# tag fails (40.4226ms)
+✔ lines under ## [Unreleased] and a missing version section fail (72.0597ms)
+✔ the tag check answers from git exit codes: absent skips, no origin/main fails, a git error is not a skip (93.691ms)
+✔ a real tag off origin/main fails; a fixed origin/main passes (2828.929ms)
+✔ the script exits 0 on a real folded clone and 1 after a version bump is missed (2083.4809ms)
+✔ outside a git repo the CLI exits 1 and still prints every check (358.4322ms)
+✔ a prose sentence that ends in a tag still passes (56.6095ms)
+✔ #832 --remove-agents claude undoes lean-team for claude only and keeps the opencode records (4586.4525ms)
+✔ #832 --remove-agents claude drops claude's lean-team record and keeps opencode's (2983.4459ms)
+✔ #832 --remove-agents claude undoes lean-update for claude only and keeps the opencode records (4188.0042ms)
+✔ #832 --remove-agents claude drops claude's lean-update record and keeps opencode's (3562.8545ms)
+✔ #832 --uninstall runs one agent-less removal per lean skill and no per-agent one (6643.8861ms)
+✔ #832 --remove-tools lean-team plans one agent-less removal and drops its records (2465.5098ms)
+✔ #832 --remove-tools lean-team plans one agent-less removal and drops its records (2.6.0 records) (2521.7977ms)
+✔ --remove-agents cursor: dry run changes nothing; apply removes only cursor files and records (2598.7013ms)
+✔ --remove-agents refuses to remove every agent, skips agents without records, rejects unknown names (2530.4093ms)
+✔ the printed --remove-agents hint works after --agents dropped the agent; --json output stays JSON (4954.0138ms)
+✔ --update drops records of deleted files no agent plans any more, and keeps planned ones (2532.6743ms)
+✔ --update with fewer --agents points to --remove-agents; retired tool message is honest (4416.7993ms)
+✔ doctor: a deleted stale OpenCode tui.json is a note, not a missing error (2580.4887ms)
+✔ --update offers the saved undo of a retired tool (default no keeps it); --remove-agents after a rerun removes the files (4663.5244ms)
+✔ --remove-tools accepts a tool retired in 2.0 while its records remain (1990.7984ms)
+✔ #629: --remove-tools playwright does not match playwright-extension files or untagged commands (2500.3256ms)
+✔ #629: --remove-tools warn-only no-record install uses neutral wording and says Nothing to remove (1861.5261ms)
+✔ #840 --remove-tools playwright-mcp removes its entry from every shared config (tagged state) (2527.5559ms)
+✔ #840 --remove-tools playwright-mcp removes its entry from every shared config (untagged state) (1953.8503ms)
+✔ #840 --remove-tools serena removes its entry from every shared config (tagged state) (2446.4955ms)
+✔ #840 --remove-tools serena removes its entry from every shared config (untagged state) (2045.4776ms)
+✔ #840 --remove-tools playwright-extension removes its entry from every shared config (tagged state) (2090.4022ms)
+✔ #840 --remove-tools playwright-extension removes its entry from every shared config (untagged state) (2420.3399ms)
+✔ #840 --remove-tools playwright-mcp keeps a team server (jira) in the same files (2.6.0 state) (2289.6214ms)
+✔ #840 resolver: only the parents lean writes, only a core MCP tool id (10.0066ms)
+✔ #840 untagged edits at other paths stay, and the plan does not claim an edit it keeps (2304.9279ms)
+✔ #840 a tool whose untagged entry the user replaced is kept, not reported as removed (2101.4772ms)
+✔ #840 --remove-tools prints one `edited <file>` line per reverted shared file (2317.6861ms)
+✔ #840 a user-replaced entry stays and the other files lose serena, then a retry removes it (tagged state) (3245.757ms)
+✔ #840 a user-replaced entry stays and the other files lose serena, then a retry removes it (untagged state) (2726.5975ms)
+✔ #840 --uninstall still removes every MCP entry lean wrote (2175.4865ms)
+✔ #840 wedge 1: a serena key the user already deleted counts as removed, and the tool goes (1759.1628ms)
+✔ #840 wedge 2: a config file the user deleted counts as removed, not as changed (2013.332ms)
+✔ #840 wedge 2 guard: a file that exists and holds the user entry still keeps the tool (2025.7018ms)
+✔ #840 wedge 3: editChanged handles arrayRemove, deleted keys, arrayAdd pins, and broken JSONC (5.8488ms)
+✔ #840 wedge 3: --remove-tools copilot-usage reverts its arrayRemove in a shared cli.json without wedging (3831.9954ms)
+✔ #840 wedge 3: --remove-tools dcp does not wedge when plugins entry was removed and keeps cli.json free of duplicate (3278.6252ms)
+✔ #840 wedge 3: a value the user added back to the list is theirs (kept, one copy) (3270.3085ms)
+✔ #840 wedge 4: only the latest entry decides, and no old value comes back (3123.7789ms)
+✔ #840 wedge 4: a key the user changed keeps a later entry from writing an older value back (3059.4381ms)
+✔ #840 wedge 4: superseded arrayAdd pin bump removes cleanly and keeps a user-downgraded pin (2274.5527ms)
+✔ #840 blocker: untagged non-tool records (agents.orchestrator) are never reverted by --remove-tools (2360.318ms)
+✔ --remove-tools copilot-usage: plan shows its undo, apply reverts it, other records stay (5752.0491ms)
+✔ --remove-tools rtk: a copy the user installed stays, dropped from the saved tools (#839) (1758.9251ms)
+✔ --remove-tools nope: unknown tool lists valid names, exit 2 (2006.4691ms)
+✔ --remove-tools: a saved tool with no record warns and stays saved (1997.2527ms)
+✔ --remove-tools copilot-usage: a file left because the user edited it keeps its record (2149.6831ms)
+✔ --remove-tools: a failed undo command stays recorded and fails the run (3395.8079ms)
+✔ renderRules header names each agent personal-rules location and drops core/AGENTS.md (#726) (3.0504ms)
+✔ updaterMode is null when autoUpdate is on and set when off (#726) (0.483ms)
+✔ --network on and default --yes leave tool auto-updaters on (no DISABLE_AUTOUPDATER, no update: disable) (#726) (3873.274ms)
+✔ --network off and --auto-update off still disable updaters and --uninstall removes them (#726) (2908.6464ms)
+✔ switching from --network off to --network on removes lean-written updater keys and keeps user-set ones (#726) (3334.7355ms)
+✔ seeded older All on state with recorded updater keys: --update removes them (#726) (1124.3461ms)
+✔ a plain re-run without --agents detects agents like a run with no state (6341.4565ms)
+✔ a plain re-run keeps network off, privacy strict, ponytailMode, adhdAlways and profile; --network on still wins (4781.4422ms)
+✔ a plain re-run with no --agents keeps network off and prints it (4016.3948ms)
+✔ --network, --privacy and --ponytail-mode on the re-run change the saved choice (4537.2417ms)
+✔ a first install with no state.json and --yes still defaults to network on (1551.5471ms)
+✔ --update still re-applies the saved choices (2589.3854ms)
+✔ install -> plain re-run -> --update -> --uninstall leaves no state file (4725.9996ms)
+✔ --update keeps the saved adhdAlways false and ponytailMode ultra (2933.5887ms)
+✔ a plain re-run over a 2.6 state with only privacy strict keeps network off (4171.6072ms)
+✔ DCP TUI detection uses the injected filesystem (4.8236ms)
+✔ copilot usage and DCP TUI edits merge into one planned cli.json action (68.8629ms)
+✔ --remove-tools dcp keeps an updated cli.json free of the duplicate entry (4714.8067ms)
+✔ always-on flag actions are scoped to Claude and OpenCode and omitted when disabled (27.3091ms)
+✔ OpenCode undo allows an XDG_CONFIG_HOME root outside the isolated home (295.2454ms)
+✔ doctor reports DCP health only for the OpenCode 2 cache layout (1148.3714ms)
+✔ shared JSON removal updates the chain and uninstall restores user bytes (3419.3289ms)
+✔ --install-terminal adopts a present app with --no-exec (1621.2245ms)
+✔ --remove-tools codeburn is stateless (2016.3929ms)
+✔ declined app adoption persists and explicit install overrides it (4250.1775ms)
+✔ old JSON records without tool tags stay until uninstall (2216.5159ms)
+✔ disabling always-on retires the managed flag and allows re-enabling (5739.1067ms)
+✔ disabling always-on leaves a user-edited flag untouched (3138.3883ms)
+✔ a pin bump leaves an i-have-adhd checkout lean-agents did not install (81532.0426ms)
+✔ app install and update share one desc, so state keeps one undo per app (2.8635ms)
+✔ a Windows Warp update refuses while Warp runs, before downloading (0.5244ms)
+✔ the macOS Orca script takes target, url, sha and verifier as positional args (1.1636ms)
+✔ app rows: a managed app behind its pin updates, a user-installed one is left alone, equal or newer is skipped (4.0404ms)
+✔ app installers: only on a real home, pinned url and sha256, adopted apps are never uninstalled (1.2485ms)
+✔ dcp is skipped without opencode-v2, and --ponytail-mode rejects unknown modes (1571.1018ms)
+✔ extra DCP TUI entry: doctor flags the cli.json entry, --update removes it, --uninstall puts it back (4754.4753ms)
+✔ --remove-tools dcp,ponytail drops only their plugin entries from a shared opencode.jsonc (2147.2811ms)
+# skipping pwsh: pwsh not found on PATH
+﹣ pwsh Invoke-Download: a 503 once, then 200: two requests and success (1.2142ms) # pwsh not found on PATH
+﹣ pwsh Invoke-Download: a 404 is requested once and fails (0.1711ms) # pwsh not found on PATH
+﹣ pwsh Invoke-RetryDownload: a 503 once, then 200: two requests and success (0.1279ms) # pwsh not found on PATH
+﹣ pwsh Invoke-RetryDownload: a 404 is requested once and fails (0.135ms) # pwsh not found on PATH
+﹣ pwsh Invoke-RetryDownload: four 404 runs in parallel each fail once (0.155ms) # pwsh not found on PATH
+✔ powershell.exe Invoke-Download: a 503 once, then 200: two requests and success (2207.5504ms)
+✔ powershell.exe Invoke-Download: a 404 is requested once and fails (1047.293ms)
+✔ powershell.exe Invoke-RetryDownload: a 503 once, then 200: two requests and success (2095.9638ms)
+✔ powershell.exe Invoke-RetryDownload: a 404 is requested once and fails (1040.282ms)
+✔ powershell.exe Invoke-RetryDownload: four 404 runs in parallel each fail once (1555.0342ms)
+✔ a 503 once, then 200: one retry after 1s (151.4953ms)
+✔ a 404 is not retried (31.6693ms)
+✖ curl: a 404 is not retried (85.1883ms)
+✔ curl: a 503 once, then 200: one retry and exit 0 (2119.3355ms)
+✔ #702-1: an untouched rerun inherits noRestore, so uninstall does not restore the pre-upgrade backup (42.9003ms)
+✔ #702-1: uninstall after create, edit, update and an untouched rerun matches the run without the rerun (48.2161ms)
+✔ #702-2: retireOwned moves every sibling entry hash that matched the old text (26.4087ms)
+✔ #702-3a: a step recorded under another Node does not claim a copy already installed on this Node (0.5187ms)
+✔ #702-3b: an older-Node command record survives refreshUndo while its copy stays installed (0.3585ms)
+✔ #702-4: doctor names who must update a context-mode behind its pin (1772.2076ms)
+✔ #702-5: bun undo keeps the PATH removal lean-agents recorded when the entry is still on the user PATH (34.7409ms)
+✔ claude: install then --uninstall leaves HOME as it was (2132.4907ms)
+✔ opencode-v2: install then --uninstall leaves HOME as it was (1903.6695ms)
+✔ antigravity: install then --uninstall leaves HOME as it was (1888.0031ms)
+✔ cursor: install then --uninstall leaves HOME as it was (1941.4401ms)
+✔ vscode-copilot: install then --uninstall leaves HOME as it was (1875.6771ms)
+✔ random config (seed 1000): install then --uninstall leaves HOME as it was (1590.58ms)
+✔ random config (seed 1001): install then --uninstall leaves HOME as it was (1639.2874ms)
+✔ random config (seed 1002): install then --uninstall leaves HOME as it was (1744.8682ms)
+✔ random config (seed 1003): install then --uninstall leaves HOME as it was (1895.6711ms)
+✔ random config (seed 1004): install then --uninstall leaves HOME as it was (1841.2056ms)
+✔ random config (seed 1005): install then --uninstall leaves HOME as it was (2311.2289ms)
+✔ random config (seed 1006): install then --uninstall leaves HOME as it was (1679.8961ms)
+✔ random config (seed 1007): install then --uninstall leaves HOME as it was (1827.8214ms)
+✔ random config (seed 1008): install then --uninstall leaves HOME as it was (2118.3917ms)
+✔ random config (seed 1009): install then --uninstall leaves HOME as it was (1886.201ms)
+✔ random config (seed 1010): install then --uninstall leaves HOME as it was (2029.1499ms)
+✔ random config (seed 1011): install then --uninstall leaves HOME as it was (2109.3646ms)
+✔ C:\Users\esteb\AppData\Local\Temp\lean-test-run-VSBPhG\lean-run-tests-fixture-HCmHbI\pass.test.mjs (180.9586ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 195.3507
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: fixture failure
+    at file:///C:/Users/esteb/AppData/Local/Temp/lean-test-run-VSBPhG/lean-run-tests-fixture-FiYIhx/fail.test.mjs:6:8
+    at ModuleJob.run (node:internal/modules/esm/module_job:437:25)
+    at async node:internal/modules/esm/loader:639:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: undefined,
+  expected: undefined,
+  operator: 'fail',
+  diff: 'simple'
+}
+
+Node.js v24.15.0
+✖ C:\Users\esteb\AppData\Local\Temp\lean-test-run-VSBPhG\lean-run-tests-fixture-FiYIhx\fail.test.mjs (216.5995ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 235.9085
+
+✖ failing tests:
+
+test at ..\..\..\..\..\AppData\Local\Temp\lean-test-run-VSBPhG\lean-run-tests-fixture-FiYIhx\fail.test.mjs:1:1
+✖ C:\Users\esteb\AppData\Local\Temp\lean-test-run-VSBPhG\lean-run-tests-fixture-FiYIhx\fail.test.mjs (216.5995ms)
+  'test failed'
+✔ run-tests points temp dirs at a run root and removes it (406.0931ms)
+✔ run-tests removes the run root after a failing test (443.0498ms)
+✔ every core/pins.json key is named in docs/SECURITY-REVIEW.md (3.0151ms)
+✔ #873 the core serena command disables the dashboard (1.4539ms)
+✔ #873 claude, opencode-v2 and antigravity render serena with --enable-web-dashboard false (3360.9613ms)
+✔ #873 --update moves a lean-written 2.7 opencode-v2 serena entry to the dashboard flag (2893.7003ms)
+✔ #873 --update moves a lean-written 2.7 antigravity serena entry to the dashboard flag (2967.37ms)
+✔ #873 --update keeps a opencode-v2 serena entry the user changed with --context (2831.5223ms)
+✔ #873 --update keeps a opencode-v2 serena entry the user changed with --from (2826.0211ms)
+✔ #873 --update keeps a antigravity serena entry the user changed with --context (3222.7344ms)
+✔ #873 --update keeps a antigravity serena entry the user changed with --from (3056.3037ms)
+✔ #873 --uninstall after --update removes the opencode-v2 serena entry lean wrote (3065.2719ms)
+✔ #873 --uninstall after --update removes the antigravity serena entry lean wrote (3301.6897ms)
+✔ #873 claude --update replaces a serena server lean added in 2.7, and leaves one the user changed (3368.1245ms)
+✔ #873 --doctor reports serena OK with the extra args (3128.7081ms)
+✔ the setup-doctor pin rides along with every install, like lean-update (1.2427ms)
+﹣ the doctor reports pin drift for setup-doctor and records it on install (0.255ms) # POSIX-only stub
+✔ --no-exec plans one setup-doctor skill step per agent at the release tag (1058.624ms)
+﹣ the real run installs one setup-doctor entry per agent and --uninstall removes them in one go (0.3525ms) # POSIX-only stub
+✔ SKILL.md runs the doctor through the script and no longer points at v1 commands (0.4405ms)
+﹣ --doctor lists a setup-doctor row: ok when the skill is installed, a note with the fix when it is not (0.2469ms) # POSIX-only stub
+﹣ every detection command runs read-only in a temp HOME (0.9124ms) # SKIP
+﹣ the documented backup snippet copies only the named file, then removes the folder (0.1316ms) # SKIP
+✔ skills\clean-slate\SKILL.md has a valid frontmatter and examples (2.009ms)
+✔ skills\lean-team\SKILL.md has a valid frontmatter and examples (0.615ms)
+✔ skills\lean-update\SKILL.md has a valid frontmatter and examples (0.4747ms)
+✔ skills\parallel-sessions\SKILL.md has a valid frontmatter and examples (0.4824ms)
+✔ skills\setup-doctor\SKILL.md has a valid frontmatter and examples (0.4457ms)
+✔ skills\token-audit\SKILL.md has a valid frontmatter and examples (0.313ms)
+✔ skills\update-models\SKILL.md has a valid frontmatter and examples (0.3423ms)
+✔ .claude\skills\release-train\SKILL.md has a valid frontmatter and examples (0.3449ms)
+✔ the coordinate skill is retired and release-train is checked (0.4559ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ #475: spawnArgs on Windows runs a .cmd shim through cmd.exe with every argument escaped, never with shell (7.0298ms)
+✔ #630: spawnArgs on Windows returns the absolute .exe match, never the bare name (0.3233ms)
+✔ #475: tricky arguments reach the child unchanged (a .cmd shim on Windows, a script on POSIX) (244.1927ms)
+✔ #507: an absolute .cmd path and the same bare name produce the same Windows argv (1.1145ms)
+✔ #507: versionFull reads a real .cmd shim, including from a folder with a space (138.2471ms)
+✔ #475: no DEP0190 warning from the engine (3768.4068ms)
+✔ #636: spawnArgs never returns a bare Windows name that has no PATH match (2.3887ms)
+✔ #636: spawnArgs resolves a name that already ends in .exe (0.3353ms)
+✔ #636: a relative Windows name with a separator is treated as missing (0.1892ms)
+✔ #636: sys32 builds an absolute System32 path on Windows path rules (1.0193ms)
+✔ #636: spawnFor reports ENOENT for a .cmd in the cwd (337.6078ms)
+✔ #636: spawnFor reports ENOENT for a .exe in the cwd and never runs it (410.4254ms)
+✔ #640: comspec trusts only a drive-letter absolute path, otherwise System32 (10.5459ms)
+✔ #640: sys32 ignores a relative or UNC SystemRoot (4.0097ms)
+✔ #640: a .cmd shim runs through the trusted comspec, never a bare cmd.exe (4.6632ms)
+✔ #640: parallel sends git and orca through spawnFor, never a bare spawn (1.3996ms)
+✔ a failed rename leaves the old state.json byte-for-byte intact and no temp file (18.6906ms)
+✔ a failed write leaves the old state.json byte-for-byte intact and no temp file (13.9941ms)
+﹣ a successful swap writes the text owner-only (0.159ms) # SKIP
+﹣ a write error mid-apply leaves a state.json that --uninstall can fully undo (0.9239ms) # SKIP
+﹣ a failing command still leaves state.json with the applied files, and a re-run merges into it (0.1562ms) # SKIP
+✔ renderSummary: escapes, hides the home path, lists failures, picks the language (25.964ms)
+✔ canOpen: never under CI, --json, a dry run or without a terminal (0.2964ms)
+✔ install writes summary.html in the state dir; --uninstall removes it (1716.5911ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+Successfully removed 1 skill(s)
+Done!
+Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c, line 76
+✔ exitCrashAfterDone: true for skills CLI crash on exit after Done! (2.1118ms)
+✔ exitCrashAfterDone: false when status is 0 (0.1791ms)
+✔ exitCrashAfterDone: false without Done! (0.1672ms)
+✔ exitCrashAfterDone: false without the assertion (0.1631ms)
+✔ exitCrashAfterDone: false for a non-skills argv (0.1953ms)
+✔ run(): counts skills crash on exit after Done! as done (188.4275ms)
+✔ terminalCommands: installTerminals with system false gives no install commands (4.8984ms)
+✔ terminalCommands: installTerminals with system true on win32 gives install commands with skipIfExists (0.9174ms)
+✔ terminalCommands: installTerminals with system true on linux gives no install commands (0.1905ms)
+✔ terminalCommands: a managed app behind its pin reinstalls even when present (0.2794ms)
+✔ terminalCommands: an adopted app keeps its install command but has no undo (0.2699ms)
+✔ terminalCommands: Warp on macOS installs with brew install and updates with brew upgrade (0.3835ms)
+✔ terminalCommands: an Orca update replaces the app where it was found and refuses while it runs (0.4238ms)
+✔ terminalCommands: an Orca update copies to .new before removing the old app (0.3448ms)
+﹣ terminalCommands: the Orca update script keeps the old app when the copy fails and swaps it when it works (0.16ms) # the Orca install/update script under test is the macOS DMG path
+﹣ terminalCommands: a failed fresh Orca install leaves no partial .new, a failed swap keeps the complete one (0.2155ms) # the Orca install/update script under test is the macOS DMG path
+﹣ terminalCommands: Orca update cleans up on every failure and detaches the DMG once it is attached (0.11ms) # the Orca install/update script under test is the macOS DMG path
+✔ appUpdateTarget: home app updates in place, /Applications needs write access, running Orca is refused (1.5091ms)
+✔ installedAppVersions: reads CFBundleShortVersionString, and a missing app or system:false reads nothing (0.6901ms)
+✔ --custom-file ~/x.json resolves under --home (1537.882ms)
+✔ --custom-file ~\x.json resolves under --home (1589.6005ms)
+✔ --home ~ is the real home and a missing file is named there (865.999ms)
+✔ --custom-file ./ and an absolute path are unchanged (3536.7215ms)
+✔ --custom-file ./ resolves against the cwd, not --home (1621.9254ms)
+✔ --project ./ resolves against the cwd, not --home (885.921ms)
+✔ --project with no value fails instead of resolving the cwd (401.2651ms)
+✔ --project ~/repo resolves under the home it is written into (967.7911ms)
+✔ TOOL_NODE is the highest Node range the pins declare, without the range operator (1.5559ms)
+✔ no test file hard-codes the tool Node version; LEAN_AGENTS_NODE comes from TOOL_NODE (77.1793ms)
+✔ rtk, uv, gh, jq, the Antigravity cask and Bun are tracked with a source, version and check date (2.4875ms)
+✔ every non-harness pin either moved this refresh or carries a why (#879) (0.4377ms)
+✔ tool, cask and download pins stay out of state.json pins; the rtk release pin is tracked so --update can move it (#839) (0.9971ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ doctor with noMcp runs no `mcp list` and no npx codeburn, and says so (34835.2278ms)
+﹣ --doctor --no-mcp reaches doctor: a stub claude never gets `mcp list` (2.3444ms) # SKIP
+✔ --help lists --no-mcp (267.5005ms)
+✔ --dry-run --json lists opencode.jsonc key edits, redacted and without the home path (1076.3671ms)
+✔ --update with a saved `none` profile shows the manual model step (2385.4956ms)
+✔ with the github-copilot profile there is no manual model step (1486.6928ms)
+✔ a removed profile name, passed or saved, stops with exit 1 and a clear message, changing nothing (5895.2044ms)
+✔ summary page rows match what was installed and what doctor reports (4237.4767ms)
+✔ summary page: no auto-update or cheap-subagent claim that is not true (22.9502ms)
+✔ --dry-run --json redacts a user secret in an old value: key name, command flag, header or env (1189.5188ms)
+✔ --dry-run --json redacts --flag=value in strings and arrays, in old and new values (1326.4757ms)
+✔ --dry-run --json hides old and new of every key under env, environment or headers (1155.8898ms)
+✔ --dry-run --json reports arrayAdd, arrayRemove and remove edits (1262.6659ms)
+✔ --add-tools and --remove-tools with a saved removed profile name say so and do not crash (2503.3326ms)
+✔ --lang es shows the manual model step in Spanish (1356.3199ms)
+✔ #14: a missing scripts/X.mjs argument points at this package when X exists here (8.4193ms)
+✔ #14: a missing scripts/lib/X.mjs argument points at this package lib folder (2.5784ms)
+✔ #14: a missing file that does not exist here is left as it is (7.1824ms)
+✔ #14: an existing file is left as it is (4.7055ms)
+✔ #14: a missing absolute node binary runs as this node (5.1876ms)
+✔ #14: a file: URL in an -e script is rebuilt for this package when the old file is missing (8.2947ms)
+✔ #14: refreshUndo gives a skipped command the undo planned by this package, and keeps the rest (0.5178ms)
+✔ #14: --uninstall runs a saved undo whose package folder is gone (533.5469ms)
+✔ #12: a rerun that rewrites an unedited lean file leaves nothing behind (2717.7754ms)
+✔ #12: a 2.1.0-style state (newest entry bare, same hash) removes the lean file once, in one line (1474.6912ms)
+✔ #12: a file the user edited after install is still left (1755.7688ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+✔ Bun undo (win32) removes only the binary and keeps the user's ~/.bun content (1277.7827ms)
+✔ Bun undo (win32) removes the dirs it created once they are empty (1209.2599ms)
+✔ Bun undo refuses a hand-edited dir that is not ~/.bun (1218.5458ms)
+lean-agents: not passed to child processes (unsafe or carries a credential): GIT_ASKPASS, GIT_EDITOR
+SKILLS_NO_MATCHING_SKILLS
+some other error
+✔ #13: a skills remove that finds nothing to remove counts as done (134.365ms)
+✔ #13: a skills remove that fails for another reason still fails (128.8145ms)
+✔ #15: bun undo keeps the user PATH entry when it was already there at plan time (1.1457ms)
+✔ #15: bun undo removes the PATH entry when lean-agents added it (0.304ms)
+✔ --uninstall --dry-run lists undo for bun-path and jq and leaves state.json unchanged (414.1717ms)
+✔ a failed undo command stays recorded, nothing is archived, and a second --uninstall retries it (1838.1834ms)
+✔ a state with one ok:false command whose undo fails: --uninstall --yes finishes ("Uninstalled") (1379.334ms)
+✔ uninstall keeps a replaced serena entry in opencode and antigravity and reports it (1711.963ms)
+✔ uninstall removes unchanged lean keys from a file the user edited elsewhere (1914.9602ms)
+✔ lifecycle install, update, remove-tools, uninstall keeps the user entry (3155.3972ms)
+✔ uninstall keeps an enabled flag the user put back after lean removed it (1966.8809ms)
+✔ uninstall keeps a plugins value the user replaced with {} (1637.6479ms)
+✔ uninstall keeps a plugin the user repinned (1530.3979ms)
+✔ --remove-tools dcp prints the kept value of a tool-owned file (1492.5511ms)
+✔ #1 a moved npx pin adds no "npx is missing" step and the update exits 0 (63292.6723ms)
+✔ #7 a tool left as it is keeps its old pin in state.json (39035.2527ms)
+✔ #9 a removed tool is named, and its env key is reverted only while the value is still ours (58022.3031ms)
+✔ #8 an OpenCode value lean wrote is upgraded; a value the user changed is kept (5.2048ms)
+✔ #5 rtk advice follows the resolved path, not the package manager (0.5823ms)
+✔ #7 a step recorded under another Node version counts as ours (0.3004ms)
+✔ #7 doctor warns when the installed context-mode is behind its pin, and says "pins match" only when it matches (1122.4078ms)
+✔ open agents are found by process name, helpers are not (3.7387ms)
+✔ a skill copy is not held back; the agent CLI and its config files are (2.1055ms)
+✔ only Windows locks open files: Claude Code open holds its steps back on win32, not on darwin or linux (0.9678ms)
+✔ OpenCode open holds back only its own steps on every OS, the rest stays planned (14.7281ms)
+﹣ on macOS an open Claude Code holds nothing back: --update applies its files (0.1729ms) # POSIX shell stubs
+﹣ with Claude Code open, --update leaves its files pending and updates Cursor; --finish does the rest (0.1363ms) # POSIX shell stubs
+✔ --finish without --update is refused (269.5617ms)
+﹣ inside OpenCode no file under the OpenCode config folder changes; other agents still update (1.759ms) # POSIX shell stubs
+﹣ --json lists the deferred steps under pending (0.1612ms) # POSIX shell stubs
+﹣ --json has no pending key when nothing was deferred (0.1288ms) # POSIX shell stubs
+﹣ --doctor shows the pending row and next run outside OpenCode clears it (0.1191ms) # POSIX shell stubs
+﹣ OpenCode open in another window: --update applies the rest, defers OpenCode steps, --update --finish completes them (0.1359ms) # POSIX shell stubs
+✔ --update renames each leftover 1.x key in mcp.servers, plans nothing again, and undo restores the bytes (30621.3567ms)
+✔ --update removes enabled:true from a seeded managed 2.x MCP entry (2794.9292ms)
+✔ --update keeps a snake_case target that already exists and reports the skipped stale key (2605.139ms)
+✔ unchanged pins and an ok record: not run, not planned, record kept (59734.5595ms)
+✔ a changed pin still runs, and only that tool (62012.2968ms)
+✔ a failed or missing earlier record still runs (39286.1594ms)
+✔ state saved by another lean-agents version still runs (39641.4804ms)
+✔ a plain re-run without --update still runs everything (36399.055ms)
+✔ only Skills CLI npx steps are skipped; another npx add, or a step with no run, is not (0.4081ms)
+✔ a pinned step that is not repeatable still runs on --update (28182.1243ms)
+✔ a moved orca-cli pin runs the Orca skill step (19491.5821ms)
+✔ a repo ignore hides only the marketplace source, so an edit in the entry still shows (#526) (2485.579ms)
+✔ --update does not bless a user key when the file is modified in the same run (#526) (3556.9998ms)
+✔ a source-only marketplace entry hashes exactly like the old whole-entry drop (#526) (2034.7708ms)
+✔ --update keeps a user-edited keepIfChanged value as an edit (#526) (2948.4374ms)
+✔ a marketplace source repinned to another ref is edited since install (#634) (2457.5232ms)
+✔ the pinned ref and an absent ref stay ignored (#634) (2707.8493ms)
+✔ userHash drops the marketplace source only at the pinned or an absent ref (#634) (1.8396ms)
+✔ userHash matches any of several ignore entries on one path (#634) (0.8675ms)
+✔ managedUserHash sees a repinned marketplace source too (#634) (2.5384ms)
+✔ verify: matching integrity and sha pass (6.8176ms)
+✔ verify: a changed or missing engines.node is reported (0.5724ms)
+✔ verify: a republished package or a moved tag is reported (0.325ms)
+✔ verify: ref=commit pins check /commits/<sha> instead of /git/ref/tags (0.4541ms)
+✔ verify: a pin with `tag` resolves that tag, not the bare npm version (0.3814ms)
+✔ verify: the playwright-cli pin of core/pins.json verifies against an upstream that only has its v-prefixed tag (1.4429ms)
+✔ #782: user mode writes the Copilot harness mcp-config.json with mcpServers and ${VAR} syntax (75.2762ms)
+✔ #782: the harness shape never invents or drops a field (0.8529ms)
+✔ #782: the harness port keeps env and header values, and a missing args does not crash (0.5855ms)
+﹣ #782: a path under the real home becomes ${HOME} in mcp-config.json (0.1459ms) # Windows keeps absolute paths (see the win32 test)
+✔ #782: COPILOT_HOME moves both the agents and mcp-config.json (10.3421ms)
+✔ #782: a COPILOT_HOME outside --home is ignored (4.4973ms)
+✔ #782: user entries in mcp-config.json survive, and --uninstall removes only lean entries (87.6061ms)
+✔ #782: undo of a file the user edited keeps their entries and drops lean’s (84.4736ms)
+✔ #782: undo of a file that existed only with an empty mcpServers keeps the file and its empty container (19.0505ms)
+✔ #782: --uninstall of a file lean created removes it, so HOME is as it was (#223) (69.6743ms)
+✔ #782: VS Code ${env:NAME} becomes ${NAME} in mcp-config.json (0.3064ms)
+✔ #782: --project writes .mcp.json (mcpServers, ${VAR}) and keeps .vscode/mcp.json (90.3686ms)
+✔ #782: paths under the real home stay absolute on win32 (no ${HOME}: Windows has USERPROFILE) (0.6332ms)
+✔ #782: --doctor checks the profile mcp.json and the Copilot harness file, at COPILOT_HOME too (676.2046ms)
+✔ #782: --doctor reads a .mcp.json with lean servers in the current folder (386.167ms)
+✔ #782: --doctor keeps its rows when the install has no agent yet (606.6253ms)
+✔ #782: revertJsonEdits keeps a keepEmpty container it created, and drops it without keepEmpty (0.5016ms)
+﹣ #782: a home with a trailing slash still becomes ${HOME} (0.0714ms) # Windows keeps absolute paths (see the win32 test)
+✔ macOS: the version is read from Contents/Resources/app/package.json (12.1325ms)
+✔ Windows: resources/app first, then a hash-named folder, never a folder whose name starts with _ (17.1588ms)
+✔ detection reads the version from package.json and never runs code --version (17.4076ms)
+✔ Linux with no install package.json: asks code --version; on macOS the probe never runs (7.2812ms)
+✔ VS Code and VS Code Insiders both present: two harnesses, two doctor rows (21.9541ms)
+✔ 8.3: a PATH entry in short form is the long path `where.exe` prints (1.3408ms)
+✔ where.exe: a shim listed before the runnable .cmd does not hide it (0.3721ms)
+✔ a realpath that cannot resolve one spelling keeps the match (0.2786ms)
+✔ dropCwd drops a cwd match when the cwd is not on PATH (2.6097ms)
+✔ dropCwd keeps a cwd match when the cwd is on PATH (0.4083ms)
+✔ dropCwd compares folders and PATH entries case-insensitively (0.4468ms)
+✔ dropCwd treats a quoted PATH entry as the same folder (0.3309ms)
+✔ dropCwd treats a "." PATH entry as the cwd (0.3297ms)
+✔ dropCwd matches an 8.3 short-form cwd to the long-form result folder (0.2336ms)
+✔ win32: a copilot.cmd in the cwd and none on PATH is ignored (349.3544ms)
+✔ win32: a copilot.cmd in the cwd that is also on PATH is returned (326.8932ms)
+✔ win32: spawnFor runs a bare .cmd from PATH, not the copy in the cwd (263.8733ms)
+✔ npxFailDetail: ECOMPROMISED advises clearing _npx cache, not npm cache verify (8.2003ms)
+✔ npxFailDetail: EINTEGRITY still advises npm cache verify (0.4664ms)
+✔ decodeOutput: decodes CP850 bytes and preserves valid UTF-8 (0.3676ms)
+✔ psUtf8Argv: prefixes OutputEncoding=UTF8 for powershell -Command (1.3433ms)
+✔ spawnFor: decodes non-UTF-8 CP850 child stdout when encoding is utf8 (108.3842ms)
+ℹ tests 1257
+ℹ suites 0
+ℹ pass 1134
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 120
+ℹ todo 0
+ℹ duration_ms 1049949.8652
+
+✖ failing tests:
+
+test at tests\check-claims-815.test.mjs:135:1
+✖ check-claims: the real repository passes, and a mutated copy fails (119.3126ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\esteb\Downloads\lean-agents\.claude\worktrees\agent-a505d3d960409dc90\tests' -> 'C:\Users\esteb\AppData\Local\Temp\lean-test-run-VSBPhG\lean815-BoSxIS\tests'
+      at Object.symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/check-claims-815.test.mjs:142:8)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\esteb\\Downloads\\lean-agents\\.claude\\worktrees\\agent-a505d3d960409dc90\\tests',
+    dest: 'C:\\Users\\esteb\\AppData\\Local\\Temp\\lean-test-run-VSBPhG\\lean815-BoSxIS\\tests'
+  }
+
+test at tests\no-literal-tilde.test.mjs:15:1
+✖ test assertions build home-relative paths with path.join, not a literal tilde (72.2376ms)
+  AssertionError [ERR_ASSERTION]: literal tilde in an assertion; use path.join(...) or end the line with // literal-tilde: <reason>:
+  update-defer-open-agents.test.mjs:82
+  update-defer-open-agents.test.mjs:99
+  + actual - expected
+  
+  + [
+  +   'update-defer-open-agents.test.mjs:82',
+  +   'update-defer-open-agents.test.mjs:99'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/no-literal-tilde.test.mjs:26:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'update-defer-open-agents.test.mjs:82', 'update-defer-open-agents.test.mjs:99' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\retry.test.mjs:60:1
+✖ curl: a 404 is not retried (85.1883ms)
+  AssertionError [ERR_ASSERTION]: curl fails on a 404
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/retry.test.mjs:69:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 0,
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+ent-a505d3d960409dc90/tests/custom-skills.test.mjs:392:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\custom-skills.test.mjs:411:1
+✖ #816 --remove-tools caveman keeps a custom skill named caveman.extra (89.828ms)
+  Error: ENOENT: no such file or directory, open 'C:\Users\esteb\AppData\Local\Temp\lean-test-run-JpxCRj\custom-skills-MQbZpL\.config\lean-agents\state.json'
+      at Object.readFileSync (node:fs:441:20)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/custom-skills.test.mjs:423:31)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4058,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: 'C:\\Users\\esteb\\AppData\\Local\\Temp\\lean-test-run-JpxCRj\\custom-skills-MQbZpL\\.config\\lean-agents\\state.json'
+  }
+
+test at tests\custom-skills.test.mjs:437:1
+✖ #816 --update records a skill added to custom.json when nothing else changed (93.3091ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/custom-skills.test.mjs:448:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\no-literal-tilde.test.mjs:15:1
+✖ test assertions build home-relative paths with path.join, not a literal tilde (59.6306ms)
+  AssertionError [ERR_ASSERTION]: literal tilde in an assertion; use path.join(...) or end the line with // literal-tilde: <reason>:
+  update-defer-open-agents.test.mjs:82
+  update-defer-open-agents.test.mjs:99
+  + actual - expected
+  
+  + [
+  +   'update-defer-open-agents.test.mjs:82',
+  +   'update-defer-open-agents.test.mjs:99'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/no-literal-tilde.test.mjs:26:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'update-defer-open-agents.test.mjs:82', 'update-defer-open-agents.test.mjs:99' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\orca-skills.test.mjs:123:1
+✖ orca missing: every Orca step is skipped with one clear row, and a bare `orca` is never spawned (60218.5491ms)
+  AssertionError [ERR_ASSERTION]: the install says it skipped the Orca skills
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/orca-skills.test.mjs:142:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /Orca skills skipped/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\orca-skills.test.mjs:146:1
+✖ orca skills install: --force only when the dry run says the shared copy is someone else's (`leave`) (62523.8304ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/orca-skills.test.mjs:177:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\orca-skills.test.mjs:221:1
+✖ install records what Orca wrote; --uninstall takes back only the copies nobody changed, and stays quiet about --force (60080.9827ms)
+  AssertionError [ERR_ASSERTION]: 
+  lean-agents plan for claude
+    tools: caveman | privacy: standard | lang: en | profile: none
+    terminals: orca
+    network: telemetry on, autoUpdate on, outbound on
+  
+  Files:
+    create    ~\.config\lean-agents\AGENTS.md
+    create    ~\.claude\CLAUDE.md
+    create    ~\.claude\agents\debug.md
+    create    ~\.claude\agents\explore.md
+    create    ~\.claude\agents\planner.md
+    create    ~\.claude\agents\research.md
+    create    ~\.claude\agents\review.md
+    create    ~\.claude\settings.json
+  
+  Commands:
+    - gh is missing: install it from https://cli.github.com/
+    - Caveman skills for Claude Code (claude)
+        $ npx -y skills@1.11.0 add JuliusBrussee/caveman#35c0b3066f039a5e49f07faec2585270da15e37f --skill caveman caveman-compress caveman-stats -a claude-code -g -y
+    - lean-update skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill lean-update -a claude-code -g -y
+    - setup-doctor skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill setup-doctor -a claude-code -g -y
+    - clean-slate skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill clean-slate -a claude-code -g -y
+    - Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install`
+        $ ~\bin\orca.cmd skills install --skill orca-cli --skill orchestration --skill orca-computer-use --agent claude --json
+  
+  ! gh is missing: install it from https://cli.github.com/
+  [1/5] Caveman skills for Claude Code ok
+  [2/5] lean-update skill for claude-code ok
+  
+  
+  
+  null !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/orca-skills.test.mjs:227:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\orca-skills.test.mjs:284:1
+✖ install records only a skill's own folder: a plan naming any other path never becomes deletable (60134.9741ms)
+  AssertionError [ERR_ASSERTION]: 
+  lean-agents plan for claude
+    tools: caveman | privacy: standard | lang: en | profile: none
+    terminals: orca
+    network: telemetry on, autoUpdate on, outbound on
+  
+  Files:
+    create    ~\.config\lean-agents\AGENTS.md
+    create    ~\.claude\CLAUDE.md
+    create    ~\.claude\agents\debug.md
+    create    ~\.claude\agents\explore.md
+    create    ~\.claude\agents\planner.md
+    create    ~\.claude\agents\research.md
+    create    ~\.claude\agents\review.md
+    create    ~\.claude\settings.json
+  
+  Commands:
+    - gh is missing: install it from https://cli.github.com/
+    - Caveman skills for Claude Code (claude)
+        $ npx -y skills@1.11.0 add JuliusBrussee/caveman#35c0b3066f039a5e49f07faec2585270da15e37f --skill caveman caveman-compress caveman-stats -a claude-code -g -y
+    - lean-update skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill lean-update -a claude-code -g -y
+    - setup-doctor skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill setup-doctor -a claude-code -g -y
+    - clean-slate skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill clean-slate -a claude-code -g -y
+    - Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install`
+        $ ~\bin\orca.cmd skills install --skill orca-cli --skill orchestration --skill orca-computer-use --agent claude --json
+  
+  ! gh is missing: install it from https://cli.github.com/
+  [1/5] Caveman skills for Claude Code ok
+  [2/5] lean-update skill for claude-code ok
+  [3/5] setup-doctor skill for claude-code ok
+  [4/5] clean-slate skill for claude-code ok
+    ! Orca wrote C:\Users\esteb\AppData\Local\Temp\lean-test-run-JpxCRj\orca-skills-fLEenN\.agents (not a skill folder): not recorded, so --uninstall leaves it.
+  [5/5] Orca skills (orca-cli, orchestration, orca-computer-use) for the selected agents, via `orca skills install` ok
+  
+  
+  
+  null !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/orca-skills.test.mjs:293:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\orca-skills.test.mjs:327:1
+✖ --home: the probe and the install both give Orca that folder as HOME and USERPROFILE (60245.3264ms)
+  AssertionError [ERR_ASSERTION]: 
+  
+  
+  null !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/orca-skills.test.mjs:342:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\orca-skills.test.mjs:366:1
+✖ orca missing: the skip row is not a failure, and no empty command is printed by the plan, the install or --doctor (66942.6896ms)
+  AssertionError [ERR_ASSERTION]: install
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/orca-skills.test.mjs:376:16)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /Orca skills skipped/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:310:1
+✖ #777 an untagged 2.6.0 Playwright MCP entry is migrated for each terminal agent (46.0617ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:319:7)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:332:1
+✖ #777 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone (52.4561ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:337:7)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:347:1
+✖ #777 --update keeps a `playwright` server the user changed in Claude Code, and plans no `claude mcp` call to plan it (46.1611ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:357:7)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:379:1
+✖ #777 the Claude Code migration step is planned with no undo, so --uninstall leaves the server alone (58.2745ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:383:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:403:1
+✖ #777 the terminal agents get the CLI + skill only for playwright and the MCP server only for playwright-mcp (100.6577ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:410:16)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:426:1
+✖ #777 --doctor asks a terminal agent for no MCP server on playwright alone, and a VS Code/Cursor-only install for no CLI (91.0472ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:431:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:447:1
+✖ #777 a lean-installed CLI is upgraded when the pin moves, a copy from PATH is left alone (58.1003ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:451:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:466:1
+✖ #777 --remove-tools playwright never uninstalls a CLI that was already on PATH (94.469ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:470:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:484:1
+✖ #777 --remove-tools playwright takes a VS Code/Cursor MCP entry it owns and leaves one from playwright-mcp (125.6146ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:489:7)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:559:1
+✖ #777 --update (really run) never removes a Claude Code `playwright` server the user customized, and removes lean's own (95.7459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:564:7)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:582:1
+✖ #777 a Claude Code dry run asks `claude mcp get` nothing, even with no earlier record (37.4785ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:587:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:617:1
+✖ #777 with playwright and playwright-mcp both installed, --remove-tools playwright leaves the MCP entry and the tool playwright-mcp (42.492ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:621:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:636:1
+✖ #777 with playwright and playwright-mcp both installed, --remove-tools playwright-mcp leaves the CLI and the skill (35.678ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:640:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:655:1
+✖ #777 an MCP edit the user changed keeps its own tool only: playwright-mcp still goes beside it (36.2847ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:659:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:675:1
+✖ #777 --doctor with --tools playwright-mcp checks the OpenCode `playwright` server (59.9021ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:679:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:694:1
+✖ #777 --remove-agents opencode-v2 keeps Claude Code's playwright-cli skill: OpenCode's undo names its own agent (58.7953ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:698:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:711:1
+✖ #777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and drops -a only when every copy is lean's (45.03ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:716:7)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:736:1
+✖ #777 a Claude Code `playwright` server kept on --update leaves no undo for --uninstall (88.8345ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:740:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:756:1
+✖ #777 an OpenCode `playwright` entry the user changed, kept on --update, survives --uninstall (134.0507ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:760:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-cli-777.test.mjs:772:1
+✖ #777 the CLI install record uninstalls from the npm prefix the install used (47.6291ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:114:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-cli-777.test.mjs:776:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:143:1
+✖ #843 claude + both Playwright tools: --remove-tools playwright-extension drops it from the saved tools, then --remove-tools playwright removes the CLI and the skill (41326.5989ms)
+  AssertionError [ERR_ASSERTION]: kept your saved choices: network off; flags such as --network and --profile change them
+  Kept your existing Playwright MCP server in Claude Code: lean-agents did not add it and will not remove it. `claude mcp remove --scope user playwright` if you want the CLI + skill alone.
+  Note: gh, git, uv, bun and the tool Node are installed only if missing and never removed: their version is not enforced.
+  
+  lean-agents plan for claude
+    tools: rtk, context-mode, playwright, playwright-extension | privacy: strict | lang: en | profile: none
+    bun: on
+    network: telemetry off, autoUpdate off, outbound off
+    Node for context-mode: 24.15.0
+    signed-in browser: install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md
+    signed-in browser: in Claude Code and Antigravity, `playwright-cli attach --extension=chrome` connects the CLI to it (#843)
+  
+  Files:
+    modify    ~\.config\lean-agents\AGENTS.md
+    8 unchanged
+  
+  Commands:
+    - install playwright-cli 0.1.26
+        $ npm install -g @playwright/cli@0.1.26
+    - install context-mode
+        $ npm install -g context-mode@2.2.20
+    - gh is missing: install it from https://cli.github.com/
+    - install bun 1.4.5
+        $ curl.exe -fsSL -o ~\.config\lean-agents\bun-windows-x64-1.4.5.zip --retry 3 --retry-delay 2 --retry-connrefused https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip
+        $ C:\nvm4w\nodejs\node.exe C:\Users\<user>\Downloads\lean-agents\.claude\worktrees\agent-a505d3d960409dc90\scripts\lib\verify-sha256.mjs ~\.config\lean-agents\bun-windows-x64-1.4.5.zip 815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30
+        $ powershell -NoProfile -NonInteractive -Command $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath '~\.config\lean-agents\bun-windows-x64-1.4.5') { Remove-Item -Recurse -Force -LiteralPath '~\.config\lean-agents\bun-windows-x64-1.4.5' }; [System.IO.Compression.ZipFile]::ExtractToDirectory('~\.config\lean-agents\bun-windows-x64-1.4.5.zip', '~\.config\lean-agents\bun-windows-x64-1.4.5'); New-Item -ItemType Directory -Force '~\.bun\bin' | Out-Null; Move-Item -Force '~\.config\lean-agents\bun-windows-x64-1.4.5\bun-windows-x64\bun.exe' '~\.bun\bin\bun.exe'; Remove-Item -Recurse -Force '~\.config\lean-agents\bun-windows-x64-1.4.5'; $p = [string][Environment]::GetEnvironmentVariable('Path', 'User'); if (($p -split ';').TrimEnd('\') -notcontains '~\.bun\bin'.TrimEnd('\')) { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';~\.bun\bin'), 'User') }
+    - RTK hook for Claude Code (claude)
+        $ rtk init -g --auto-patch
+    - Context Mode plugin (claude)
+        $ claude plugin marketplace add mksglu/context-mode#v2.2.20
+        $ claude plugin install context-mode@context-mode
+    - playwright-cli skill for claude-code (claude)
+        $ npx -y skills@1.11.0 add microsoft/playwright-cli#9d4d8e9a9070b2cb3438e64477b2f2674f52bce0 --skill playwright-cli -a claude-code -g -y
+    - lean-update skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill lean-update -a claude-code -g -y
+    - setup-doctor skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill setup-doctor -a claude-code -g -y
+    - clean-slate skill for claude-code
+        $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill clean-slate -a claude-code -g -y
+  
+  [1/9] install playwright-cli 0.1.26 ok
+  [2/9] install context-mode FAILED
+      $ npm install -g context-mode@2.2.20
+    ! failed: install context-mode. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  ! gh is missing: install it from https://cli.github.com/
+  [3/9] install bun 1.4.5 FAILED
+      $ curl.exe -fsSL -o ~\.config\lean-agents\bun-windows-x64-1.4.5.zip --retry 3 --retry-delay 2 --retry-connrefused https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip
+    ! failed: install bun 1.4.5. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  ! Bun install failed; Context Mode will run on Node.
+  [3/9] RTK hook for Claude Code FAILED
+      $ rtk init -g --auto-patch
+    ! failed: RTK hook for Claude Code. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  [4/9] Context Mode plugin FAILED
+      $ claude plugin marketplace add mksglu/context-mode#v2.2.20
+    ! failed: Context Mode plugin. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  [5/9] playwright-cli skill for claude-code FAILED
+      $ npx -y skills@1.11.0 add microsoft/playwright-cli#9d4d8e9a9070b2cb3438e64477b2f2674f52bce0 --skill playwright-cli -a claude-code -g -y
+    ! failed: playwright-cli skill for claude-code. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  [6/9] lean-update skill for claude-code FAILED
+      $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill lean-update -a claude-code -g -y
+    ! failed: lean-update skill for claude-code. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  ! lean-update skill failed to install; it is retried on the next --update.
+  [6/9] setup-doctor skill for claude-code FAILED
+      $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill setup-doctor -a claude-code -g -y
+    ! failed: setup-doctor skill for claude-code. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  ! setup-doctor skill failed to install; it is retried on the next --update.
+  [6/9] clean-slate skill for claude-code FAILED
+      $ npx -y skills@1.11.0 add estebanmr99/lean-agents#v2.8.0 --skill clean-slate -a claude-code -g -y
+    ! failed: clean-slate skill for claude-code. full output: ~\.config\lean-agents\logs\2026-12-24T18-14-41-218Z.log
+  ! clean-slate skill for claude-code failed; the rest of the install stands and --update retries it.
+  
+  4 step(s) failed; see the lines marked ! above. Backups: ~\.config\lean-agents\backups\2026-12-24T18-14-41-218Z
+  
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:149:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:169:1
+✖ #843 claude + playwright-extension, --add-tools playwright, --remove-tools playwright drops it from the saved tools and keeps the CLI and the skill for playwright-extension (109.1003ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:75:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:173:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:196:1
+✖ #843 a CLI record an earlier run tagged playwright-extension is kept and retagged when playwright-extension goes and playwright stays (59.0205ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:75:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:200:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:218:1
+✖ #843 --remove-tools playwright while playwright-extension stays hands the CLI and the Claude Code skill over, and removing the extension then takes them (35.7266ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:75:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:222:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:239:1
+✖ #843 playwright-extension alone: --remove-tools takes the CLI and skill it installed (49.267ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:75:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:243:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:257:1
+✖ #843 opencode-v2 keeps its playwright-extension MCP entry and gets no CLI for it (37.1655ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:263:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\playwright-extension-843.test.mjs:269:1
+✖ #843 --doctor checks the CLI and the skill for claude + playwright-extension (56.0865ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at base (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:75:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/playwright-extension-843.test.mjs:273:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\retry.test.mjs:60:1
+✖ curl: a 404 is not retried (190.3499ms)
+  AssertionError [ERR_ASSERTION]: curl fails on a 404
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/retry.test.mjs:69:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 0,
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-700.test.mjs:55:1
+✖ #7 a tool left as it is keeps its old pin in state.json (67605.2719ms)
+  AssertionError [ERR_ASSERTION]: ! the claude CLI is not on PATH: 1 steps need it (playwright MCP server (user scope)). Install claude first, or leave it out with --agents none
+  nothing changed
+  
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-700.test.mjs:63:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-700.test.mjs:69:1
+✖ #9 a removed tool is named, and its env key is reverted only while the value is still ours (71.6302ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-700.test.mjs:74:14)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:58:1
+✖ unchanged pins and an ok record: not run, not planned, record kept (170562.7747ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:68:18
+      at updated (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:51:5)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:59:3)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:72:1
+✖ a changed pin still runs, and only that tool (96.9491ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at updated (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:45:5)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:73:3)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:80:1
+✖ a failed or missing earlier record still runs (156.8287ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at updated (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:45:5)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:81:3)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:90:1
+✖ state saved by another lean-agents version still runs (93.1244ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at updated (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:45:5)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:91:3)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:97:1
+✖ a plain re-run without --update still runs everything (63.6401ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:101:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:119:1
+✖ a pinned step that is not repeatable still runs on --update (184.4221ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:125:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\update-pin-skip.test.mjs:134:1
+✖ a moved orca-cli pin runs the Orca skill step (101.3172ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3221225794 !== 0
+  
+      at lean (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:32:10)
+      at TestContext.<anonymous> (file:///C:/Users/esteb/Downloads/lean-agents/.claude/worktrees/agent-a505d3d960409dc90/tests/update-pin-skip.test.mjs:137:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3221225794,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit=1

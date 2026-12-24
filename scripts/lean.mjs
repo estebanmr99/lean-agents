@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, classifyToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode, useUvTool } from './lib/render.mjs';
-import { serenaBin, serenaInstallStep } from './lib/serena.mjs';
+import { serenaBin, serenaInstallStep, uvToolEnv } from './lib/serena.mjs';
 import { claudeAdapter } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from './lib/adapters/antigravity.mjs';
@@ -627,7 +627,11 @@ function prereqCommands(o, behind = new Set()) {
   }
   // #919: one pinned Serena install every agent's MCP entry runs, after the uv prereq above. A team repo (--project) keeps uvx.
   if (o.tools.includes('serena') && !o.project) {
-    const step = serenaInstallStep({ home: o.home, realHome: o.home === REAL_HOME, mine: mine('serena') });
+    // A `serena-agent` the user installed with uv (under any bin dir) is theirs: lean installs nothing over it.
+    const realHome = o.home === REAL_HOME;
+    const listed = !mine('serena') && /^serena-agent\s/m.test(quiet(['uv', 'tool', 'list'], 30000, uvToolEnv(o.home, { realHome })).out ?? '');
+    const step = serenaInstallStep({ home: o.home, realHome, mine: mine('serena'), listed });
+    if (!step) console.log('Serena: your own copy is installed (uv tool), so lean-agents leaves it as it is and does not own it.');
     const replaces = step && prior.find((r) => r.ok && ownsTool({ commands: [r] }, 'serena'));
     if (step) out.push({ ...step, ...(replaces && { replaces }) });
   }
@@ -1256,7 +1260,8 @@ const undoAll = (home) => (c, _, all) => {
 // #839: an owned tool's install (brew, winget, npm) is undone only while state.json says lean-agents installed it: its
 // record carries `owner: 'lean'` under an `install <tool>` desc. Its setup steps (`rtk init`, the Context Mode plugin) keep
 // the undo they saved, as before; lean-agents does not own a copy it did not install, so a 2.6.0 record (undo: []) stops here.
-const ownedUndo = (c, S) => !OWNED.has(c.tool) || !/^install /.test(c.desc ?? '') || ownsTool(S, c.tool, { usable: true });
+// #919: Serena's `install serena` record is gated the same way, so a failed install never uninstalls a copy the user made later.
+const ownedUndo = (c, S) => !(OWNED.has(c.tool) || c.tool === 'serena') || !/^install /.test(c.desc ?? '') || ownsTool(S, c.tool, { usable: true });
 
 async function uninstall(o) {
   const S = readState(o.home);

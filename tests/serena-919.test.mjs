@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { PACKAGE, serenaBin, serenaInstallStep, serenaTrees, processTable } from '../scripts/lib/serena.mjs';
 import { renderRules } from '../scripts/lib/render.mjs';
 import { projectPlan } from '../scripts/lib/project.mjs';
@@ -27,7 +29,8 @@ test('#919 serenaBin is uv\'s tool bin dir; a temp HOME ignores the caller\'s uv
 test('#919 the install step pins the git ref, undoes by the uv package name, and leaves a user copy alone', () => {
   const home = path.join(os.tmpdir(), 'h');
   const step = serenaInstallStep({ home, realHome: false, platform: 'linux', exists: () => false });
-  assert.deepEqual(step.run, [['uv', 'tool', 'install', '--python', '3.13', '--force', gitSpec('serena')]]);
+  // A fresh install has no --force, so uv never replaces a serena-agent it already has; only lean's own copy is forced.
+  assert.deepEqual(step.run, [['uv', 'tool', 'install', '--python', '3.13', gitSpec('serena')]]);
   assert.deepEqual(step.undo, [['uv', 'tool', 'uninstall', PACKAGE]]);
   assert.equal(PACKAGE, 'serena-agent');
   assert.match(step.desc, /^install serena v\d/);
@@ -38,9 +41,28 @@ test('#919 the install step pins the git ref, undoes by the uv package name, and
   assert.equal(serenaInstallStep({ home, realHome: true, env: {}, platform: 'linux', exists: () => false }).env.UV_TOOL_DIR, undefined);
   // A copy already there that state.json does not credit to lean: no step, so nothing is installed over it or undone.
   assert.equal(serenaInstallStep({ home, platform: 'linux', exists: () => true }), null);
-  // lean's own copy still plans its step (skipped while there, reinstalled when the pin moves).
-  assert.ok(serenaInstallStep({ home, platform: 'linux', exists: () => true, mine: true }));
+  // A serena-agent the user installed with uv under another bin dir (`uv tool list`) is theirs too: no step.
+  assert.equal(serenaInstallStep({ home, platform: 'linux', exists: () => false, listed: true }), null);
+  // lean's own copy still plans its step (skipped while there, reinstalled with --force when the pin moves).
+  const own = serenaInstallStep({ home, platform: 'linux', exists: () => true, mine: true, listed: true });
+  assert.deepEqual(own.run, [['uv', 'tool', 'install', '--python', '3.13', '--force', gitSpec('serena')]]);
 });
+
+// Review of #919: a failed `install serena` record kept its undo, and --uninstall ran it for any non-owned tool, so a copy
+// the user installed after that failure was uninstalled. Now only a record that says lean installed it is undone.
+for (const [label, ok, undone] of [['a failed install', false, false], ['lean\'s install', true, true]]) {
+  test(`#919 --uninstall undoes the Serena install only when lean installed it: ${label}`, (t) => {
+    const home = tmp(t);
+    const stateFile = path.join(home, '.config', 'lean-agents', 'state.json');
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    const commands = [{ desc: 'install serena v2.1.0', ok, owner: 'lean', tool: 'serena', undo: [['uv', 'tool', 'uninstall', PACKAGE]] }];
+    fs.writeFileSync(stateFile, JSON.stringify({ version: '2.9.0', files: [], pins: {}, harnesses: {}, options: { agents: [], tools: ['serena'] }, commands }));
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, '--uninstall', '--no-exec', '--dry-run', '--yes'],
+      { encoding: 'utf8', env: hermeticEnv(home, { USERPROFILE: home }) });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(/undo: install serena/.test(r.stdout), undone, r.stdout);
+  });
+}
 
 test('#919 serenaTrees counts each server once with everything it started', () => {
   const procs = [

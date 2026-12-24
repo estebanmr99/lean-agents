@@ -48,19 +48,23 @@ export function processTable(run, platform = process.platform) {
     .map((f) => ({ pid: Number(f[0]), ppid: Number(f[1]), kb: Number(f[2]) || 0, cmd: (win ? f.slice(3).join('\t') : f.slice(3).join(' ')) }));
 }
 
-// The install step, planned after the uv prereq. A copy already at the bin path that state.json does not credit to lean is
-// the user's: no step, nothing installed over it, nothing undone. lean's copy is skipped while it is there (`skipIfExists`,
-// which a moved pin overrides in lean.mjs). `--force` replaces the executables an earlier install left. The env keeps uv on
-// the same bin dir the MCP entries point at, and inside a temp HOME also its tool dir.
-export function serenaInstallStep({ home, env = process.env, realHome = true, platform = process.platform, mine = false, exists = fs.existsSync }) {
+// The env that keeps uv on the bin dir the MCP entries point at, and inside a temp HOME also its tool dir.
+export const uvToolEnv = (home, { env = process.env, realHome = true } = {}) =>
+  ({ UV_TOOL_BIN_DIR: serenaBinDir(home, { env, realHome }), ...(!realHome && { UV_TOOL_DIR: path.join(home, '.local', 'share', 'uv', 'tools') }) });
+
+// The install step, planned after the uv prereq. A Serena that state.json does not credit to lean is the user's: a binary at
+// the bin path, or `serena-agent` in `uv tool list` (`listed`, which also finds a copy under another bin dir). Then there is
+// no step, nothing installed over it and nothing undone. lean's copy is skipped while it is there (`skipIfExists`, which a
+// moved pin overrides in lean.mjs); only lean's own copy is reinstalled with `--force`.
+export function serenaInstallStep({ home, env = process.env, realHome = true, platform = process.platform, mine = false, listed = false, exists = fs.existsSync }) {
   const bin = serenaBin(home, { env, realHome, platform });
-  if (exists(bin) && !mine) return null;
-  const uvEnv = { UV_TOOL_BIN_DIR: path.dirname(bin), ...(!realHome && { UV_TOOL_DIR: path.join(home, '.local', 'share', 'uv', 'tools') }) };
+  if ((exists(bin) || listed) && !mine) return null;
+  const uvEnv = uvToolEnv(home, { env, realHome });
   return {
     tool: 'serena',
     owner: 'lean',
     desc: `install serena ${PINS.serena.version}`,
-    run: [['uv', 'tool', 'install', '--python', '3.13', '--force', gitSpec('serena')]],
+    run: [['uv', 'tool', 'install', '--python', '3.13', ...(mine ? ['--force'] : []), gitSpec('serena')]],
     undo: [['uv', 'tool', 'uninstall', PACKAGE]],
     env: uvEnv,
     skipIfExists: bin,
