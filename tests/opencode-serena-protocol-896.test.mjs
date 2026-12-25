@@ -101,7 +101,8 @@ test('#896 --doctor reports a reconnect that failed on protocol negotiation, onl
 test('#896 a core legacy Serena launch matches an old entry with or without protocol', () => {
   const core = structuredClone(CORE);
   const old = localServer(CORE, 'serena', 'opencode').command;
-  core.mcp.serena.legacy = [old];
+  // #919: core keeps legacy launches without --context; the adapter adds OpenCode's before matching.
+  core.mcp.serena.legacy = [CORE.mcp.serena.command];
   core.mcp.serena.command = ['serena-new', 'start-mcp-server'];
   const now = localServer(core, 'serena', 'opencode').command;
   for (const before of [{ type: 'local', command: old }, { type: 'local', command: old, protocol: 'legacy' }]) {

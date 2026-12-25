@@ -7,7 +7,7 @@ import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
 import { CAVEMAN_SKILLS } from '../pins.mjs';
 import { winAppData } from '../trust.mjs';
-import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
+import { localServer, localLegacy, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 
@@ -59,7 +59,7 @@ export function vscodeUserDirs(home) {
 export function vscodeServers(core, tools) {
   return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t) || (t === 'playwright' && tools.includes('playwright-mcp'))).map((name) => {
     // #840: the edit is recorded with its tool, so --remove-tools can take this server out on its own.
-    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy, false, core, name === 'playwright' ? 'playwright-mcp' : name);
+    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, localLegacy(core, name), false, core, name === 'playwright' ? 'playwright-mcp' : name);
   });
 }
 
