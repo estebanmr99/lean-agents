@@ -1,4 +1,5 @@
 // Harness tracking and opt-in installation planning; engine checks use an isolated HOME and never execute commands.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

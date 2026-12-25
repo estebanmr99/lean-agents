@@ -1,4 +1,5 @@
 // End-to-end tests of the engine in a temporary HOME. External commands are never run (--no-exec).
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,6 +1,13 @@
 ---
 name: clean-slate
-description: Remove lean-agents and the agent config it wrote, with the user's yes for each group, after a read-only inventory and a backup. Use when the user asks for a clean slate, a reset, to start over with lean-agents, or to remove the config it wrote.
+description: Remove lean-agents config after inventory, backup, and per-group approval. Use when the user asks for a clean slate, a reset, to start over with lean-agents, or to remove its config.
+metadata:
+  author: lean-agents
+  tags:
+    - lean-agents
+    - uninstall
+    - cleanup
+    - reset
 ---
 
 # clean-slate
@@ -39,6 +46,12 @@ Never touch, whatever the answer: sessions, chat history, auth and login files, 
 ## Phase 5: re-inventory
 
 Run the inventory again, show the diff against phase 1 (gone, kept, yours), and offer a fresh `lean-agents` install (the setup-doctor link or the installer) if the user wants it.
+
+## Error handling
+
+- **Declined gate:** skip any declined group or command untouched, and stop without changing files if no group is approved.
+- **Failed step:** stop on the error and report the failed command; for lean-owned items (`--uninstall`, `--remove-tools`, `--remove-agents`), exit `1` keeps failed undo records in `~/.config/lean-agents/state.json` (Windows: `%USERPROFILE%\.config\lean-agents\state.json`) so fixing the cause (or running the printed undo command) and rerunning the same flag finishes them.
+- **Partial removal & backup:** run Phase 5 (`--doctor --json`) to see what is gone vs kept, then rerun the failed lean flag to finish or restore config files from `~/.config/lean-agents/backups/` (Windows: `%USERPROFILE%\.config\lean-agents\backups\`).
 
 ## Examples
 

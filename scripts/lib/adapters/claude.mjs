@@ -7,11 +7,12 @@ import { OWNED_MARK, isLegacy } from '../fsops.mjs';
 import { quiet } from '../system.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { privacyOf, updaterMode } from '../network.mjs';
-import { marketplaceSource, skillSource, skillsCli, npmSpec } from '../pins.mjs';
+import { CAVEMAN_SKILLS, marketplaceSource, skillSource, skillsCli, npmSpec } from '../pins.mjs';
 import { skillCommand, cliTool } from '../playwright-cli.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { mcpServers } from '../inventory.mjs';
 import { redactCustomMcp } from '../custom-mcp.mjs';
+import { withContext } from '../serena.mjs';
 
 // Also the key of its record in state.json: removing the entry replaces that record (empty undo), so --uninstall does not remove it twice.
 const CTX_MCP = 'Context Mode MCP server (user scope)';
@@ -188,23 +189,23 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   }
   if (tools.includes('serena')) {
     const server = core.mcp.serena;
-    const cmd = [...server.command];
-    cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', server.context['claude-code']);
+    const cmd = withContext(server.command, server.context['claude-code']);
     const remove = ['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')];
     const add = ['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd];
     const desc = `${serverName('serena')} MCP server (user scope)`;
     const entry = mcpServers(path.join(home, '.claude.json'), ['mcpServers']).find((s) => s.name === 'serena');
-    // #873: state records keep no `run`, so "lean wrote it" = a recorded serena step plus the exact launch 2.7 added
-    // (today's, without the dashboard flag pair). Exact, no wildcards.
+    // #873: state records keep no `run`, so "lean wrote it" = a recorded serena step plus a launch an earlier release added:
+    // #919 lists them as `legacy` (the 2.7 and 2.8 uvx launches, any pinned ref), matched whole.
     const recorded = (opts.prior ?? []).some((c) => c.ok && c.desc === desc);
-    const cmd27 = cmd.filter((a, i) => a !== '--enable-web-dashboard' && cmd[i - 1] !== '--enable-web-dashboard');
+    const legacy = (server.legacy ?? []).map((c) => withContext(c, server.context['claude-code']));
     if (!entry || JSON.stringify(entry.command) === JSON.stringify(cmd)) {
       // No entry, or already the new launch: `claude mcp get` answers then, so today's add is skipped.
       commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
-    } else if (recorded && JSON.stringify(entry.command) === JSON.stringify(cmd27)) {
-      // lean added it in 2.7 and the user did not change it: replace it, so --update moves it to the new launch.
+    } else if (recorded && isLegacy(entry.command, legacy)) {
+      // lean added it in an earlier release and the user did not change it: replace it, so --update moves it to the new launch.
       commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
     } else {
+      // With --json, main() points console.log at stderr, so this line never lands in the JSON on stdout (#893).
       console.log('Kept your existing Serena MCP entry: it was not added by lean-agents, or you changed it.');
     }
   }
@@ -231,9 +232,9 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     commands.push({
       tool: 'caveman',
       desc: 'Caveman skills for Claude Code',
-      run: [['npx', '-y', skillsCli(), 'add', skillSource('caveman'), '--skill', 'caveman', 'caveman-compress', 'caveman-stats', '-a', 'claude-code', '-g', '-y']],
+      run: [['npx', '-y', skillsCli(), 'add', skillSource('caveman'), '--skill', ...CAVEMAN_SKILLS, '-a', 'claude-code', '-g', '-y']],
       filesOnly: true, // #546: the add and its remove only copy skill files; no running OpenCode to wait for
-      undo: [['npx', '-y', skillsCli(), 'remove', 'caveman', 'caveman-compress', 'caveman-stats', '-a', 'claude-code', '-g', '-y']],
+      undo: [['npx', '-y', skillsCli(), 'remove', ...CAVEMAN_SKILLS, '-a', 'claude-code', '-g', '-y']],
     });
   }
   // #777: the CLI + skill replace the MCP server, so a `playwright` server an earlier run added is removed on --update, before

@@ -1,4 +1,5 @@
 // Regression tests for #707 items 3, 4, 5: one leanNode, --node <version>, --update never reinstalls on Node switch, doctor rows.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

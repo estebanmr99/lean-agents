@@ -1,6 +1,7 @@
 // #782: VS Code's Copilot harness (shared with Copilot CLI) ignores the profile mcp.json and reads
 // $COPILOT_HOME/mcp-config.json (or ~/.copilot/mcp-config.json); a repository gets .mcp.json.
 // Everything runs in a temp HOME; COPILOT_HOME only counts when it is inside that HOME.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,7 +46,8 @@ function withCopilotHome(value, fn) {
 
 const run = (home, opts = {}) => withCopilotHome(opts.copilotHome, () => vscodeCopilotAdapter({
   home, core: CORE, profile: null,
-  opts: { tools: ['serena', 'playwright'], privacy: 'standard', network: { outbound: 'on' } },
+  // #876: the `playwright` server comes from the opt-in `playwright-mcp`; `playwright` alone is the CLI + skill.
+  opts: { tools: ['serena', 'playwright-mcp'], privacy: 'standard', network: { outbound: 'on' } },
   rules: 'rules\n',
 }));
 
@@ -195,9 +197,9 @@ test('#782: --uninstall of a file lean created removes it, so HOME is as it was 
 });
 
 test('#782: VS Code ${env:NAME} becomes ${NAME} in mcp-config.json', () => {
-  const core = { ...CORE, mcp: { ...CORE.mcp, serena: { ...CORE.mcp.serena, command: ['tool', '--env', '${env:HOME}', '--home', '${env:HOME}/x'] } } };
+  const core = { ...CORE, mcp: { ...CORE.mcp, serena: { ...CORE.mcp.serena, command: ['tool', 'start-mcp-server', '--env', '${env:HOME}', '--home', '${env:HOME}/x'] } } };
   const edit = copilotHarnessServers(core, ['serena'], null)[0];
-  assert.deepEqual(edit.value, { command: '--context', args: ['ide', 'tool', '--env', '${HOME}', '--home', '${HOME}/x'] });
+  assert.deepEqual(edit.value, { command: 'tool', args: ['start-mcp-server', '--context', 'ide', '--env', '${HOME}', '--home', '${HOME}/x'] });
 });
 
 test('#782: --project writes .mcp.json (mcpServers, ${VAR}) and keeps .vscode/mcp.json', (t) => {

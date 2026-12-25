@@ -1,4 +1,5 @@
 // Regression tests for #629 (--remove-tools token matching, no-record warning, warn-only output).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // --remove-tools (#573): undo one tool's records only; temp HOME, no real tool runs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

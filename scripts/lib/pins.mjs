@@ -17,6 +17,8 @@ export const npmSpec = (key) => `${pin(key).source}@${pin(key).version}`;
 // owner/repo#ref: `skills add` ignores a trailing @tag (installs HEAD) but honors #tag and #<commit sha> (verified skills 1.5.18 and 1.7.4).
 // A pin without `sha` (lean-update until its tag exists) falls back to the tag. `repo` is for an npm package whose skill ships in
 // its GitHub repo instead (@playwright/cli -> microsoft/playwright-cli).
+// #900: the caveman skill's `/caveman ultra` and `/caveman wenyan` aliases load ultracave and megacave, so those ship too.
+export const CAVEMAN_SKILLS = ['caveman', 'caveman-compress', 'caveman-stats', 'ultracave', 'megacave'];
 export const skillSource = (key) => `${pin(key).repo ?? pin(key).source}#${pin(key).sha ?? pin(key).version}`;
 // Tag-pinned marketplaces use version; tagless repos with ref: 'commit' pin by commit SHA (verified Claude Code 2.1.339, 2026-12-07).
 // shortcut: Claude Code 2.1.322 clones `#ref` as a branch (a SHA fails), so a commit pin adds its branch; verify-pins and
@@ -70,7 +72,9 @@ export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-
   || (key === 'orca-cli' ? (options.terminals ?? []).includes('orca')
     : key === 'warp-opencode' ? (options.terminals ?? []).includes('warp')
       : key === 'warp-claude-plugin' ? (options.terminals ?? []).includes('warp') && (options.agents ?? []).includes('claude')
-        : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
+        // #865: playwright-extension installs the same CLI + skill for Claude Code and Antigravity (playwright-cli.mjs EXT_AGENTS).
+        : key === 'playwright-cli' ? (options.tools ?? []).includes('playwright') || ((options.tools ?? []).includes('playwright-extension') && (options.agents ?? []).some((a) => a === 'claude' || a === 'antigravity'))
+          : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
 
 function savedCommitSha(saved, key, p) {
   if (typeof saved.pinShas?.[key] === 'string') return saved.pinShas[key];

@@ -1,4 +1,5 @@
 // Docs audit (#748, 2.4.0): links, pins and tables in the docs stay true to the code.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';

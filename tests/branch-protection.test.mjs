@@ -1,4 +1,5 @@
 // docs/branch-protection.md must list the live required checks (#748 item 5), each one a check name a job emits.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -2,7 +2,7 @@
 // Rules live once in AGENTS.md; the Copilot and Cursor files only point to it.
 import path from 'node:path';
 import { OWNED_MARK, sha } from './fsops.mjs';
-import { loadCore, renderRules, loadProfile } from './render.mjs';
+import { loadCore, renderRules, loadProfile, usePortableServers } from './render.mjs';
 import { renderCopilotAgent, vscodeServers, copilotHarnessServers } from './adapters/vscode-copilot.mjs';
 import { cursorServers, renderCursorAgent } from './adapters/cursor.mjs';
 
@@ -14,7 +14,7 @@ export function projectStateDir(home, dir) {
 }
 
 export function projectPlan(root, dir, o) {
-  const core = loadCore(root);
+  const core = usePortableServers(loadCore(root));
   const profile = loadProfile(root, 'github-copilot');
   const actions = [
     { kind: 'block', path: path.join(dir, 'AGENTS.md'), body: renderRules(root, o) },
@@ -29,12 +29,12 @@ export function projectPlan(root, dir, o) {
     actions.push({ kind: 'file', path: path.join(dir, '.github', 'agents', `${agent.name}.agent.md`), content: renderCopilotAgent(agent, profile, o.network.outbound !== 'off') });
     actions.push({ kind: 'file', path: path.join(dir, '.cursor', 'agents', `${agent.name}.md`), content: renderCursorAgent(agent) });
   }
-  const vscode = vscodeServers(core, o.tools);
+  const vscode = vscodeServers(core, o.tools, { project: true });
   if (vscode.length) actions.push({ kind: 'json', path: path.join(dir, '.vscode', 'mcp.json'), edits: vscode });
   // The Copilot harness in a repository reads .mcp.json, not .vscode/mcp.json (#782). No home inside a repo: no ${HOME}.
-  const harness = copilotHarnessServers(core, o.tools, null);
+  const harness = copilotHarnessServers(core, o.tools, null, { project: true });
   if (harness.length) actions.push({ kind: 'json', path: path.join(dir, '.mcp.json'), edits: harness, keepEmpty: [['mcpServers']] });
-  const cursor = cursorServers(core, o.tools);
+  const cursor = cursorServers(core, o.tools, { project: true });
   if (cursor.length) actions.push({ kind: 'json', path: path.join(dir, '.cursor', 'mcp.json'), edits: cursor });
   return { actions, commands: [] };
 }

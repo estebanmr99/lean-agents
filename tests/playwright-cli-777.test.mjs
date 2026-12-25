@@ -2,6 +2,7 @@
 // opt-in `playwright-mcp` tool. These tests pin the four promises: a fresh install writes the CLI and the skill (no MCP entry), an
 // --update migrates an unchanged lean entry and keeps one the user changed, --uninstall / --remove-tools undo the skill and only
 // lean's CLI, and --doctor reads the CLI version. Every engine run is --home (a temp dir); commands are undone by no-ops.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,10 +63,10 @@ function stubBin(home, { get = '' } = {}) {
   fs.mkdirSync(bin, { recursive: true });
   const sh = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   const cmd = (name, body) => fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\n${body}\r\n`);
-  sh('npx', 'printf \'%s|%s\\n\' "$PWD" "$*" >> "$HOME/npx.log"');
-  cmd('npx', 'echo %CD%^|%*>> "%HOME%\\npx.log"');
-  sh('npm', 'printf \'%s|%s|%s\\n\' "$PWD" "$*" "$NPM_CONFIG_PREFIX" >> "$HOME/npm.log"\ncase " $* " in *" install "*) /bin/mkdir -p "$NPM_CONFIG_PREFIX/bin"; printf \'#!/bin/sh\\necho 0.0.0\\n\' > "$NPM_CONFIG_PREFIX/bin/playwright-cli"; /bin/chmod +x "$NPM_CONFIG_PREFIX/bin/playwright-cli";; esac');
-  cmd('npm', 'echo %CD%^|%*^|%NPM_CONFIG_PREFIX%>> "%HOME%\\npm.log"');
+  sh('npx', 'printf \'%s|%s\\n\' "$PWD" "$*" >> "$HOME/npx.log"\n[ -e "$HOME/npx-fail" ] && exit 1\nexit 0');
+  cmd('npx', 'echo %CD%^|%*>> "%HOME%\\npx.log"\r\nif exist "%HOME%\\npx-fail" exit /b 1\r\nexit /b 0');
+  sh('npm', 'printf \'%s|%s|%s\\n\' "$PWD" "$*" "$NPM_CONFIG_PREFIX" >> "$HOME/npm.log"\ncase " $* " in *" prefix -g "*) echo "$HOME/.npm-probed";; *" install "*) P="\${NPM_CONFIG_PREFIX:-$HOME/.npm-probed}"; /bin/mkdir -p "$P/bin"; printf \'#!/bin/sh\\necho 0.0.0\\n\' > "$P/bin/playwright-cli"; /bin/chmod +x "$P/bin/playwright-cli";; esac');
+  cmd('npm', 'echo %CD%^|%*^|%NPM_CONFIG_PREFIX%>> "%HOME%\\npm.log"\r\necho %*| "%SystemRoot%\\System32\\find.exe" "prefix" >nul && echo %HOME%\\.npm-probed\r\nexit /b 0');
   const agent = (name, extra = '') => { sh(name, `printf '%s|%s\\n' "$PWD" "$*" >> "$HOME/${name}.log"\n${extra}exit 0`); cmd(name, `echo %CD%^|%*>> "%HOME%\\${name}.log"\r\n${extra ? 'if exist "%HOME%\\claude-mcp-get.txt" type "%HOME%\\claude-mcp-get.txt"\r\n' : ''}exit /b 0`); };
   // A `claude mcp get <server>` prints the file `claude-mcp-get.txt` of the sandbox (the engine passes a child only a short list
   // of variables, so the answer cannot ride in the environment); empty = "the server is not there".
@@ -329,7 +330,7 @@ test('#777 an untagged 2.6.0 Playwright MCP entry is migrated for each terminal 
   }
 });
 
-test('#777 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone', () => {
+test('#777/#876 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone while they are not selected', () => {
   for (const [agent, file] of [['vscode', '.copilot/mcp-config.json'], ['cursor', '.cursor/mcp.json']]) {
     const home = sandbox();
     setHome(home);
@@ -423,7 +424,7 @@ test('#777 the terminal agents get the CLI + skill only for playwright and the M
   }
 });
 
-test('#777 --doctor asks a terminal agent for no MCP server on playwright alone, and a VS Code/Cursor-only install for no CLI', () => {
+test('#777/#876 --doctor asks no agent for an MCP server on playwright alone, and reads the CLI + skill for VS Code too', () => {
   const row = (opts, item) => { const rows = []; doctor({ home: opts.home, state: opts.state, exec: true, collect: rows, run: (argv) => (argv[0] === CLI ? { ok: true, out: `${PINS[CLI].version}\n` } : argv[0] === 'npm' ? { ok: true, out: '{}' } : { ok: true, out: '' }) }); return rows.find((x) => x.item === item); };
   const home = sandbox();
   setHome(home);
@@ -439,7 +440,9 @@ test('#777 --doctor asks a terminal agent for no MCP server on playwright alone,
   try {
     run(vs, ['--agents', 'vscode-copilot', '--tools', 'playwright']);
     const st = readState(vs);
-    assert.equal(row({ home: vs, state: st }, `${CLI} on PATH`), undefined, 'no CLI row for a VS Code-only install');
+    // #876: VS Code Copilot gets the CLI + skill like the terminal agents, so --doctor reads both.
+    assert.equal(row({ home: vs, state: st }, `${CLI} on PATH`)?.status, 'ok', 'the CLI is read for a VS Code-only install');
+    assert.ok(row({ home: vs, state: st }, `${CLI} skill (vscode-copilot)`), 'and its skill');
     assert.equal(st.options.agents.includes('vscode-copilot'), true);
   } finally { fs.rmSync(vs, { recursive: true, force: true }); }
 });
@@ -708,7 +711,7 @@ test('#777 --remove-agents opencode-v2 keeps Claude Code\'s playwright-cli skill
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and drops -a only when every copy is lean\'s', () => {
+test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and keeps -a for every agent', () => {
   for (const [label, userCopy] of [['user copy', true], ['all lean', false]]) {
     const home = sandbox();
     setHome(home);
@@ -728,7 +731,9 @@ test('#777 --uninstall never removes a playwright-cli skill the user installed f
       assert.equal(r.status, 0, r.stdout + r.stderr);
       const removes = lines(home, 'npx.log').filter((l) => l.includes(`remove ${CLI}`));
       if (userCopy) assert.ok(removes.length > 0 && removes.some((l) => / -a opencode /.test(l)) && removes.every((l) => / -a /.test(l) && !/ -a claude-code /.test(l)), `${label}: only OpenCode's own copy is removed\n${removes.join('\n')}`);
-      else assert.ok(removes.some((l) => !/ -a /.test(l)), `${label}: one agent-less remove also takes the shared .agents/skills copy\n${removes.join('\n')}`);
+      // #876: no agent-less remove (it reaches every agent's folder); the agents with their own folder go first, so OpenCode's
+      // remove, last, takes the shared copy.
+      else assert.ok(removes.some((l) => / -a claude-code /.test(l)) && removes.every((l) => / -a /.test(l)) && / -a opencode /.test(removes.at(-1)), `${label}: one remove per agent, OpenCode's last\n${removes.join('\n')}`);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });
@@ -779,5 +784,133 @@ test('#777 the CLI install record uninstalls from the npm prefix the install use
     assert.equal(r0.status, 0, r0.stdout + r0.stderr);
     const [cli] = cmds(home, (c) => c.desc === `install ${CLI} ${PINS[CLI].version}` && c.ok !== false);
     assert.deepEqual(cli?.undo, [['npm', 'uninstall', '-g', '--prefix', path.join(home, '.npm-prefix'), '@playwright/cli']], JSON.stringify(cli));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// #876: VS Code Copilot and Cursor get the CLI + skill too, into the ~/.agents/skills folder OpenCode also reads.
+test('#876 a VS Code and Cursor install plans the CLI and their skill, and writes no Playwright MCP entry', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    const r = run(home, ['--agents', 'vscode-copilot,cursor', '--tools', 'playwright', '--dry-run', '--json']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const plan = JSON.parse(r.stdout);
+    const descs = plan.commands.map((c) => c.desc);
+    // The CLI is a prerequisite, planned only for a run that executes (--no-exec here): read from what plans it.
+    for (const agent of ['vscode-copilot', 'cursor']) assert.equal(cliCommands([agent])[0]?.desc, `install ${CLI} ${PINS[CLI].version}`, `${agent} gets the pinned CLI`);
+    for (const id of ['github-copilot', 'cursor']) assert.ok(descs.includes(`${CLI} skill for ${id}`), `a skill step for ${id}`);
+    assert.ok(!JSON.stringify(plan.files).includes('"playwright"'), `no file gets a playwright server\n${JSON.stringify(plan.files)}`);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#876 --remove-agents vscode-copilot keeps the ~/.agents/skills copy OpenCode still reads', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'opencode-v2,vscode-copilot');
+    seedPlaywright(home, 'opencode-v2,vscode-copilot');
+    const r0 = run(home, ['--agents', 'opencode-v2,vscode-copilot', '--tools', 'playwright,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    assert.ok(cmds(home, (c) => c.desc === `${CLI} skill for github-copilot`).length, `the VS Code skill was recorded\n${r0.stdout}`);
+    const r = run(home, ['--remove-agents', 'vscode-copilot', '--dry-run'], { stub: false });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // The Skills CLI's `remove -a github-copilot -g` deletes the shared folder (skills 1.11.0, 2026-12-23): it must not run.
+    assert.doesNotMatch(r.stdout, /remove playwright-cli -a github-copilot/, r.stdout);
+    assert.match(r.stdout, /keep: playwright-cli skill for github-copilot/, r.stdout);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// #863: `npm prefix -g` is asked only for an install lean runs, and its answer is the prefix the undo names.
+test('#863 with no npm prefix in the env, the CLI undo names the prefix `npm prefix -g` reports', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    seedPlaywright(home, 'claude');
+    const noPrefix = { env: { NPM_CONFIG_PREFIX: undefined, npm_config_prefix: undefined } };
+    const r0 = run(home, ['--tools', 'playwright,rtk,context-mode'], { exec: true, ...noPrefix });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    assert.ok(lines(home, 'npm.log').some((l) => /\|prefix -g\|/.test(l)), `npm prefix -g was asked\n${lines(home, 'npm.log').join('\n')}`);
+    const [cli] = cmds(home, (c) => c.desc === `install ${CLI} ${PINS[CLI].version}` && c.ok !== false);
+    assert.deepEqual(cli?.undo, [['npm', 'uninstall', '-g', '--prefix', path.join(home, '.npm-probed'), '@playwright/cli']], JSON.stringify(cli));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#863 a CLI already on PATH is kept with no npm prefix -g call', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    // The user's own copy on PATH, and no lean record for it: lean leaves it and asks npm nothing about where it lives.
+    const bin = path.join(home, '.stub-bin');
+    const r = run(home, ['--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], { exec: true, env: { NPM_CONFIG_PREFIX: undefined, npm_config_prefix: undefined } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    fs.writeFileSync(path.join(bin, CLI), '#!/bin/sh\necho 0.1.26\n', { mode: 0o755 });
+    fs.rmSync(path.join(home, 'npm.log'), { force: true });
+    const r2 = run(home, ['--agents', 'claude', '--tools', 'playwright,rtk,context-mode'], { exec: true, env: { NPM_CONFIG_PREFIX: undefined, npm_config_prefix: undefined } });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.ok(!lines(home, 'npm.log').some((l) => /\|prefix -g\|/.test(l)), `no npm prefix -g\n${lines(home, 'npm.log').join('\n')}`);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#863 --uninstall runs a CLI undo recorded without --prefix as it was saved', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    const s = readState(home);
+    for (const c of s.commands ?? []) if (c.undo?.length) c.undo = [NOOP];
+    // The 2.7.0 shape: no --prefix in the undo.
+    s.commands.push({ desc: `install ${CLI} ${PINS[CLI].version}`, ok: true, tool: 'playwright', installed: true, source: '@playwright/cli', undo: [['npm', 'uninstall', '-g', '@playwright/cli']] });
+    s.options.tools = [...s.options.tools, 'playwright'];
+    writeState(home, s);
+    const r = run(home, ['--uninstall'], { exec: true, stub: false });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(lines(home, 'npm.log').some((l) => /\|uninstall -g @playwright\/cli\|/.test(l)), `the saved undo ran\n${lines(home, 'npm.log').join('\n')}`);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#863 --uninstall keeps -a, with or without a playwright-cli copy of the user in another agent\'s skill folder (#876)', () => {
+  for (const [label, userCopy] of [['user copy in ~/.cursor/skills', true], ['all lean', false]]) {
+    const home = sandbox();
+    setHome(home);
+    try {
+      base(home, 'claude,opencode-v2');
+      const theirs = path.join(home, '.cursor', 'skills', CLI, 'SKILL.md');
+      if (userCopy) { fs.mkdirSync(path.dirname(theirs), { recursive: true }); fs.writeFileSync(theirs, 'user skill\n'); }
+      seedPlaywright(home, 'claude,opencode-v2');
+      const r0 = run(home, ['--agents', 'claude,opencode-v2', '--tools', 'playwright,rtk,context-mode'], { exec: true });
+      assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+      const s = readState(home);
+      for (const c of s.commands ?? []) if (c.undo?.length && !String(c.desc).startsWith(`${CLI} skill for `)) c.undo = [NOOP];
+      writeState(home, s);
+      fs.rmSync(path.join(home, 'npx.log'), { force: true });
+      const r = run(home, ['--uninstall'], { exec: true, stub: false });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const removes = lines(home, 'npx.log').filter((l) => l.includes(`remove ${CLI}`));
+      assert.ok(removes.length > 0 && removes.every((l) => / -a /.test(l)), `${label}: every remove names its agent\n${removes.join('\n')}`);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test('#863 a failed skill undo in --remove-tools keeps the per-agent record it saved', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude,opencode-v2');
+    seedPlaywright(home, 'claude,opencode-v2');
+    const r0 = run(home, ['--agents', 'claude,opencode-v2', '--tools', 'playwright,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    const s = readState(home);
+    for (const c of s.commands ?? []) if (c.undo?.length && !String(c.desc).startsWith(`${CLI} skill for `)) c.undo = [NOOP];
+    writeState(home, s);
+    fs.writeFileSync(path.join(home, 'npx-fail'), '');
+    const r = run(home, ['--remove-tools', 'playwright'], { exec: true, stub: false });
+    assert.notEqual(r.status, 0, 'the failed undo is reported');
+    for (const id of ['claude-code', 'opencode']) {
+      const [rec] = cmds(home, (c) => c.desc === `${CLI} skill for ${id}`);
+      assert.ok(rec, `${id}: the record stays for the next try`);
+      assert.ok(rec.undo.every((argv) => argv.includes('-a') && argv.includes(id)), `${id}: with its own -a\n${JSON.stringify(rec.undo)}`);
+    }
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

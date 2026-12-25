@@ -2,6 +2,7 @@
 // `skills remove <name> -g -y` with no -a, which removed the skill from every agent while state.json kept the copy of the
 // remaining agents. A --no-exec install never records commands, so every case here writes the state.json a real install
 // saves (same shape as the records in scripts/lean.mjs:645 and the `ran` entry around :994) and plans with --dry-run.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
