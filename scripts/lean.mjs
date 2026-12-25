@@ -18,7 +18,8 @@ import { cursorAdapter } from './lib/adapters/cursor.mjs';
 import { projectPlan, projectStateDir } from './lib/project.mjs';
 import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
 import { doctor } from './lib/doctor.mjs';
-import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, opencodeRunningText, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
+import { OPEN_AGENTS, openAgents, holdBack, agentNames } from './lib/open-agents.mjs';
+import { listProcesses, opencodeRunning, opencodePids, runningBlocker, opencodeDefers, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
@@ -85,6 +86,8 @@ function expandTilde(value, home) {
   return path.join(home, value.slice(2));
 }
 
+const PATH_OPTIONS = new Set(['--home', '--project', '--custom-file']);
+
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
@@ -94,7 +97,12 @@ function parseArgs(argv) {
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const next = () => argv[++i];
+    // A value option needs its value: a missing one, or another flag in its place, is a usage error (#891).
+    const next = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs ${PATH_OPTIONS.has(a) ? 'a path' : 'a value'} (see --help)`);
+      return v;
+    };
     switch (a) {
       case '--dry-run': o.dryRun = true; break;
       case '--yes': case '-y': o.yes = true; break;
@@ -131,13 +139,14 @@ function parseArgs(argv) {
       case '--no-adhd-always': o.adhdAlways = false; break;
       case '--ponytail-mode': o.ponytailMode = next(); if (!['lite', 'full', 'ultra', 'off'].includes(o.ponytailMode)) throw new Error('--ponytail-mode takes lite, full, ultra or off'); break;
       case '--update': o.command = 'update'; break;
+      case '--finish': o.finish = true; break;
       case '--add-tools': o.command = 'update'; o.addTools = list(next()); break;
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
       case '--remove-agents': o.command = 'remove-agents'; o.removeAgents = list(next()); break;
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
+      case '--custom-file': o.customFile = next(); if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -187,6 +196,7 @@ const HELP = `Usage: lean-agents [options]
   --verbose              Print every command's output (default: one line per step, log under state dir)
   --json                 With --dry-run, --doctor or --yes: print one JSON object on stdout
   --update               Re-apply saved choices and update all managed tools/pins in one command
+  --finish               With --update: finish the steps an earlier --update left for an agent that was open
   --add-tools a,b        --update that also adds these tools to your saved setup
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
   --remove-agents a,b    Remove these agents only (plan, confirm, undo their files/commands)
@@ -784,6 +794,8 @@ async function install(o) {
   const state = readState(o.home);
   let saved = o.command === 'update' ? state : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
+  if (o.finish && o.command !== 'update') throw new Error('--finish goes with --update: lean-agents --update --finish');
+  if (o.finish && !saved.pending?.steps?.length) { console.log('Nothing pending: every step of the last --update ran.'); return; }
   // #870: a plain re-run keeps the saved network and mode choices; agents and tools are chosen again as on a first run.
   const keptChoice = o.command !== 'update' && !o.project ? state?.options : null;
   const keptLines = keptChoice ? [] : null;
@@ -880,17 +892,35 @@ async function install(o) {
   const deferred = [];
   const optionalFailed = new Set();
   const sawOpenCode = () => { try { return opencodeRunning(listProcesses()); } catch { return false; } };
-  if (o.command === 'update' && o.exec && !o.dryRun && insideOpenCode() && (running ? running === opencodeRunningText() : sawOpenCode())) {
-    for (const c of commands.filter(touchesOpenCode)) { commands.splice(commands.indexOf(c), 1); deferred.push(deferredStep({ tool: c.tool, desc: c.desc }, o.home)); }
-    const ocDir = path.join(configHome(o.home), 'opencode') + path.sep;
-    for (const f of planned.filter((x) => x.status !== 'unchanged' && x.status !== 'skip' && path.resolve(x.path).startsWith(ocDir))) {
-      planned.splice(planned.indexOf(f), 1);
-      deferred.push(deferredStep({ tool: 'opencode', file: true, desc: `update ~/${path.relative(o.home, f.path).split(path.sep).join('/')}` }, o.home));
+  // An agent open now (the skill may be running inside one of them): what it holds waits in `pending` and everything else
+  // runs. OpenCode open inside this session or in another window defers its steps instead of refusing the run.
+  if (o.command === 'update' && o.exec && !o.dryRun) {
+    const ocOpen = opencodeDefers(running, () => o.agents.some((a) => a.startsWith('opencode')) && sawOpenCode());
+    let open = [];
+    // Tests set LEAN_OPEN_PROCESSES (with LEAN_AGENTS_TEST=1): parallel test files run stub `claude` processes, and the
+    // developer's own Claude Code may be open, so the host's process list must not decide a test. LEAN_PLATFORM lets a
+    // test on one OS take the other's rule. A process list that cannot be read defers nothing for these agents.
+    const fake = process.env.LEAN_AGENTS_TEST === '1' ? process.env.LEAN_OPEN_PROCESSES : undefined;
+    const platform = (process.env.LEAN_AGENTS_TEST === '1' && process.env.LEAN_PLATFORM) || process.platform;
+    try { open = openAgents(fake !== undefined ? fake.split(',').filter(Boolean) : listProcesses(), o.agents); } catch { open = []; }
+    const held = holdBack({ commands, planned, open: [...(ocOpen ? ['opencode-v2'] : []), ...open], home: o.home, ocDir: path.join(configHome(o.home), 'opencode') + path.sep, touches: touchesOpenCode, platform });
+    for (const d of held) {
+      const step = { ...deferredStep(d, o.home), agent: d.agent };
+      deferred.push(step);
+      const why = d.agent === 'opencode-v2' ? (insideOpenCode() ? 'OpenCode is running this session' : 'OpenCode is open') : `${OPEN_AGENTS[d.agent].name} is open`;
+      (o.json ? console.error : console.log)(`deferred (${why}): ${step.desc}`);
     }
-    running = null;
-    for (const d of deferred) (o.json ? console.error : console.log)(`deferred (OpenCode is running this session): ${d.desc}`);
+    if (ocOpen) running = null;
   }
-  const deferredLine = () => deferred.length && (o.json ? console.error : console.log)(`Close OpenCode, then run \`lean-agents --update\` in a terminal to finish ${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}.`);
+  const deferredLine = () => {
+    if (!deferred.length) return;
+    const ids = deferred.map((d) => d.agent);
+    const n = `${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}`;
+    const where = ids.includes('opencode-v2') && insideOpenCode() ? ' in a terminal' : '';
+    (o.json ? console.error : console.log)(`Close ${agentNames(ids)}, then run \`lean-agents --update --finish\`${where} to finish ${n}.`);
+  };
+  // Still refused: OpenCode steps when the process list cannot be read (runningBlocker's other text). Whether OpenCode is
+  // open is unknown, and `--finish` could not tell either, so deferring would leave those steps pending with no way out.
   if (running && !o.dryRun) { p.close(); console.error(`! ${running}`); (o.json ? console.error : console.log)('nothing changed'); process.exitCode = 1; return; }
   if (running) (o.json ? console.error : console.log)(`! blocker: ${running}`);
 
@@ -939,7 +969,7 @@ async function install(o) {
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
   let total = logFile && o.exec ? commands.filter((c) => !c.manual && c.run?.length && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
-  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
+  const stepLine = (c, ok, word = ok ? 'ok' : 'FAILED') => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${word}`, { home: o.home }));
   const previous = readState(o.home);
   // #777 migration: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state
   // record, so the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and
@@ -995,6 +1025,9 @@ async function install(o) {
   const files = [];
   const ran = [];
   let failed = 0;
+  // #897: steps Claude Code refused for the organization's policy, and whether one did in this run.
+  let blocked = 0;
+  let claudePolicy = false;
   // Tools left as they are (lean-agents did not install them): their pin stays the old one.
   const kept = new Set();
   let finished = false;
@@ -1128,20 +1161,41 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
+        // #897: Claude Code refuses `mcp add` with "not allowed by enterprise policy" when the organization's managed settings
+        // block it. That is the admin's decision, not a failure: the step is recorded as blocked, never worked around (no direct
+        // ~/.claude.json write), and the later Claude MCP adds of this run are skipped. Verbose runs inherit the terminal, so
+        // these steps capture their output there to read the refusal. A skipped step is skipped before its refresh, so the
+        // team server an earlier run added is not removed for an add that never runs.
+        const mcpAdd = policyStep(c);
+        if (mcpAdd && claudePolicy) {
+          console.log(redactText(`  - ${c.desc}: skipped, Claude Code refused an MCP server for your organization's policy earlier in this run.`, { home: o.home }));
+          if (logFile && !ui) stepLine(c, false, 'blocked by policy');
+          rec.blocked = 'policy';
+          blocked++;
+          report.push({ desc: c.desc, ok: false, exit: null, blocked: 'policy' });
+          save();
+          continue;
+        }
         // A refresh step is a best-effort remove before the add: its failure is reported, never counted.
+        // #897: `removed` is whether it took the old entry out, so a refused add can say the server is gone.
+        let removed = false;
         if (c.refresh?.length) {
           for (const argv of c.refresh) run(argv, { dryRun: false, log: (l) => tail.push(tilde(l, o.home)), env: c.env, json: o.json, codes, logFile, tail });
-          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${codes.every((x) => x === 0) ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
+          removed = codes.every((x) => x === 0);
+          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${removed ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
         }
         // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
         const plain = (l) => { const t = tilde(l, o.home); return console.log(redactText(t, { home: o.home })); };
         const logBuf = [];
-        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;        const ok = c.run.every((argv, i) => {
+        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
+        const policyBuf = [];
+        const policyCapture = mcpAdd && !logFile && !c.removeCmdDesc ? { capture: (so, se) => { const t = `${so ?? ''}${se ?? ''}`; policyBuf.push(t); for (const l of t.split(/\r?\n/).filter(Boolean)) out(l); } } : {};        const ok = c.run.every((argv, i) => {
           // A plan-carrying step prints one object at the end of its output: keep every line of that step (only the last command's).
           if (!(c.orcaPlan && i > 0)) tail.length = 0;
-          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
+          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...policyCapture, ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
         });
+        const refused = !ok && mcpAdd && POLICY_REFUSAL.test([...tail, ...policyBuf].join('\n'));
         if (logBuf.length) console.log(redactText(logBuf.join('\n'), { home: o.home }));
         // #728: Orca writes the copies itself; its plan (the step's output) becomes one file row per copy it wrote, with a digest.
         // --uninstall removes a row only while that digest still matches (fsops undo), so an edited copy stays.
@@ -1170,6 +1224,21 @@ async function install(o) {
               : c.harness === 'antigravity' && c.harnessSource === 'zip' && process.env.LOCALAPPDATA ? path.win32.join(process.env.LOCALAPPDATA, 'agy', 'bin') : null;
         if (newBin && !String(process.env.PATH ?? '').split(path.delimiter).some((entry) => entry.toLowerCase() === newBin.toLowerCase())) process.env.PATH = `${newBin}${path.delimiter}${process.env.PATH ?? ''}`;
         for (const argv of c.always ?? []) run(argv, { dryRun: false, log: out, env: c.env, json: o.json, logFile, tail });
+        if (refused) {
+          claudePolicy = true;
+          blocked++;
+          if (logFile && !ui) stepLine(c, false, 'blocked by policy');
+          if (ui) ui.result(true, `${c.desc} (blocked by policy)`);
+          // #897: the refresh already removed the team server, so the refusal leaves it uninstalled: say so, by name.
+          const gone = removed && c.customMcp ? ` The team server "${c.customMcp}" was removed: --update takes it out before adding it again, and the policy now refuses the add. Once your admin allows it, run lean-agents --update to restore it.` : '';
+          console.log(redactText(`  ! ${c.desc}: blocked by your organization's Claude Code policy. Ask your admin to allow it (managed MCP settings); lean-agents does not work around it.${gone}`, { home: o.home }));
+          refreshHashes(before);
+          report.push({ desc: c.desc, ok: false, exit: codes.at(-1) ?? null, blocked: 'policy', ...(gone && { removed: true }) });
+          rec.blocked = 'policy';
+          if (gone) rec.removed = true;
+          save();
+          continue;
+        }
         if (logFile && !ui) stepLine(c, ok);
         if (logFile && !ok && !ui) showFailure(c);
         else if (logFile && !ok) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
@@ -1194,6 +1263,7 @@ async function install(o) {
         save();
       }
     }
+    if (blocked) console.log(`\n${blocked} step(s) blocked by your organization's Claude Code policy (not failures); \`--doctor\` lists them.`);
     if (failed) {
       console.log(redactText(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`, { home: o.home }));
       ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, redactText(`Backups: ${backupDir}`, { home: o.home })], false);
@@ -1242,6 +1312,10 @@ function summaryPage(o) {
 const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-slate']);
 // #876: the playwright-cli skill keeps -a: an agent-less remove also deletes a copy of the user's in any agent's folder (skills
 // 1.11.0 remove.ts). Its undos run per agent, Claude Code's and Antigravity's first (pwUndoOrder), so the shared copy goes too.
+// #897: Claude Code 2.1.345's refusal of `claude mcp add` / `add-json` under its organization's managed settings (issue #897
+// log: `Cannot add MCP server "serena": not allowed by enterprise policy`). Only these add steps are read for it.
+const POLICY_REFUSAL = /not allowed by enterprise policy/i;
+const policyStep = (c) => (c.run ?? []).some((a) => a[0] === 'claude' && a[1] === 'mcp' && (a[2] === 'add' || a[2] === 'add-json'));
 const PW_SKILL = `${SKILL} skill for `;
 const undoAll = (c) => {
   if (!LEAN_SKILLS.has(c.tool)) return c;

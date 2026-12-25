@@ -1,5 +1,6 @@
 // Session 45: every command in the "Detect what is installed" table of docs/manual-install.md runs read-only
 // (the lean-update skill runs exactly these), and the documented backup snippet copies then removes. Temp HOME, stub CLIs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

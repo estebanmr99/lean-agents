@@ -1,4 +1,5 @@
 // Antigravity IDE folders and the VS Code extension are detected by existence only (#216). Temp HOME, no real agy.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

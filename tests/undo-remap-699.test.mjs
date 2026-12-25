@@ -1,4 +1,5 @@
 // #699 / #14: saved undo commands must still run after the package folder that installed them is gone (npx cache).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

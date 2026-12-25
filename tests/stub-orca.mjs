@@ -1,5 +1,6 @@
 // Import for the side effect: on a machine with a real `orca`, a stub goes first on PATH so no test run reaches it (#728).
 // A machine without Orca (CI) is left as it is.
+import './helpers/temp-cleanup.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

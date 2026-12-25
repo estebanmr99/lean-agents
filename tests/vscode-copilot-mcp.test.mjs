@@ -1,6 +1,7 @@
 // #782: VS Code's Copilot harness (shared with Copilot CLI) ignores the profile mcp.json and reads
 // $COPILOT_HOME/mcp-config.json (or ~/.copilot/mcp-config.json); a repository gets .mcp.json.
 // Everything runs in a temp HOME; COPILOT_HOME only counts when it is inside that HOME.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

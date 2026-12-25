@@ -1,4 +1,5 @@
 // Quiet step output (#491): one line per step, child output in a per-run log, short plan and notes, ~ for the home dir.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,8 +24,20 @@ function sandbox() {
   }
   return { home, bin };
 }
+// A caller's env goes into hermeticEnv's `extra`, so a PATH it passes lands in front and the node shim stays (#893).
+const envOf = (s, env = {}) => hermeticEnv(s.home, { ...env, PATH: env.PATH ? `${env.PATH}${path.delimiter}${s.bin}` : s.bin });
 const lean = (s, args, env = {}) => spawnSync(process.execPath, [LEAN, '--home', s.home, '--yes', '--agents', 'claude', '--tools', 'context-mode,caveman', ...args], {
-  encoding: 'utf8', timeout: 60000, env: { ...hermeticEnv(s.home, { PATH: s.bin }), ...env },
+  encoding: 'utf8', timeout: 60000, env: envOf(s, env),
+});
+
+test('#893: a PATH passed to the quiet-output runs keeps the stub bin and the hermetic node shim', () => {
+  const s = sandbox();
+  const extra = path.join(s.home, 'extra');
+  const dirs = envOf(s, { PATH: extra }).PATH.split(path.delimiter);
+  assert.equal(dirs[0], extra);
+  assert.ok(dirs.includes(s.bin));
+  assert.ok(dirs.includes(path.join(s.home, '.hermetic', 'bin')), 'node shim dir');
+  fs.rmSync(s.home, { recursive: true, force: true });
 });
 const logOf = (s) => { const d = path.join(s.home, '.config', 'lean-agents', 'logs'); return fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join(''); };
 

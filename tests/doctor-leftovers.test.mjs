@@ -1,4 +1,5 @@
 // Doctor reports what removed or rejected tools left behind, and never deletes it (#721). Temp HOME only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

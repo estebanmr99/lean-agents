@@ -1,5 +1,6 @@
 // #592: --doctor and --update leave no OpenCode 2 service running that they started. POSIX shell stubs (opencode, ps, npx):
 // any opencode subcommand but --version and `service stop` starts the service with a new pid, as auto-start does.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
