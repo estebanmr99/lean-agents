@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { CAVEMAN_SKILLS } from '../pins.mjs';
-import { localServer, mcpEdit } from './opencode-v2.mjs';
+import { localServer, localLegacy, mcpEdit } from './opencode-v2.mjs';
 import { hasProxy } from '../network.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
 import { skillCommand } from '../playwright-cli.mjs';
@@ -32,7 +32,7 @@ export function cursorServers(core, tools, { project = false } = {}) {
   // [server in the file, lean tool that writes it]
   return [['serena', 'serena'], ['playwright', 'playwright-mcp'], ['playwright-extension', 'playwright-extension']]
     .filter(([server, tool]) => tools.includes(tool) || ((server !== 'playwright' || project) && tools.includes(server)))
-    .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy, false, core, tool));
+    .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, localLegacy(core, name), false, core, tool));
 }
 
 const skills = (tool, desc, repo, names) => ({

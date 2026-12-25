@@ -131,7 +131,7 @@ flowchart LR
 <details>
 <summary>Tool details: the experimental tools and <code>lean-team</code> choices</summary>
 
-- `serena`: symbol-level code navigation so agents read symbols instead of whole files. Dashboard off: no tray icon per session.
+- `serena`: symbol-level code navigation so agents read symbols instead of whole files. Dashboard off: no tray icon per session. Runs from one pinned `uv tool install` and starts with no project: its language servers start when the agent calls `activate_project` (the rules ask for it), so an idle session costs ~90 MB instead of ~330 MB.
 - `playwright` (opt-in): browser automation for every agent (Claude Code, OpenCode 2, Antigravity, VS Code Copilot, Cursor): the pinned `@playwright/cli` plus the `playwright-cli` skill, installed per agent with the Skills CLI. No MCP server is written, except in `--project` repo files, which run no commands. `--update` replaces a Playwright MCP entry an earlier release wrote (an entry you changed stays and is reported).
 - `playwright-mcp` (opt-in): the Playwright MCP server, for any agent where you want it instead of or next to the CLI. Same entry as before, under its own tool name. Before 2.9, `playwright` wrote this server for VS Code chat and Cursor; `--update` replaces an unchanged one with the CLI + skill.
 - `playwright-extension` (opt-in): your signed-in Chrome through the Playwright Extension. Claude Code and Antigravity get the Playwright CLI + skill and attach with `playwright-cli attach` in extension mode; OpenCode 2, VS Code chat and Cursor get the extension-mode MCP server (see [docs/browser-extension.md](docs/browser-extension.md)).

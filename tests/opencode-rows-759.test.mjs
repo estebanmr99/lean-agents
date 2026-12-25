@@ -108,7 +108,7 @@ test('localServer without a client keeps serena args intact', () => {
   assert.deepEqual(localServer(CORE, 'context-mode').command, CORE.mcp['context-mode'].command);
 });
 
-test('antigravity keeps serena args intact: --project-from-cwd stays last', (t) => {
+test('antigravity keeps serena args intact: --context, then the dashboard flag, no project at start', (t) => {
   const home = tmp(t);
   const { actions } = antigravityAdapter({
     home, core: CORE, profile: null, rules: '',
@@ -116,17 +116,17 @@ test('antigravity keeps serena args intact: --project-from-cwd stays last', (t) 
   });
   const value = actions.find((a) => a.kind === 'json').edits[0].value;
   const want = localServer(CORE, 'serena').command;
-  assert.deepEqual(value, { command: 'uvx', args: want.slice(1) });
-  assert.equal(value.args.at(-1), '--project-from-cwd');
-  // #873: --context follows start-mcp-server, then the dashboard flag; the project flag stays last.
-  assert.deepEqual(value.args.slice(-5, -1), ['--context', CORE.mcp.serena.context.default, '--enable-web-dashboard', 'false']);
+  assert.deepEqual(value, { command: want[0], args: want.slice(1) });
+  // #873: --context follows start-mcp-server, then the dashboard flag. #919: no --project-from-cwd, so no language server
+  // starts before the agent calls activate_project.
+  assert.deepEqual(value.args, ['start-mcp-server', '--context', CORE.mcp.serena.context.default, '--enable-web-dashboard', 'false']);
 });
 
 test('cursor serena entry splits the shared localServer command into command and args', () => {
   const [edit] = cursorServers(CORE, ['serena']);
   const [command, ...args] = localServer(CORE, 'serena').command;
   assert.deepEqual(edit.value, { command, args });
-  assert.deepEqual(args.slice(-5), ['--context', CORE.mcp.serena.context.default, '--enable-web-dashboard', 'false', '--project-from-cwd']);
+  assert.deepEqual(args, ['start-mcp-server', '--context', CORE.mcp.serena.context.default, '--enable-web-dashboard', 'false']);
 });
 
 // Row 5 (P3): %APPDATA% must follow the real home, and isolate() moves HOME before adapters run, so comparing

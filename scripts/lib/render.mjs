@@ -13,8 +13,24 @@ export function loadCore(root) {
     .map((f) => parseAgent(fs.readFileSync(path.join(agentsDir, f), 'utf8')));
   const mcp = JSON.parse(fs.readFileSync(path.join(root, 'core', 'mcp.json'), 'utf8')).servers;
   // "{pin:key}" in a command stands for source@version from core/pins.json.
-  for (const s of Object.values(mcp)) s.command = s.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
+  const pins = (cmd) => cmd.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
+  for (const s of Object.values(mcp)) {
+    s.command = pins(s.command);
+    if (s.portable_command) s.portable_command = pins(s.portable_command);
+  }
   return { agents, mcp };
+}
+// #919: "{uvbin:serena}" is the absolute path of lean's `uv tool install` copy (serena.mjs serenaBin), resolved per HOME.
+export function useUvTool(core, bin) {
+  const s = core.mcp.serena;
+  if (s) s.command = s.command.map((a) => (a === '{uvbin:serena}' ? bin : a));
+  return core;
+}
+// #919: a team repository (`--project`) gets no home path, so it keeps the uvx launch every teammate can run.
+export function usePortableServers(core) {
+  const s = core.mcp.serena;
+  if (s?.portable_command) s.command = [...s.portable_command];
+  return core;
 }
 
 // Registers a tool's absolute `node_command` (the plugin-less form) instead of its npx command; {node} and {modules} come from the toolNode.
@@ -54,6 +70,7 @@ const TEXT = {
   en: {
     lang: 'Always reply in English.',
     serena: ', Serena symbol tools',
+    serenaProject: '- Serena starts with no project: call its `activate_project` with the repository root once per session, before its symbol tools.\n',
     contextMode: '- Output that may pass 20 lines or that you will filter (logs, test runs, CI, API responses): use Context Mode (`ctx_batch`, `ctx_execute`) and print only the answer you derive. RTK compression does not replace this.\n- Web pages: `ctx_index`, then `ctx_search`.\n- Short output you only read, and commands that change state (git, installs): plain shell.\n',
     playwright: '- Real browser actions (clicks, forms, screenshots): the Playwright CLI, `playwright-cli` (its `playwright-cli` skill has the commands), not the `playwright` MCP server; `playwright-cli --help` lists the rest.\n',
     playwrightMcp: '- Real browser actions (clicks, forms, screenshots): the Playwright MCP tools, `playwright-mcp`.\n',
@@ -63,6 +80,7 @@ const TEXT = {
   es: {
     lang: 'Responde siempre en español.',
     serena: ', símbolos con Serena',
+    serenaProject: '- Serena arranca sin proyecto: llama a su `activate_project` con la raíz del repositorio una vez por sesión, antes de sus herramientas de símbolos.\n',
     contextMode: '- Salidas que puedan pasar de 20 líneas o que vayas a filtrar (logs, tests, CI, respuestas de API): usa Context Mode (`ctx_batch`, `ctx_execute`) e imprime solo la respuesta derivada. La compresión de RTK no reemplaza esto.\n- Páginas web: `ctx_index`, luego `ctx_search`.\n- Salidas cortas que solo vas a leer y comandos que cambian estado (git, instalaciones): shell normal.\n',
     playwright: '- Acciones reales en el navegador (clics, formularios, capturas): la CLI de Playwright, `playwright-cli` (su skill `playwright-cli` tiene los comandos), no el servidor MCP `playwright`; `playwright-cli --help` lista el resto.\n',
     playwrightMcp: '- Acciones reales en el navegador (clics, formularios, capturas): las herramientas MCP de Playwright, `playwright-mcp`.\n',
@@ -77,6 +95,7 @@ export function renderRules(root, { lang, tools, agents = [], source }) {
   const hasTool = (...names) => names.some((name) => tools.includes(name));
   const toolRules =
     (hasTool('context-mode') ? t.contextMode : '') +
+    (hasTool('serena') ? t.serenaProject : '') +
     // #777: `playwright` is the CLI + skill for terminal agents, whose rules must name it or models fall back to shell Playwright
     // scripts; the MCP server's tools are only mentioned when `playwright-mcp` (or the extension) is selected.
     (hasTool('playwright') ? t.playwright : '') +

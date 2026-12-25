@@ -14,6 +14,7 @@ import { contextModeCommand } from '../context-mode.mjs';
 import { winAppData } from '../trust.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillCommand } from '../playwright-cli.mjs';
+import { withContext } from '../serena.mjs';
 
 const PERMISSIONS = {
   'read-only': ['  edit: deny', '  bash: deny'],
@@ -48,9 +49,15 @@ export function configPath(dir) {
 export function localServer(core, name, client) {
   const server = core.mcp[name];
   let command = [...server.command];
-  if (name === 'serena') command.splice(command.indexOf('start-mcp-server') + 1, 0, '--context', server.context.default);
+  if (name === 'serena') command = withContext(command, server.context.default);
   if (name === 'context-mode') command = contextModeCommand(command, client);
   return { type: 'local', command };
+}
+// The old launches an entry may still hold, in the same shape as localServer's: #919 moves a lean-written uvx Serena entry
+// (any pinned ref, with its --context) to the installed copy.
+export function localLegacy(core, name) {
+  const server = core.mcp[name];
+  return name === 'serena' && server.legacy ? server.legacy.map((c) => withContext(c, server.context.default)) : server.legacy;
 }
 
 // dcp.jsonc thresholds. setIfAbsent keeps any value the user already set.
@@ -391,7 +398,8 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
     // #896: OpenCode's default protocol negotiation ("auto" probes 2026-07-28) breaks every reconnect to Serena v2.1.0, so its
     // entry opens with the initialize handshake. `protocol` is in OpenCode's Mcp.LocalConfig since 2.2.7 at least (2.5.1 pinned).
     const extra = name === 'serena' ? { protocol: 'legacy' } : {};
-    const edit = mcpEdit(['mcp', 'servers', name === 'playwright-mcp' ? 'playwright' : name], (command) => ({ type: 'local', command, ...extra }), cmd, core.mcp[name === 'playwright-mcp' ? 'playwright' : name].legacy, true, undefined, owner);
+    const key = name === 'playwright-mcp' ? 'playwright' : name;
+    const edit = mcpEdit(['mcp', 'servers', key], (command) => ({ type: 'local', command, ...extra }), cmd, localLegacy(core, key), true, undefined, owner);
     // An old launch in core's `legacy` list may sit in the file from before #896 (no `protocol`) or after it (`protocol` legacy):
     // both shapes count as lean's, as mcpEdit's enabledLegacy does for `enabled`.
     if (edit.legacy && extra.protocol) edit.legacy = edit.legacy.flatMap((v) => [v, Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'protocol'))]);

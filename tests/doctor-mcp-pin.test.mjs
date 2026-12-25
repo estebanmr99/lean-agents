@@ -9,6 +9,7 @@ import { doctor } from '../scripts/lib/doctor.mjs';
 import { preset } from '../scripts/lib/network.mjs';
 import { pinSpec } from '../scripts/lib/pins.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
+import { serenaBin } from '../scripts/lib/serena.mjs';
 
 // lean's own launch for the core `playwright` server (#777: `--headless`), as the adapters write it.
 const pwArgs = ['-y', pinSpec('playwright-mcp'), ...JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'core', 'mcp.json'), 'utf8')).servers.playwright.command.slice(3)];
@@ -85,13 +86,14 @@ test('pinned lean MCP entries emit no pin note row', () => {
   const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-mcp-pinned-'));
   try {
     const pwPin = pinSpec('playwright-mcp');
-    const serenaPin = pinSpec('serena');
     const ctxPin = pinSpec('context-mode');
+    // #919: lean's uv tool copy for this HOME, started with no project.
+    const serena = serenaBin(home, { realHome: false });
 
     writeJson(j(home, '.claude.json'), {
       mcpServers: {
         playwright: { command: 'npx', args: pwArgs },
-        serena: { command: 'uvx', args: ['-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'claude-code', '--enable-web-dashboard', 'false', '--project-from-cwd'] },
+        serena: { command: serena, args: ['start-mcp-server', '--context', 'claude-code', '--enable-web-dashboard', 'false'] },
       },
     });
     writeJson(j(home, '.config', 'opencode', 'opencode.jsonc'), {
@@ -99,7 +101,7 @@ test('pinned lean MCP entries emit no pin note row', () => {
         servers: {
           playwright: { type: 'local', command: ['npx', ...pwArgs] },
           'playwright-extension': { type: 'local', command: ['npx', '-y', pwPin, '--extension'] },
-          serena: { type: 'local', command: ['uvx', '-p', '3.13', '--from', serenaPin, 'serena', 'start-mcp-server', '--context', 'ide', '--enable-web-dashboard', 'false', '--project-from-cwd'] },
+          serena: { type: 'local', command: [serena, 'start-mcp-server', '--context', 'ide', '--enable-web-dashboard', 'false'] },
           'context-mode': { type: 'local', command: ['npx', '-y', ctxPin, 'server', '--agent', 'opencode'] },
         },
       },
@@ -184,6 +186,21 @@ test('entry matching a core/mcp.json legacy command suggests run --update', () =
     assert.ok(row, 'expected opencode mcp context-mode pin row');
     assert.equal(row.status, 'note');
     assert.match(row.detail, /run --update/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// #919: a 2.8 uvx Serena entry still works, but it is the old launch: the pin row names today's and says --update moves it.
+test('#919 a lean-written 2.8 uvx serena entry emits a pin note with run --update', () => {
+  const home = fs.mkdtempSync(j(os.tmpdir(), 'doctor-mcp-serena-919-'));
+  try {
+    const old = ['-p', '3.13', '--from', pinSpec('serena'), 'serena', 'start-mcp-server', '--context', 'claude-code', '--enable-web-dashboard', 'false', '--project-from-cwd'];
+    writeJson(j(home, '.claude.json'), { mcpServers: { serena: { command: 'uvx', args: old } } });
+    const rows = runDoctor(home, ['claude']).rows.filter((r) => r.item === 'claude mcp serena pin');
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    assert.match(rows[0].detail, /run --update/);
+    assert.match(rows[0].detail, /expected: \S*serena(\.exe)? start-mcp-server --context claude-code --enable-web-dashboard false; run --update/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
