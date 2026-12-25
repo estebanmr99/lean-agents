@@ -10,6 +10,7 @@ import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPi
 import { ownsTool, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
 import { agentNames } from './open-agents.mjs';
+import { finisherRow } from './finisher.mjs';
 import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
@@ -54,7 +55,8 @@ export function resolvedOpenCodeConfig(text) {
 
 function checkCursor(o, add, q) {
   const mcp = q(['cursor-agent', 'mcp', 'list'], 120000);
-  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp')))) {
+  // #876: `playwright` is the CLI + skill in Cursor; only `playwright-mcp` writes the `playwright` server.
+  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => (t === 'playwright' ? o.tools.includes('playwright-mcp') : o.tools.includes(t)))) {
     add(`cursor mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'cursor-agent mcp list timed out or did not run (120 s limit)' : `cursor-agent mcp list exited ${mcp.status}`));
   }
 }
@@ -432,6 +434,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         ? `${state.pending.steps.length} OpenCode steps deferred from ${day}; close OpenCode, then run \`lean-agents --update\` in a terminal`
         : `${state.pending.steps.length} steps deferred from ${day} while ${agentNames(ids)} ${ids.length > 1 && new Set(ids).size > 1 ? 'were' : 'was'} open; close ${agentNames(ids)}, then run \`lean-agents --update --finish\``);
     }
+    const fin = finisherRow(path.join(home, '.config', 'lean-agents'));
+    if (fin) add('background finish', fin.status, redactText(fin.detail, { home }));
     const pn = projectNode({ cwd, home, nodeVersion: active, fsx });
     if (pn) add(pn.item, pn.status, pn.detail);
     if (nodeNote) add('context-mode', 'note', nodeNote);
@@ -594,8 +598,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
-      // #777: the browser tool for the terminal agents is the pinned CLI plus its skill, so --doctor reads them directly.
-      // A VS Code chat or Cursor-only install never gets the CLI (it keeps the MCP server), so it is not checked for one.
+      // #777/#876: the browser tool for every agent is the pinned CLI plus its skill, so --doctor reads them directly.
       // #843: playwright-extension for Claude Code and Antigravity is the same CLI + skill, checked the same way.
       const cliAgents = (o.agents ?? []).filter((a) => (o.tools.includes('playwright') && CLI_AGENTS.includes(a)) || (o.tools.includes('playwright-extension') && EXT_AGENTS.includes(a)));
       if (cliAgents.length) {
