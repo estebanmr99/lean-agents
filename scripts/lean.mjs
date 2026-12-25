@@ -2,6 +2,7 @@
 // lean-agents engine: plan, apply, --update, --add-tools, --remove-tools, --uninstall, --doctor, and --usage.
 // Official OSes: macOS and Windows.
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -18,6 +19,7 @@ import { cursorAdapter } from './lib/adapters/cursor.mjs';
 import { projectPlan, projectStateDir } from './lib/project.mjs';
 import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
 import { doctor } from './lib/doctor.mjs';
+import { startFinisher, waitAndFinish, stopFinisher, FINISH_ARGS } from './lib/finisher.mjs';
 import { OPEN_AGENTS, openAgents, holdBack, agentNames } from './lib/open-agents.mjs';
 import { listProcesses, opencodeRunning, opencodePids, runningBlocker, opencodeDefers, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
 import { copilotUsage } from './lib/copilot-usage.mjs';
@@ -140,6 +142,9 @@ function parseArgs(argv) {
       case '--ponytail-mode': o.ponytailMode = next(); if (!['lite', 'full', 'ultra', 'off'].includes(o.ponytailMode)) throw new Error('--ponytail-mode takes lite, full, ultra or off'); break;
       case '--update': o.command = 'update'; break;
       case '--finish': o.finish = true; break;
+      case '--no-finisher': o.noFinisher = true; break;
+      case '--wait-finish': o.command = 'wait-finish'; break; // internal: the background finisher (scripts/lib/finisher.mjs)
+      case '--finisher-token': o.finisherToken = next(); break; // internal: names that waiter in finisher.json
       case '--add-tools': o.command = 'update'; o.addTools = list(next()); break;
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
       case '--remove-agents': o.command = 'remove-agents'; o.removeAgents = list(next()); break;
@@ -197,6 +202,7 @@ const HELP = `Usage: lean-agents [options]
   --json                 With --dry-run, --doctor or --yes: print one JSON object on stdout
   --update               Re-apply saved choices and update all managed tools/pins in one command
   --finish               With --update: finish the steps an earlier --update left for an agent that was open
+  --no-finisher          With --update: do not start the background check that runs --update --finish once those agents close
   --add-tools a,b        --update that also adds these tools to your saved setup
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
   --remove-agents a,b    Remove these agents only (plan, confirm, undo their files/commands)
@@ -1271,6 +1277,15 @@ async function install(o) {
     if (o.json) printApplied(o, files, report, errors, pendingJson());
     console.log(redactText(`\nDone. Backups: ${backupDir}`, { home: o.home }));
     deferredLine();
+    // A background check runs the pending part once those agents close. Tests start it only when they ask (LEAN_FINISHER=1).
+    if (deferred.length && o.exec && !o.noFinisher && (process.env.LEAN_AGENTS_TEST !== '1' || process.env.LEAN_FINISHER === '1')) {
+      try {
+        const f = startFinisher({ dir: stateDir(o.home), script: path.join(ROOT, 'scripts', 'lean.mjs'), home: o.home });
+        (o.json ? console.error : console.log)(redactText(f.started
+          ? `A background check runs it for you once they are closed (it gives up after 24 h; --doctor shows how it went). Log: ${tilde(f.log, o.home)}`
+          : 'The background check started by an earlier --update is still waiting and will run it once they are closed.', { home: o.home }));
+      } catch (e) { (o.json ? console.error : console.log)(`! could not start the background check (${e.code ?? e.message}); run the command above yourself.`); }
+    }
     if (o.project) return console.log('Next: review and commit these files. Each teammate runs the installer once for the tools (rtk, context-mode, ...).');
     console.log('Next: restart your agents, log in to your providers, then run --doctor.');
     if (o.agents.includes('opencode-v2') && !o.profile) console.log(MANUAL_MODEL.en);
@@ -1351,6 +1366,11 @@ async function uninstall(o) {
     if (!yesNo(await p.ask(`Undo ${S.files.length} file edits and ${cmds.length} commands?`, 'y'))) { console.log('Cancelled.'); return; }
   } finally { p.close(); }
   if (!o.exec && cmds.length) throw new Error('--no-exec cannot undo the commands this install ran; run --uninstall without --no-exec');
+  // First, so a background --update --finish cannot run while (or after) this undoes the install.
+  const fin = stopFinisher(stateDir(o.home));
+  if (fin === 'busy') throw new Error('a background `lean-agents --update --finish` is running right now; run --uninstall again in a few minutes');
+  if (fin === 'stopped') console.log('- stopped the background check that was waiting to run --update --finish');
+  if (fin === 'left') console.log('- the background check that was waiting to run --update --finish stops by itself within a minute');
   Object.assign(process.env, childEnv(S.options?.network ?? fromPrivacy(S.options?.privacy) ?? {}));
   let failed = 0;
   const kept = [];
@@ -1746,6 +1766,24 @@ async function main() {
   if (o.command === 'uninstall') return uninstall(o);
   if (o.command === 'remove-tools') return removeTools(o);
   if (o.command === 'remove-agents') return removeAgents(o);
+  if (o.command === 'wait-finish') {
+    const dir = stateDir(o.home);
+    const fake = process.env.LEAN_AGENTS_TEST === '1' ? process.env.LEAN_OPEN_PROCESSES : undefined;
+    const result = await waitAndFinish({
+      dir,
+      token: o.finisherToken,
+      readPending: () => readState(o.home)?.pending?.steps ?? [],
+      listProcesses: () => (fake !== undefined ? fake.split(',').filter(Boolean) : listProcesses()),
+      runFinish: () => {
+        const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', o.home, ...FINISH_ARGS], { encoding: 'utf8', env: process.env, input: '' });
+        return { status: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+      },
+      sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+      ...(process.env.LEAN_AGENTS_TEST === '1' && process.env.LEAN_FINISHER_POLL_MS && { poll: Number(process.env.LEAN_FINISHER_POLL_MS) }),
+    });
+    process.exitCode = result === 'done' || result === 'stopped' ? 0 : 1;
+    return;
+  }
   return install(o);
 }
 
