@@ -6,6 +6,7 @@ import { CAVEMAN_SKILLS } from '../pins.mjs';
 import { localServer, mcpEdit } from './opencode-v2.mjs';
 import { hasProxy } from '../network.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
+import { skillCommand } from '../playwright-cli.mjs';
 
 // Model IDs differ from every profile, so subagents inherit the chat model.
 export function renderCursorAgent(agent) {
@@ -23,14 +24,14 @@ export function renderCursorAgent(agent) {
   ].join('\n');
 }
 
-// `mcpServers` entries for a Cursor mcp.json, user or project. #777 keeps the MCP server here for `playwright` (and the
-// opt-in `playwright-mcp` adds it when `playwright` is not selected; cursor waits for spike phase 2 to move to CLI + skill).
+// `mcpServers` entries for a Cursor mcp.json, user or project. #876: `playwright` is the CLI + skill here too; only the opt-in
+// `playwright-mcp` writes the `playwright` server, except in a `--project` repo file (`project: true`), which runs no commands.
 // Context Mode has no id in its AGENT_IDS for Cursor (2.2.11), and a server without --agent fails every ctx_* call, so it is
 // left out and reported instead of writing a broken entry.
-export function cursorServers(core, tools) {
+export function cursorServers(core, tools, { project = false } = {}) {
   // [server in the file, lean tool that writes it]
   return [['serena', 'serena'], ['playwright', 'playwright-mcp'], ['playwright-extension', 'playwright-extension']]
-    .filter(([server, tool]) => tools.includes(server) || tools.includes(tool))
+    .filter(([server, tool]) => tools.includes(tool) || ((server !== 'playwright' || project) && tools.includes(server)))
     .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, core.mcp[name].legacy, false, core, tool));
 }
 
@@ -50,6 +51,9 @@ export function cursorAdapter({ home, core, opts, adhdCommand }) {
   const commands = [];
   const edits = cursorServers(core, tools);
   if (edits.length) actions.push({ kind: 'json', path: path.join(dir, 'mcp.json'), edits });
+  // #876: the pinned playwright-cli skill, as for the terminal agents (the CLI itself is planned once in lean.mjs).
+  const pw = tools.includes('playwright') ? skillCommand({ agent: 'cursor', home, prior: opts.prior ?? [] }) : null;
+  if (pw) commands.push(pw);
   if (tools.includes('context-mode')) {
     console.log('Context Mode has no Cursor agent id in v2.2.11 (the ids lean-agents uses: claude-code, codex, gemini, qwen, copilot-cli, vscode, kiro, zcode, pi, opencode): its MCP entry is skipped, not guessed. Use another MCP client for Context Mode.');
   }

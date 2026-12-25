@@ -330,7 +330,7 @@ test('#777 an untagged 2.6.0 Playwright MCP entry is migrated for each terminal 
   }
 });
 
-test('#777 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone', () => {
+test('#777/#876 --update leaves the Playwright MCP entry of VS Code chat and Cursor alone while they are not selected', () => {
   for (const [agent, file] of [['vscode', '.copilot/mcp-config.json'], ['cursor', '.cursor/mcp.json']]) {
     const home = sandbox();
     setHome(home);
@@ -424,7 +424,7 @@ test('#777 the terminal agents get the CLI + skill only for playwright and the M
   }
 });
 
-test('#777 --doctor asks a terminal agent for no MCP server on playwright alone, and a VS Code/Cursor-only install for no CLI', () => {
+test('#777/#876 --doctor asks no agent for an MCP server on playwright alone, and reads the CLI + skill for VS Code too', () => {
   const row = (opts, item) => { const rows = []; doctor({ home: opts.home, state: opts.state, exec: true, collect: rows, run: (argv) => (argv[0] === CLI ? { ok: true, out: `${PINS[CLI].version}\n` } : argv[0] === 'npm' ? { ok: true, out: '{}' } : { ok: true, out: '' }) }); return rows.find((x) => x.item === item); };
   const home = sandbox();
   setHome(home);
@@ -440,7 +440,9 @@ test('#777 --doctor asks a terminal agent for no MCP server on playwright alone,
   try {
     run(vs, ['--agents', 'vscode-copilot', '--tools', 'playwright']);
     const st = readState(vs);
-    assert.equal(row({ home: vs, state: st }, `${CLI} on PATH`), undefined, 'no CLI row for a VS Code-only install');
+    // #876: VS Code Copilot gets the CLI + skill like the terminal agents, so --doctor reads both.
+    assert.equal(row({ home: vs, state: st }, `${CLI} on PATH`)?.status, 'ok', 'the CLI is read for a VS Code-only install');
+    assert.ok(row({ home: vs, state: st }, `${CLI} skill (vscode-copilot)`), 'and its skill');
     assert.equal(st.options.agents.includes('vscode-copilot'), true);
   } finally { fs.rmSync(vs, { recursive: true, force: true }); }
 });
@@ -709,7 +711,7 @@ test('#777 --remove-agents opencode-v2 keeps Claude Code\'s playwright-cli skill
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and drops -a only when every copy is lean\'s', () => {
+test('#777 --uninstall never removes a playwright-cli skill the user installed for Claude Code, and keeps -a for every agent', () => {
   for (const [label, userCopy] of [['user copy', true], ['all lean', false]]) {
     const home = sandbox();
     setHome(home);
@@ -729,7 +731,9 @@ test('#777 --uninstall never removes a playwright-cli skill the user installed f
       assert.equal(r.status, 0, r.stdout + r.stderr);
       const removes = lines(home, 'npx.log').filter((l) => l.includes(`remove ${CLI}`));
       if (userCopy) assert.ok(removes.length > 0 && removes.some((l) => / -a opencode /.test(l)) && removes.every((l) => / -a /.test(l) && !/ -a claude-code /.test(l)), `${label}: only OpenCode's own copy is removed\n${removes.join('\n')}`);
-      else assert.ok(removes.some((l) => !/ -a /.test(l)), `${label}: one agent-less remove also takes the shared .agents/skills copy\n${removes.join('\n')}`);
+      // #876: no agent-less remove (it reaches every agent's folder); the agents with their own folder go first, so OpenCode's
+      // remove, last, takes the shared copy.
+      else assert.ok(removes.some((l) => / -a claude-code /.test(l)) && removes.every((l) => / -a /.test(l)) && / -a opencode /.test(removes.at(-1)), `${label}: one remove per agent, OpenCode's last\n${removes.join('\n')}`);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });
@@ -780,5 +784,38 @@ test('#777 the CLI install record uninstalls from the npm prefix the install use
     assert.equal(r0.status, 0, r0.stdout + r0.stderr);
     const [cli] = cmds(home, (c) => c.desc === `install ${CLI} ${PINS[CLI].version}` && c.ok !== false);
     assert.deepEqual(cli?.undo, [['npm', 'uninstall', '-g', '--prefix', path.join(home, '.npm-prefix'), '@playwright/cli']], JSON.stringify(cli));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// #876: VS Code Copilot and Cursor get the CLI + skill too, into the ~/.agents/skills folder OpenCode also reads.
+test('#876 a VS Code and Cursor install plans the CLI and their skill, and writes no Playwright MCP entry', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    const r = run(home, ['--agents', 'vscode-copilot,cursor', '--tools', 'playwright', '--dry-run', '--json']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const plan = JSON.parse(r.stdout);
+    const descs = plan.commands.map((c) => c.desc);
+    // The CLI is a prerequisite, planned only for a run that executes (--no-exec here): read from what plans it.
+    for (const agent of ['vscode-copilot', 'cursor']) assert.equal(cliCommands([agent])[0]?.desc, `install ${CLI} ${PINS[CLI].version}`, `${agent} gets the pinned CLI`);
+    for (const id of ['github-copilot', 'cursor']) assert.ok(descs.includes(`${CLI} skill for ${id}`), `a skill step for ${id}`);
+    assert.ok(!JSON.stringify(plan.files).includes('"playwright"'), `no file gets a playwright server\n${JSON.stringify(plan.files)}`);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('#876 --remove-agents vscode-copilot keeps the ~/.agents/skills copy OpenCode still reads', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'opencode-v2,vscode-copilot');
+    seedPlaywright(home, 'opencode-v2,vscode-copilot');
+    const r0 = run(home, ['--agents', 'opencode-v2,vscode-copilot', '--tools', 'playwright,rtk,context-mode'], { exec: true });
+    assert.equal(r0.status, 0, r0.stdout + r0.stderr);
+    assert.ok(cmds(home, (c) => c.desc === `${CLI} skill for github-copilot`).length, `the VS Code skill was recorded\n${r0.stdout}`);
+    const r = run(home, ['--remove-agents', 'vscode-copilot', '--dry-run'], { stub: false });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // The Skills CLI's `remove -a github-copilot -g` deletes the shared folder (skills 1.11.0, 2026-12-23): it must not run.
+    assert.doesNotMatch(r.stdout, /remove playwright-cli -a github-copilot/, r.stdout);
+    assert.match(r.stdout, /keep: playwright-cli skill for github-copilot/, r.stdout);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
