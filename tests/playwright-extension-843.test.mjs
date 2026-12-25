@@ -274,11 +274,60 @@ test('#843 --doctor checks the CLI and the skill for claude + playwright-extensi
     base(home, 'claude');
     run(home, ['--agents', 'claude', '--tools', 'playwright-extension']);
     const rows = [];
+    // #865: an isolated env, so the doctor's own lookups never read the host's PATH or HOME.
     doctor({
-      home, state: readState(home), exec: true, collect: rows,
+      home, state: readState(home), exec: true, collect: rows, env: isolated(home, path.join(home, '.stub-bin')),
       run: (argv) => (argv[0] === CLI ? { ok: true, out: `${PINS[CLI].version} (something)\n` } : { ok: false, out: '' }),
     });
     assert.ok(rows.some((r) => r.item === `${CLI} on PATH`), `a CLI row\n${JSON.stringify(rows.filter((r) => /playwright/.test(r.item)))}`);
     assert.ok(rows.some((r) => r.item === `${CLI} skill (claude)`), `a Claude Code skill row\n${JSON.stringify(rows.filter((r) => /playwright/.test(r.item)))}`);
+    assert.ok(!rows.some((r) => /mcp playwright-extension/.test(r.item)), 'no playwright-extension MCP row for Claude Code');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// #865: Antigravity gets the same CLI + skill for playwright-extension, so --doctor reads both and asks agy for no MCP server.
+test('#865 --doctor checks the CLI and the skill for antigravity + playwright-extension, and no extension MCP row', () => {
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'antigravity');
+    run(home, ['--agents', 'antigravity', '--tools', 'playwright-extension']);
+    const rows = [];
+    doctor({
+      home, state: readState(home), exec: true, collect: rows, env: isolated(home, path.join(home, '.stub-bin')),
+      run: (argv) => (argv[0] === CLI ? { ok: true, out: `${PINS[CLI].version}\n` } : argv[1] === 'mcp' ? { ok: true, out: 'serena\n' } : { ok: true, out: '' }),
+    });
+    const pw = JSON.stringify(rows.filter((r) => /playwright/.test(r.item)));
+    assert.ok(rows.some((r) => r.item === `${CLI} on PATH`), `a CLI row\n${pw}`);
+    assert.ok(rows.some((r) => r.item === `${CLI} skill (antigravity)`), `an Antigravity skill row\n${pw}`);
+    assert.ok(!rows.some((r) => /mcp playwright/.test(r.item)), `no Playwright MCP row for Antigravity\n${pw}`);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// #865: with playwright-extension alone, a moved CLI pin is behind and reinstalls the CLI lean installed for it.
+test('#865 --update reinstalls the CLI and the skill a playwright-extension-only install got, when the pin moved', async () => {
+  const { behindPins, pinInUse } = await import('../scripts/lib/pins.mjs');
+  const saved = { pins: { [CLI]: '0.0.1' }, options: { agents: ['claude'], tools: ['playwright-extension'] } };
+  assert.equal(pinInUse(CLI, saved.options), true, 'the CLI pin is in use for playwright-extension on Claude Code');
+  assert.deepEqual(behindPins(saved).map((b) => b.tool), [CLI]);
+  // Not for an agent whose playwright-extension is an MCP server.
+  assert.equal(pinInUse(CLI, { agents: ['opencode-v2'], tools: ['playwright-extension'] }), false);
+  const home = sandbox();
+  setHome(home);
+  try {
+    base(home, 'claude');
+    stubBin(home);
+    // A run that installed the CLI and the skill for playwright-extension, at an older pin.
+    const [cli] = cliCommands(['claude'], { tool: 'playwright-extension' });
+    const s = readState(home);
+    s.pins = { ...s.pins, [CLI]: '0.0.1' };
+    s.options.tools = ['rtk', 'context-mode', 'playwright-extension'];
+    s.commands = [...(s.commands ?? []), { desc: cli.desc, ok: true, undo: [NOOP], tool: 'playwright-extension', installed: true, source: cli.source },
+      { desc: `${CLI} skill for claude-code`, ok: true, undo: [NOOP], tool: 'playwright-extension', agent: 'claude' }];
+    writeState(home, s);
+    const r = run(home, ['--update', '--agents', 'claude', '--tools', 'playwright-extension,rtk,context-mode'], { exec: true, env: { OPENCODE: '0' } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(lines(home, 'npm.log').some((l) => /\|install -g @playwright\/cli@/.test(l)), `npm installs the pinned CLI again\n${r.stdout}`);
+    assert.ok(lines(home, 'npx.log').some((l) => /add microsoft\/playwright-cli#.* -a claude-code/.test(l)), `and the skill is added again\n${r.stdout}`);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

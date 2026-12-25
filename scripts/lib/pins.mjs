@@ -72,7 +72,9 @@ export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-
   || (key === 'orca-cli' ? (options.terminals ?? []).includes('orca')
     : key === 'warp-opencode' ? (options.terminals ?? []).includes('warp')
       : key === 'warp-claude-plugin' ? (options.terminals ?? []).includes('warp') && (options.agents ?? []).includes('claude')
-        : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
+        // #865: playwright-extension installs the same CLI + skill for Claude Code and Antigravity (playwright-cli.mjs EXT_AGENTS).
+        : key === 'playwright-cli' ? (options.tools ?? []).includes('playwright') || ((options.tools ?? []).includes('playwright-extension') && (options.agents ?? []).some((a) => a === 'claude' || a === 'antigravity'))
+          : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
 
 function savedCommitSha(saved, key, p) {
   if (typeof saved.pinShas?.[key] === 'string') return saved.pinShas[key];
