@@ -1,6 +1,7 @@
 // #897: Claude Code refuses `claude mcp add` with "not allowed by enterprise policy" under its organization's managed
 // settings. The run records the step as blocked by policy, not failed, skips the later Claude MCP adds, and --doctor says to
 // ask the admin instead of `--update`. Temp HOME, stub binaries only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
