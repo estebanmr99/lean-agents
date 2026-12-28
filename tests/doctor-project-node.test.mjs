@@ -1,4 +1,5 @@
 // #782: a repo's .mcp.json runs on each teammate's own Node, so --doctor notes the local Node; the home-level harness stays strict.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

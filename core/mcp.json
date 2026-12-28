@@ -3,20 +3,13 @@
     "serena": {
       "description": "Symbol-level code navigation so agents read less code.",
       "upstream": "https://github.com/oraios/serena",
-      "command": ["uvx", "-p", "3.13", "--from", "{pin:serena}", "serena", "start-mcp-server", "--enable-web-dashboard", "false", "--project-from-cwd"],
+      "command": ["{uvbin:serena}", "start-mcp-server", "--enable-web-dashboard", "false"],
+      "portable_command": ["uvx", "-p", "3.13", "--from", "{pin:serena}", "serena", "start-mcp-server", "--enable-web-dashboard", "false"],
+      "legacy": [
+        ["uvx", "-p", "3.13", "--from", "git+https://github.com/oraios/serena@*", "serena", "start-mcp-server", "--enable-web-dashboard", "false", "--project-from-cwd"],
+        ["uvx", "-p", "3.13", "--from", "git+https://github.com/oraios/serena@*", "serena", "start-mcp-server", "--project-from-cwd"]
+      ],
       "context": { "claude-code": "claude-code", "default": "ide" },
-      "optional": true
-    },
-    "playwright": {
-      "description": "Browser automation for checking web UIs.",
-      "upstream": "https://github.com/microsoft/playwright-mcp",
-      "command": ["npx", "-y", "{pin:playwright-mcp}", "--headless"],
-      "optional": true
-    },
-    "playwright-extension": {
-      "description": "Playwright MCP attached to the user's own signed-in Chrome or Edge through the Playwright Extension.",
-      "upstream": "https://github.com/microsoft/playwright-mcp",
-      "command": ["npx", "-y", "{pin:playwright-mcp}", "--extension"],
       "optional": true
     },
     "context-mode": {

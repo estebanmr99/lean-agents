@@ -1,4 +1,5 @@
 // #860: the installed rules (EN and ES) may only name Context Mode tools the pinned version exposes.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

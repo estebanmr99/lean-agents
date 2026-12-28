@@ -1,4 +1,5 @@
 // Regression tests for #707 items 1, 2, 5: native Claude Code & OpenCode 2 zip installers, npm->native migration, and doctor rows.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

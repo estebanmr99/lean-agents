@@ -1,4 +1,5 @@
 // arrayAdd with `legacy`: a pin lean-agents wrote earlier (recorded in state) moves to the new pin on rerun.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

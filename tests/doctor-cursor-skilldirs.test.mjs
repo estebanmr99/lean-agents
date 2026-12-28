@@ -1,4 +1,5 @@
 // --doctor: Cursor reads ~/.claude/skills and ~/.codex/skills too, so their copies are reported (#508).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

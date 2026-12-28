@@ -2,6 +2,7 @@
 // lean-agents engine: plan, apply, --update, --add-tools, --remove-tools, --uninstall, --doctor, and --usage.
 // Official OSes: macOS and Windows.
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -9,16 +10,19 @@ import tty from 'node:tty';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, classifyToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
-import { loadCore, renderRules, loadProfile, useToolNode } from './lib/render.mjs';
-import { claudeAdapter } from './lib/adapters/claude.mjs';
+import { loadCore, renderRules, loadProfile, useToolNode, useUvTool } from './lib/render.mjs';
+import { serenaBin, serenaInstallStep, uvToolEnv } from './lib/serena.mjs';
+import { claudeAdapter, leanPlaywrightMcp } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from './lib/adapters/antigravity.mjs';
 import { vscodeCopilotAdapter } from './lib/adapters/vscode-copilot.mjs';
 import { cursorAdapter } from './lib/adapters/cursor.mjs';
 import { projectPlan, projectStateDir } from './lib/project.mjs';
-import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
+import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, antigravityAppStep, leanIdeInstall, IDE_RETIRED, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
 import { doctor } from './lib/doctor.mjs';
-import { listProcesses, opencodeRunning, opencodePids, runningBlocker, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, opencodeRunningText, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
+import { startFinisher, waitAndFinish, stopFinisher, FINISH_ARGS } from './lib/finisher.mjs';
+import { OPEN_AGENTS, openAgents, holdBack, agentNames } from './lib/open-agents.mjs';
+import { listProcesses, opencodeRunning, opencodePids, runningBlocker, opencodeDefers, touchesOpenCode, insideOpenCode, deferredStep, serviceStopRow, OPENCODE_STOP_FAILED } from './lib/opencode-service.mjs';
 import { copilotUsage } from './lib/copilot-usage.mjs';
 import { adhdCommand } from './lib/adhd.mjs';
 import { redactText } from './lib/redact.mjs';
@@ -37,7 +41,7 @@ import { egmCommands } from './lib/egm.mjs';
 import { removeLeftovers } from './lib/opencode1-legacy.mjs';
 import { loadCustomMcp, redactCustomMcp, customSkillCommands } from './lib/custom-mcp.mjs';
 import { toolEditName, removalEdits, mcpEditOwner } from './lib/remove-edits.mjs';
-import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile } from './lib/playwright-cli.mjs';
+import { CLI_AGENTS, CLI_TOOL, EXT_AGENTS, SKILL, cliCommands, cliTool, migratePlaywrightMcp, PACKAGE, skillFile, sharesSkill, skillAgent, userCopiesHit, pwAgentless, pwUndoOrder } from './lib/playwright-cli.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTERS = {
   claude: claudeAdapter,
@@ -50,18 +54,23 @@ const FIXED_PROFILE = { claude: 'claude-subscription', antigravity: 'antigravity
 const OPENCODE_PROFILES = ['github-copilot', 'none'];
 const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'cursor-agent', antigravity: 'agy' };
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
-const ATTACH_NOTE = 'in Claude Code and Antigravity, `playwright-cli attach --extension=chrome` connects the CLI to it (#843)';
+const ATTACH_NOTE = 'in Claude Code, Antigravity and OpenCode, `playwright-cli attach --extension=chrome` connects the CLI to it (#843)';
+// #923: VS Code Copilot and Cursor get no extension tool from lean-agents (no Playwright MCP server since 2.9.0).
+const NO_EXT_NOTE = (agents) => `${agents.join(', ')}: playwright-extension adds nothing here (lean-agents writes no Playwright MCP server since 2.9.0); --tools playwright gives the Playwright CLI + skill`;
 
 const MINIMAL_TOOLS = ['rtk', 'context-mode'];
-const OPTIONAL_TOOLS = ['serena', 'playwright', 'playwright-mcp', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
+const OPTIONAL_TOOLS = ['serena', 'playwright', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
 // Experimental: no real-binary CI proof for every agent yet, so --all-tools leaves them out; --tools and the menu still offer them.
 const EXPERIMENTAL_TOOLS = ['ponytail', 'i-have-adhd', 'egm'];
 const OPT_IN_TOOLS = ['playwright-extension', ...EXPERIMENTAL_TOOLS];
+// Tools a release took out (#719, #923): `version` names it in the messages, `use` is the tool that replaces it. `--tools` stops on
+// one with `use`; --update undoes a saved one's records (2.9.0 ones without asking: nothing else replaces their entries).
+const RETIRED_TOOLS = { 'playwright-mcp': { version: '2.9.0', use: 'playwright' } };
+const retiredIn = (t) => RETIRED_TOOLS[t]?.version ?? '2.0';
 const TOOL_INFO = {
   serena: 'Serena MCP: symbol-level code navigation, so agents read less code',
   playwright: 'Playwright CLI + skill: lets agents drive a browser to check web UIs',
-  'playwright-mcp': 'Playwright MCP server: for agents without a shell loop (VS Code chat, Cursor); the CLI + skill covers the rest',
-  'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
+  'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code, Antigravity and OpenCode: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
   'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; uses api.github.com even with --outbound off)',
   ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
@@ -85,6 +94,8 @@ function expandTilde(value, home) {
   return path.join(home, value.slice(2));
 }
 
+const PATH_OPTIONS = new Set(['--home', '--project', '--custom-file']);
+
 function parseArgs(argv) {
   const o = {
     command: 'install', dryRun: false, yes: false, agents: null, tools: null, privacy: null, profile: null,
@@ -94,7 +105,12 @@ function parseArgs(argv) {
   const list = (v) => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const next = () => argv[++i];
+    // A value option needs its value: a missing one, or another flag in its place, is a usage error (#891).
+    const next = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs ${PATH_OPTIONS.has(a) ? 'a path' : 'a value'} (see --help)`);
+      return v;
+    };
     switch (a) {
       case '--dry-run': o.dryRun = true; break;
       case '--yes': case '-y': o.yes = true; break;
@@ -108,8 +124,9 @@ function parseArgs(argv) {
       case '--install-harness': o.installHarnesses = list(next()); break;
       case '--bun': o.bun = true; break;
       case '--no-bun': o.bun = false; break;
+      case '--antigravity-app': o.app = true; break;
       case '--no-app': o.app = false; break; // the default; kept as an alias
-      case '--antigravity-ide': o.app = true; break;
+      case '--antigravity-ide': o.ideRetired = true; break; // #898: accepted, installs nothing
       case '--cursor-app': o.cursorApp = true; break;
       case '--privacy': o.privacy = next(); fromPrivacy(o.privacy); break;
       case '--gh': o.gh = true; break;
@@ -131,13 +148,17 @@ function parseArgs(argv) {
       case '--no-adhd-always': o.adhdAlways = false; break;
       case '--ponytail-mode': o.ponytailMode = next(); if (!['lite', 'full', 'ultra', 'off'].includes(o.ponytailMode)) throw new Error('--ponytail-mode takes lite, full, ultra or off'); break;
       case '--update': o.command = 'update'; break;
+      case '--finish': o.finish = true; break;
+      case '--no-finisher': o.noFinisher = true; break;
+      case '--wait-finish': o.command = 'wait-finish'; break; // internal: the background finisher (scripts/lib/finisher.mjs)
+      case '--finisher-token': o.finisherToken = next(); break; // internal: names that waiter in finisher.json
       case '--add-tools': o.command = 'update'; o.addTools = list(next()); break;
       case '--remove-tools': o.command = 'remove-tools'; o.removeTools = list(next()); break;
       case '--remove-agents': o.command = 'remove-agents'; o.removeAgents = list(next()); break;
       case '--uninstall': o.command = 'uninstall'; break;
       case '--doctor': o.command = 'doctor'; break;
       case '--no-mcp': o.noMcp = true; break;
-      case '--custom-file': o.customFile = next() ?? ''; if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
+      case '--custom-file': o.customFile = next(); if (!o.customFile.trim()) throw new Error('--custom-file needs a path: the value is empty'); break;
       case '--usage': o.command = 'usage'; break;
       case '--help': case '-h': o.command = 'help'; break;
       case '--version': o.command = 'version'; break;
@@ -152,6 +173,8 @@ function parseArgs(argv) {
     if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
   }
   if (!o.core && o.tools) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
+  const gone = [...(o.tools ?? []), ...(o.addTools ?? [])].find((t) => RETIRED_TOOLS[t]?.use);
+  if (gone) throw new Error(`${gone} was removed in ${RETIRED_TOOLS[gone].version}: use --tools ${RETIRED_TOOLS[gone].use} (${TOOL_INFO[RETIRED_TOOLS[gone].use].replace(/:.*/, '')}). --update removes the entries lean-agents wrote for it.`);
   return o;
 }
 
@@ -174,8 +197,10 @@ const HELP = `Usage: lean-agents [options]
   --install-harness claude,opencode-v2,antigravity  Experimental, not CI-proven: install missing harnesses at their pins; only lean-owned harnesses update or uninstall
   --gh / --no-gh         Install GitHub CLI (gh) if missing (default: on)
   --bun / --no-bun       Install Bun for Context Mode (default: on)
-  --antigravity-ide      also install the Antigravity IDE app (winget Google.AntigravityIDE / brew cask antigravity-ide)
-  --no-app               (default) no Antigravity IDE app; accepted alias
+  --antigravity-app      With Antigravity: also install the Antigravity App when missing (brew cask antigravity / winget
+                         Google.Antigravity; Linux: download link). Never on a managed machine (admin_settings.json)
+  --no-app               (default) no Antigravity App; accepted alias
+  --antigravity-ide      no longer installs anything: the Antigravity IDE is not offered since 2.9.0 (use --antigravity-app)
   --cursor-app           With Cursor: also install the Cursor app when missing (opt-in)
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
@@ -187,6 +212,8 @@ const HELP = `Usage: lean-agents [options]
   --verbose              Print every command's output (default: one line per step, log under state dir)
   --json                 With --dry-run, --doctor or --yes: print one JSON object on stdout
   --update               Re-apply saved choices and update all managed tools/pins in one command
+  --finish               With --update: finish the steps an earlier --update left for an agent that was open
+  --no-finisher          With --update: do not start the background check that runs --update --finish once those agents close
   --add-tools a,b        --update that also adds these tools to your saved setup
   --remove-tools a,b     Remove these tools only (plan, confirm, undo their commands/files)
   --remove-agents a,b    Remove these agents only (plan, confirm, undo their files/commands)
@@ -320,7 +347,7 @@ async function choose(o, saved, kept, keptLines) {
   const removed = (saved?.tools ?? []).filter((t) => !known.includes(t));
   o.retiredKeys = removed.flatMap((t) => RETIRED_KEYS[t] ?? []);
   if (!o.tools) {
-    for (const t of removed) console.log(RETIRED_KEYS[t] ? `${t} was removed in 2.0: removing its settings` : `${t} was removed in 2.0: dropped from your tools; \`--remove-tools ${t}\` undoes what it installed`);
+    for (const t of removed) console.log(RETIRED_KEYS[t] ? `${t} was removed in ${retiredIn(t)}: removing its settings` : `${t} was removed in ${retiredIn(t)}: dropped from your tools; \`--remove-tools ${t}\` undoes what it installed`);
     o.tools = saved?.tools ? saved.tools.filter((t) => known.includes(t)) : (o.core ? [...MINIMAL_TOOLS] : []);
     if (!saved) {
       const offered = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -531,7 +558,7 @@ function buildPlan(o) {
   const directCtx = !o.toolNode && o.tools.includes('context-mode')
     ? resolveWindowsContextMode({ platform: process.platform, execPath: process.execPath, env: process.env, nvm: o.nvm, exec: o.exec })
     : null;
-  const core = useToolNode(loadCore(ROOT), o.toolNode ?? directCtx, o.nvm);
+  const core = useUvTool(useToolNode(loadCore(ROOT), o.toolNode ?? directCtx, o.nvm), serenaBin(o.home, { realHome: o.home === REAL_HOME }));
   const rulesPath = path.join(stateDir(o.home), 'AGENTS.md');
   const rules = renderRules(ROOT, o);
   const actions = [{ kind: 'file', path: rulesPath, content: rules }];
@@ -571,8 +598,10 @@ function buildPlan(o) {
 const OWNED = new Set(OWNED_TOOLS);
 const prereqSkip = (c, behind, prior = []) => {
   if (!c.bin || !which(c.bin)) return false;
-  if (!behind.has(c.tool)) return true;
-  return !(c.bin === c.tool || (c.installed && prior.some((p) => p.ok && p.installed && p.tool === c.tool)));
+  // #865: the CLI's pin is the `playwright` tool's (pins.mjs PIN_TOOL), also when `playwright-extension` installed it.
+  const cli = c.bin === CLI_TOOL;
+  if (!behind.has(cli ? 'playwright' : c.tool)) return true;
+  return !(c.bin === c.tool || (c.installed && prior.some((p) => p.ok && p.installed && (p.tool === c.tool || (cli && p.source === PACKAGE)))));
 };
 
 // --update leaves a step that succeeded before and whose pin did not move (#724). Only the steps below keep their record when
@@ -583,6 +612,7 @@ const REPEATABLE = (a) => (a[0] === 'claude' && a[1] === 'plugin' && (a[2] === '
   || (a[0] === 'rtk' && a[1] === 'init') || (a[0] === 'npx' && a.some((x) => /^skills(@|$)/.test(x)) && a.includes('add'));
 const pinSkip = (c, behind, prior) => Boolean(c.tool && c.run?.length && c.run.every(REPEATABLE)
   && !behind.has(c.tool) && !behind.has(`${c.tool}-cli`) // the Orca skill's pin is orca-cli; pinTool() has no mapping for it
+  && !(c.desc?.startsWith('playwright-cli skill for ') && behind.has('playwright')) // #865: the skill rides the CLI's pin for playwright-extension too
   && prior?.some((r) => r.ok && r.desc === c.desc));
 
 function prereqCommands(o, behind = new Set()) {
@@ -591,9 +621,11 @@ function prereqCommands(o, behind = new Set()) {
   // A pin that moved reinstalls, even where a copy is on PATH (a re-run keeps the copy the user has).
   // The undo names the prefix this install uses (npm's env setting, or `npm prefix -g` on a real run).
   const npmPrefix = () => process.env.NPM_CONFIG_PREFIX || process.env.npm_config_prefix || (o.exec && !o.dryRun && ((r) => r.ok && r.out.trim().split(/\r?\n/)[0])(quiet(['npm', 'prefix', '-g']))) || null;
-  // #843: `playwright-extension` for Claude Code and Antigravity installs the same CLI, tagged with that tool unless `playwright` is selected.
+  // #843: `playwright-extension` for EXT_AGENTS installs the same CLI, tagged with that tool unless `playwright` is selected.
   const pwTool = cliTool(o.tools, o.agents);
-  const out = pwTool ? cliCommands(o.agents, { present: which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'), prefix: npmPrefix(), tool: pwTool }) : [];
+  // #863: the prefix is only for the undo of an install lean runs, so `npm prefix -g` is not asked when a copy stays as it is.
+  const present = Boolean(pwTool && which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'));
+  const out = pwTool ? cliCommands(o.agents, { present, prefix: present ? null : npmPrefix(), tool: pwTool }) : [];
   const tn = o.toolNode;
   const oc = o.agents.some((a) => a.startsWith('opencode'));
   if (tn?.install) out.push({ tool: 'node', desc: `install Node ${tn.install} with nvm (your default Node stays as it is)`, run: [nvmInstallArgv(tn.install)], undo: [], env: nvmEnv(tn.nvmDir) });
@@ -623,6 +655,16 @@ function prereqCommands(o, behind = new Set()) {
     if (!p || prereqSkip({ tool: t, bin: p.bin }, behind)) continue;
     if (p.install) out.push({ tool: t, desc: `install ${p.bin}`, run: p.install, undo: [], optional: t === 'gh', bin: p.bin });
     else out.push({ tool: t, desc: `${p.bin} is missing: install it from ${p.manual}`, run: [], undo: [], manual: true, optional: t === 'gh', bin: p.bin });
+  }
+  // #919: one pinned Serena install every agent's MCP entry runs, after the uv prereq above. A team repo (--project) keeps uvx.
+  if (o.tools.includes('serena') && !o.project) {
+    // A `serena-agent` the user installed with uv (under any bin dir) is theirs: lean installs nothing over it.
+    const realHome = o.home === REAL_HOME;
+    const listed = !mine('serena') && /^serena-agent\s/m.test(quiet(['uv', 'tool', 'list'], 30000, uvToolEnv(o.home, { realHome })).out ?? '');
+    const step = serenaInstallStep({ home: o.home, realHome, mine: mine('serena'), listed });
+    if (!step) console.log('Serena: your own copy is installed (uv tool), so lean-agents leaves it as it is and does not own it.');
+    const replaces = step && prior.find((r) => r.ok && ownsTool({ commands: [r] }, 'serena'));
+    if (step) out.push({ ...step, ...(replaces && { replaces }) });
   }
   if (o.agents.includes('antigravity')) {
     for (const c of antigravityPrereqs(pm, process.platform, o.home, o.app)) {
@@ -744,6 +786,8 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
   if (net.length) console.log(`  proxy and CA (passed to every command): ${net.join(' ')}`);
   if (o.tools.includes('playwright-extension')) console.log(`  signed-in browser: ${EXTENSION_NOTE}`);
   if (o.tools.includes('playwright-extension') && o.agents.some((a) => EXT_AGENTS.includes(a))) console.log(`  signed-in browser: ${ATTACH_NOTE}`);
+  const noExt = o.tools.includes('playwright-extension') ? o.agents.filter((a) => !EXT_AGENTS.includes(a)) : [];
+  if (noExt.length) console.log(`  signed-in browser: ${NO_EXT_NOTE(noExt)}`);
   console.log('\nFiles:');
   console.log(describe(planned, o.home, !o.verbose));
   if (retiring.length) {
@@ -774,25 +818,55 @@ function stopStartedOpenCode(o, before) {
   say(ok ? 'lean-agents stopped the OpenCode 2 background service its commands started.' : OPENCODE_STOP_FAILED);
 }
 
+// #898: an Antigravity IDE that lean-agents installed before 2.9.0 is offered for removal on --update, only on the user's
+// yes (default no; --yes and --dry-run only say it). An IDE the user installed has no record and is never touched.
+async function offerIdeRemoval(o, saved) {
+  const ide = leanIdeInstall(saved);
+  if (!ide) return saved;
+  const how = ide.uninstall.join(' ');
+  const say = o.json ? console.error : console.log;
+  if (o.yes || o.dryRun || o.json || !o.exec) {
+    say(`Antigravity IDE: lean-agents installed it earlier and no longer offers it (#898). Run lean-agents --update in a terminal to be asked about removing it, or run: ${how}`);
+    return saved;
+  }
+  const q = await prompter(false);
+  let yes;
+  try { yes = yesNo(await q.ask('lean-agents installed the Antigravity IDE earlier; it is no longer offered (the Antigravity App replaces it). Uninstall the IDE now?', 'n')); } finally { q.close(); }
+  if (!yes) { say(`Antigravity IDE kept. To remove it later: ${how}`); return saved; }
+  if (!run(ide.uninstall, { dryRun: false, log: say })) { say(`! could not uninstall the Antigravity IDE; its record stays. Try: ${how}`); return saved; }
+  const next = { ...saved, commands: saved.commands.filter((c) => c !== ide.record) };
+  writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(next, null, 2)}\n`);
+  say('Antigravity IDE uninstalled.');
+  return next;
+}
+
 async function install(o) {
   if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
   const state = readState(o.home);
   let saved = o.command === 'update' ? state : null;
   if (o.command === 'update' && !saved) throw new Error('nothing to update: lean-agents is not installed (run lean-agents first)');
+  if (o.finish && o.command !== 'update') throw new Error('--finish goes with --update: lean-agents --update --finish');
+  if (o.finish && !saved.pending?.steps?.length) { console.log('Nothing pending: every step of the last --update ran.'); return; }
   // #870: a plain re-run keeps the saved network and mode choices; agents and tools are chosen again as on a first run.
   const keptChoice = o.command !== 'update' && !o.project ? state?.options : null;
   const keptLines = keptChoice ? [] : null;
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
   // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
+  // #923: a tool retired in 2.9.0 (RETIRED_TOOLS) is undone without asking; --no-exec leaves its commands for a later run (its
+  // JSON entries still go, through the Playwright migration below).
   const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t]
-    && ((saved.files ?? []).some((f) => f.tool === t) || (saved.commands ?? []).some((c) => c.tool === t && c.undo?.length))) : [];
-  if (retiredLeft.length) {
+  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t] && hasRecords(saved, t)) : [];
+  const auto = retiredLeft.filter((t) => RETIRED_TOOLS[t] && o.exec);
+  const asked = retiredLeft.filter((t) => !RETIRED_TOOLS[t]);
+  for (const t of auto) console.log(`${t} was removed in ${retiredIn(t)}: undoing what it installed (${RETIRED_TOOLS[t].use} replaces it)`);
+  if (asked.length) {
     const q = await prompter(o.yes);
     let yes;
-    try { yes = yesNo(await q.ask(`${retiredLeft.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
-    if (yes) { await removeTools({ ...o, removeTools: retiredLeft, yes: true }); saved = readState(o.home); }
+    try { yes = yesNo(await q.ask(`${asked.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
+    if (yes) auto.push(...asked);
   }
+  if (auto.length) { await removeTools({ ...o, removeTools: auto, yes: true }); saved = readState(o.home); }
+  if (o.command === 'update' && saved) saved = await offerIdeRemoval(o, saved);
 
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
@@ -829,6 +903,11 @@ async function install(o) {
   for (const note of harnessPlan.notes) (o.json ? console.error : console.log)(note);
   const behind = new Set((saved ? behindPins(saved) : []).map((b) => pinTool(b.tool)));
   const prereqs = o.exec ? prereqCommands(o, behind) : [];
+  const say = o.json ? console.error : console.log;
+  if (o.ideRetired) say(IDE_RETIRED);
+  // --no-exec checks nothing on the machine, so the App step is only said, not planned (#898).
+  const appStep = !o.exec && o.app && o.agents.includes('antigravity') && antigravityAppStep(packageManager(), process.platform);
+  if (appStep) say(`Antigravity App (runs without --no-exec, unless the App is managed by your organization or already installed): ${appStep.desc}\n      $ ${appStep.run[0].join(' ')}`);
   const done = saved?.version === JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ? saved.commands : [];
   const installsAntigravity = harnessPlan.commands.some((c) => c.harness === 'antigravity' && !c.manual);
   // A step with no run (an rtk on PATH is not lean-agents', so nothing installs it) is never applied: it is only said.
@@ -875,17 +954,35 @@ async function install(o) {
   const deferred = [];
   const optionalFailed = new Set();
   const sawOpenCode = () => { try { return opencodeRunning(listProcesses()); } catch { return false; } };
-  if (o.command === 'update' && o.exec && !o.dryRun && insideOpenCode() && (running ? running === opencodeRunningText() : sawOpenCode())) {
-    for (const c of commands.filter(touchesOpenCode)) { commands.splice(commands.indexOf(c), 1); deferred.push(deferredStep({ tool: c.tool, desc: c.desc }, o.home)); }
-    const ocDir = path.join(configHome(o.home), 'opencode') + path.sep;
-    for (const f of planned.filter((x) => x.status !== 'unchanged' && x.status !== 'skip' && path.resolve(x.path).startsWith(ocDir))) {
-      planned.splice(planned.indexOf(f), 1);
-      deferred.push(deferredStep({ tool: 'opencode', file: true, desc: `update ~/${path.relative(o.home, f.path).split(path.sep).join('/')}` }, o.home));
+  // An agent open now (the skill may be running inside one of them): what it holds waits in `pending` and everything else
+  // runs. OpenCode open inside this session or in another window defers its steps instead of refusing the run.
+  if (o.command === 'update' && o.exec && !o.dryRun) {
+    const ocOpen = opencodeDefers(running, () => o.agents.some((a) => a.startsWith('opencode')) && sawOpenCode());
+    let open = [];
+    // Tests set LEAN_OPEN_PROCESSES (with LEAN_AGENTS_TEST=1): parallel test files run stub `claude` processes, and the
+    // developer's own Claude Code may be open, so the host's process list must not decide a test. LEAN_PLATFORM lets a
+    // test on one OS take the other's rule. A process list that cannot be read defers nothing for these agents.
+    const fake = process.env.LEAN_AGENTS_TEST === '1' ? process.env.LEAN_OPEN_PROCESSES : undefined;
+    const platform = (process.env.LEAN_AGENTS_TEST === '1' && process.env.LEAN_PLATFORM) || process.platform;
+    try { open = openAgents(fake !== undefined ? fake.split(',').filter(Boolean) : listProcesses(), o.agents); } catch { open = []; }
+    const held = holdBack({ commands, planned, open: [...(ocOpen ? ['opencode-v2'] : []), ...open], home: o.home, ocDir: path.join(configHome(o.home), 'opencode') + path.sep, touches: touchesOpenCode, platform });
+    for (const d of held) {
+      const step = { ...deferredStep(d, o.home), agent: d.agent };
+      deferred.push(step);
+      const why = d.agent === 'opencode-v2' ? (insideOpenCode() ? 'OpenCode is running this session' : 'OpenCode is open') : `${OPEN_AGENTS[d.agent].name} is open`;
+      (o.json ? console.error : console.log)(`deferred (${why}): ${step.desc}`);
     }
-    running = null;
-    for (const d of deferred) (o.json ? console.error : console.log)(`deferred (OpenCode is running this session): ${d.desc}`);
+    if (ocOpen) running = null;
   }
-  const deferredLine = () => deferred.length && (o.json ? console.error : console.log)(`Close OpenCode, then run \`lean-agents --update\` in a terminal to finish ${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}.`);
+  const deferredLine = () => {
+    if (!deferred.length) return;
+    const ids = deferred.map((d) => d.agent);
+    const n = `${deferred.length} deferred step${deferred.length === 1 ? '' : 's'}`;
+    const where = ids.includes('opencode-v2') && insideOpenCode() ? ' in a terminal' : '';
+    (o.json ? console.error : console.log)(`Close ${agentNames(ids)}, then run \`lean-agents --update --finish\`${where} to finish ${n}.`);
+  };
+  // Still refused: OpenCode steps when the process list cannot be read (runningBlocker's other text). Whether OpenCode is
+  // open is unknown, and `--finish` could not tell either, so deferring would leave those steps pending with no way out.
   if (running && !o.dryRun) { p.close(); console.error(`! ${running}`); (o.json ? console.error : console.log)('nothing changed'); process.exitCode = 1; return; }
   if (running) (o.json ? console.error : console.log)(`! blocker: ${running}`);
 
@@ -934,22 +1031,26 @@ async function install(o) {
   const showFailure = (c) => console.log(`${redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home })}\n  ! failed: ${redactText(c.desc, { home: o.home })}. full output: ${tilde(logFile, o.home)}`);
   let total = logFile && o.exec ? commands.filter((c) => !c.manual && c.run?.length && !prereqSkip(c, behind) && !pinSkip(c, behind, done) && (refresh(c) || behind.has(c.tool) || !((c.skipIfExists && exists(c.skipIfExists)) || (c.skipIfOutput && quiet(c.skipIfOutput.cmd).ok)))).length : 0;
   let step = 0;
-  const stepLine = (c, ok) => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${ok ? 'ok' : 'FAILED'}`, { home: o.home }));
+  const stepLine = (c, ok, word = ok ? 'ok' : 'FAILED') => console.log(redactText(`[${step}/${Math.max(total, step)}] ${c.desc} ${word}`, { home: o.home }));
   const previous = readState(o.home);
   // #777 migration: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state
   // record, so the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and
-  // is reported. Only the CLI agents' files move: VS Code chat and Cursor keep the server for `playwright`. Claude Code's entry
-  // lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs).
-  if (previous && o.tools.includes('playwright') && !o.tools.includes('playwright-mcp') && o.agents.some((a) => CLI_AGENTS.includes(a))) {
+  // is reported. #876: VS Code's and Cursor's user files move too. A `--project` repo file is not migrated (#923: one 2.8
+  // wrote stays until `--project --uninstall`). Claude Code's entry
+  // lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs). #923: whatever tools are chosen, and the
+  // `playwright-extension` entries too: 2.9.0 writes no Playwright MCP server.
+  if (previous && o.agents.some((a) => CLI_AGENTS.includes(a))) {
     const now = (fp) => { try { return fs.lstatSync(fp).isFile() ? fs.readFileSync(fp, 'utf8') : null; } catch { return null; } };
     const r = migratePlaywrightMcp({
       files: previous.files ?? [],
       read: now,
       dryRun: o.dryRun,
+      home: o.home,
+      agents: o.agents,
       revert: (files, fp) => revertToolEdits(files, fp, ['playwright-mcp'], { toolOf: mcpEditOwner, roots: writeRoots(o), backupDir: path.join(stateDir(o.home), 'backups', stamp), home: o.home, dryRun: o.dryRun }),
     });
     previous.files = r.files;
-    for (const fp of r.gone) console.log(`  removed the playwright MCP entry from ${tilde(fp, o.home)} (the CLI + skill replace it)`);
+    for (const fp of r.gone) console.log(`  removed the Playwright MCP entry from ${tilde(fp, o.home)} (lean-agents writes none since 2.9.0; the CLI + skill replace it)`);
     for (const fp of r.kept) console.log(`  kept your Playwright MCP entry in ${tilde(fp, o.home)}: it differs from what lean-agents wrote. Remove it by hand to use the CLI + skill alone.`);
   }
   // The files as the run leaves them: the state's own chain after the migration, plus this run's planned writes (a 2.6.0
@@ -988,6 +1089,9 @@ async function install(o) {
   const files = [];
   const ran = [];
   let failed = 0;
+  // #897: steps Claude Code refused for the organization's policy, and whether one did in this run.
+  let blocked = 0;
+  let claudePolicy = false;
   // Tools left as they are (lean-agents did not install them): their pin stays the old one.
   const kept = new Set();
   let finished = false;
@@ -1121,20 +1225,41 @@ async function install(o) {
         const codes = [];
         const before = snap();
         tail.length = 0;
+        // #897: Claude Code refuses `mcp add` with "not allowed by enterprise policy" when the organization's managed settings
+        // block it. That is the admin's decision, not a failure: the step is recorded as blocked, never worked around (no direct
+        // ~/.claude.json write), and the later Claude MCP adds of this run are skipped. Verbose runs inherit the terminal, so
+        // these steps capture their output there to read the refusal. A skipped step is skipped before its refresh, so the
+        // team server an earlier run added is not removed for an add that never runs.
+        const mcpAdd = policyStep(c);
+        if (mcpAdd && claudePolicy) {
+          console.log(redactText(`  - ${c.desc}: skipped, Claude Code refused an MCP server for your organization's policy earlier in this run.`, { home: o.home }));
+          if (logFile && !ui) stepLine(c, false, 'blocked by policy');
+          rec.blocked = 'policy';
+          blocked++;
+          report.push({ desc: c.desc, ok: false, exit: null, blocked: 'policy' });
+          save();
+          continue;
+        }
         // A refresh step is a best-effort remove before the add: its failure is reported, never counted.
+        // #897: `removed` is whether it took the old entry out, so a refused add can say the server is gone.
+        let removed = false;
         if (c.refresh?.length) {
           for (const argv of c.refresh) run(argv, { dryRun: false, log: (l) => tail.push(tilde(l, o.home)), env: c.env, json: o.json, codes, logFile, tail });
-          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${codes.every((x) => x === 0) ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
+          removed = codes.every((x) => x === 0);
+          if (logFile && !ui) console.log(redactText(`  - ${c.desc}: refresh ${removed ? 'ok' : 'found nothing to remove'}`, { home: o.home }));
         }
         // An old Node copy's undo prints the home path and the user name, in its argv and in its own output (#759): the
         // lines are buffered and masked as one block, since a path inside an argv does not end the line.
         const plain = (l) => { const t = tilde(l, o.home); return console.log(redactText(t, { home: o.home })); };
         const logBuf = [];
-        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;        const ok = c.run.every((argv, i) => {
+        const out = c.removeCmdDesc ? (l) => logBuf.push(tilde(l, o.home)) : plain;
+        const policyBuf = [];
+        const policyCapture = mcpAdd && !logFile && !c.removeCmdDesc ? { capture: (so, se) => { const t = `${so ?? ''}${se ?? ''}`; policyBuf.push(t); for (const l of t.split(/\r?\n/).filter(Boolean)) out(l); } } : {};        const ok = c.run.every((argv, i) => {
           // A plan-carrying step prints one object at the end of its output: keep every line of that step (only the last command's).
           if (!(c.orcaPlan && i > 0)) tail.length = 0;
-          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
+          return run(argv, { dryRun: false, log: out, env: c.env, json: o.json, codes, logFile, tail, keep: Boolean(c.orcaPlan), ...policyCapture, ...(c.removeCmdDesc && { capture: drainInto(logBuf) }) });
         });
+        const refused = !ok && mcpAdd && POLICY_REFUSAL.test([...tail, ...policyBuf].join('\n'));
         if (logBuf.length) console.log(redactText(logBuf.join('\n'), { home: o.home }));
         // #728: Orca writes the copies itself; its plan (the step's output) becomes one file row per copy it wrote, with a digest.
         // --uninstall removes a row only while that digest still matches (fsops undo), so an edited copy stays.
@@ -1163,6 +1288,21 @@ async function install(o) {
               : c.harness === 'antigravity' && c.harnessSource === 'zip' && process.env.LOCALAPPDATA ? path.win32.join(process.env.LOCALAPPDATA, 'agy', 'bin') : null;
         if (newBin && !String(process.env.PATH ?? '').split(path.delimiter).some((entry) => entry.toLowerCase() === newBin.toLowerCase())) process.env.PATH = `${newBin}${path.delimiter}${process.env.PATH ?? ''}`;
         for (const argv of c.always ?? []) run(argv, { dryRun: false, log: out, env: c.env, json: o.json, logFile, tail });
+        if (refused) {
+          claudePolicy = true;
+          blocked++;
+          if (logFile && !ui) stepLine(c, false, 'blocked by policy');
+          if (ui) ui.result(true, `${c.desc} (blocked by policy)`);
+          // #897: the refresh already removed the team server, so the refusal leaves it uninstalled: say so, by name.
+          const gone = removed && c.customMcp ? ` The team server "${c.customMcp}" was removed: --update takes it out before adding it again, and the policy now refuses the add. Once your admin allows it, run lean-agents --update to restore it.` : '';
+          console.log(redactText(`  ! ${c.desc}: blocked by your organization's Claude Code policy. Ask your admin to allow it (managed MCP settings); lean-agents does not work around it.${gone}`, { home: o.home }));
+          refreshHashes(before);
+          report.push({ desc: c.desc, ok: false, exit: codes.at(-1) ?? null, blocked: 'policy', ...(gone && { removed: true }) });
+          rec.blocked = 'policy';
+          if (gone) rec.removed = true;
+          save();
+          continue;
+        }
         if (logFile && !ui) stepLine(c, ok);
         if (logFile && !ok && !ui) showFailure(c);
         else if (logFile && !ok) console.log(redactText(tail.slice(-20).map((l) => `    ${l}`).join('\n'), { home: o.home }));
@@ -1187,6 +1327,7 @@ async function install(o) {
         save();
       }
     }
+    if (blocked) console.log(`\n${blocked} step(s) blocked by your organization's Claude Code policy (not failures); \`--doctor\` lists them.`);
     if (failed) {
       console.log(redactText(`\n${failed} step(s) failed; see the lines marked ! above. Backups: ${backupDir}`, { home: o.home }));
       ui?.summary('Summary', [`${failed} of ${commands.length} commands failed`, redactText(`Backups: ${backupDir}`, { home: o.home })], false);
@@ -1199,6 +1340,15 @@ async function install(o) {
     if (o.json) printApplied(o, files, report, errors, pendingJson());
     console.log(redactText(`\nDone. Backups: ${backupDir}`, { home: o.home }));
     deferredLine();
+    // A background check runs the pending part once those agents close. Tests start it only when they ask (LEAN_FINISHER=1).
+    if (deferred.length && o.exec && !o.noFinisher && (process.env.LEAN_AGENTS_TEST !== '1' || process.env.LEAN_FINISHER === '1')) {
+      try {
+        const f = startFinisher({ dir: stateDir(o.home), script: path.join(ROOT, 'scripts', 'lean.mjs'), home: o.home });
+        (o.json ? console.error : console.log)(redactText(f.started
+          ? `A background check runs it for you once they are closed (it gives up after 24 h; --doctor shows how it went). Log: ${tilde(f.log, o.home)}`
+          : 'The background check started by an earlier --update is still waiting and will run it once they are closed.', { home: o.home }));
+      } catch (e) { (o.json ? console.error : console.log)(`! could not start the background check (${e.code ?? e.message}); run the command above yourself.`); }
+    }
     if (o.project) return console.log('Next: review and commit these files. Each teammate runs the installer once for the tools (rtk, context-mode, ...).');
     console.log('Next: restart your agents, log in to your providers, then run --doctor.');
     if (o.agents.includes('opencode-v2') && !o.profile) console.log(MANUAL_MODEL.en);
@@ -1233,28 +1383,48 @@ function summaryPage(o) {
 // agent's folder exists. --uninstall removes every agent, so it drops -a once per skill (`remove <name> -g -y`, the 2.6.0
 // shape); the shared -g key then runs one command for all agents. Every other record (a custom skill) keeps its undo.
 const LEAN_SKILLS = new Set(['lean-team', 'lean-update', 'setup-doctor', 'clean-slate']);
-// #777: the playwright-cli skill drops -a too, but only while every agent's copy on disk is one this run undoes: a copy
-// lean skipped as the user's (or kept for an agent that stays) is never removed. `all` is every record this run undoes.
+// #876: the playwright-cli skill keeps -a: an agent-less remove also deletes a copy of the user's in any agent's folder (skills
+// 1.11.0 remove.ts). Its undos run per agent, Claude Code's and Antigravity's first (pwUndoOrder), so the shared copy goes too.
+// #897: Claude Code 2.1.345's refusal of `claude mcp add` / `add-json` under its organization's managed settings (issue #897
+// log: `Cannot add MCP server "serena": not allowed by enterprise policy`). Only these add steps are read for it.
+const POLICY_REFUSAL = /not allowed by enterprise policy/i;
+const policyStep = (c) => (c.run ?? []).some((a) => a[0] === 'claude' && a[1] === 'mcp' && (a[2] === 'add' || a[2] === 'add-json'));
 const PW_SKILL = `${SKILL} skill for `;
-const undoAll = (home) => (c, _, all) => {
-  const pw = c.desc?.startsWith(PW_SKILL) && CLI_AGENTS.every((a) => all.some((x) => x.agent === a && x.desc?.startsWith(PW_SKILL)) || !fs.existsSync(skillFile(home, a)));
-  if (!LEAN_SKILLS.has(c.tool) && !pw) return c;
+const undoAll = (c) => {
+  if (!LEAN_SKILLS.has(c.tool)) return c;
   const undo = c.undo.map((argv) => {
     const i = argv.indexOf('-a');
     return i === -1 ? argv : argv.filter((_, j) => j !== i && j !== i + 1);
   });
   return { ...c, undo };
 };
+// #876: one rule for --uninstall, --remove-tools and --remove-agents. A playwright-cli `skills remove` that would also delete
+// a copy of the user's (playwright-cli.mjs userCopiesHit) is not run; lean's ~/.agents/skills copy for that agent stays too.
+// Nor is an agent-less one (a record saved without -a): it reaches every agent's folder. True when the argv is held back.
+// #923: Claude Code's `playwright` MCP server is removed only while it still holds lean's launch (`claude mcp get`); a server
+// the user changed stays, and one already gone has nothing to remove.
+const keepsUserPw = (argv, home) => {
+  if (argv.join(' ') === 'claude mcp remove --scope user playwright') {
+    const r = quiet(['claude', 'mcp', 'get', 'playwright']);
+    if (r.ok && !leanPlaywrightMcp(r.out)) console.log('  kept your Playwright MCP server in Claude Code: it differs from what lean-agents added. `claude mcp remove --scope user playwright` removes it.');
+    return !r.ok || !leanPlaywrightMcp(r.out);
+  }
+  if (pwAgentless(argv)) { console.log(`  skipped ${argv.join(' ')}: without -a it would reach every agent's skill folder. Remove lean's ${SKILL} copies by hand.`); return true; }
+  const hit = userCopiesHit(home, argv);
+  for (const p of hit) console.log(`  kept your ${SKILL} copy in ${tilde(p, home)}: the Skills CLI would delete it too, so lean's copy in ${tilde(path.dirname(skillFile(home, 'vscode-copilot')), home)} was left as well. Remove that one by hand if you no longer want it.`);
+  return hit.length > 0;
+};
 
 // #839: an owned tool's install (brew, winget, npm) is undone only while state.json says lean-agents installed it: its
 // record carries `owner: 'lean'` under an `install <tool>` desc. Its setup steps (`rtk init`, the Context Mode plugin) keep
 // the undo they saved, as before; lean-agents does not own a copy it did not install, so a 2.6.0 record (undo: []) stops here.
-const ownedUndo = (c, S) => !OWNED.has(c.tool) || !/^install /.test(c.desc ?? '') || ownsTool(S, c.tool, { usable: true });
+// #919: Serena's `install serena` record is gated the same way, so a failed install never uninstalls a copy the user made later.
+const ownedUndo = (c, S) => !(OWNED.has(c.tool) || c.tool === 'serena') || !/^install /.test(c.desc ?? '') || ownsTool(S, c.tool, { usable: true });
 
 async function uninstall(o) {
   const S = readState(o.home);
   if (!S) return console.log('Nothing to uninstall (no state.json found).');
-  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length && ownedUndo(c, S)).map(undoAll(o.home));
+  const priorCommands = (S.commands ?? []).filter((c) => c.undo?.length && ownedUndo(c, S)).map(undoAll);
   const cmds = [...priorCommands.filter((c) => !c.harness).reverse(), ...priorCommands.filter((c) => c.harness).reverse()];
   if (o.dryRun) {
     console.log(`This restores ${S.files.length} files and undoes ${cmds.length} commands.`);
@@ -1267,17 +1437,22 @@ async function uninstall(o) {
     if (!yesNo(await p.ask(`Undo ${S.files.length} file edits and ${cmds.length} commands?`, 'y'))) { console.log('Cancelled.'); return; }
   } finally { p.close(); }
   if (!o.exec && cmds.length) throw new Error('--no-exec cannot undo the commands this install ran; run --uninstall without --no-exec');
+  // First, so a background --update --finish cannot run while (or after) this undoes the install.
+  const fin = stopFinisher(stateDir(o.home));
+  if (fin === 'busy') throw new Error('a background `lean-agents --update --finish` is running right now; run --uninstall again in a few minutes');
+  if (fin === 'stopped') console.log('- stopped the background check that was waiting to run --update --finish');
+  if (fin === 'left') console.log('- the background check that was waiting to run --update --finish stops by itself within a minute');
   Object.assign(process.env, childEnv(S.options?.network ?? fromPrivacy(S.options?.privacy) ?? {}));
   let failed = 0;
   const kept = [];
   const undone = new Set(); // several agents share one global undo (`skills remove <name> -g`); run it once
-  for (const c of cmds) {
+  for (const c of pwUndoOrder(cmds)) {
     console.log(`- undo: ${c.desc ?? c.agent ?? 'command'}`);
     const bad = [];
     for (const argv of c.undo) {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) continue;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) continue;
       if (run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env })) undone.add(key);
       else bad.push(argv);
     }
@@ -1315,14 +1490,19 @@ async function uninstall(o) {
   console.log('Uninstalled.');
 }
 
+// A tool's records in a state: its files, its edits in shared JSON files (#923: a 2.7/2.8 `playwright-mcp` entry is an edit
+// tagged in a file record of no tool) and the commands with an undo.
+const hasRecords = (S, t) => (S.files ?? []).some((f) => f.tool === t || (f.kind === 'json' && f.applied?.some((e) => toolEditName(e) === t)))
+  || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length);
+
 async function removeTools(o) {
   const S = readState(o.home);
   if (!S) throw new Error('nothing installed (no state.json found)');
   const req = [...new Set(o.removeTools ?? [])];
   if (!req.length) throw new Error('--remove-tools needs at least one tool name');
   const known = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-  // A tool retired in 2.0 can still be removed while its records remain (#719).
-  const retired = (t) => !known.includes(t) && ((S.files ?? []).some((f) => f.tool === t) || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length));
+  // A retired tool (#719, #923) can still be removed while its records remain.
+  const retired = (t) => !known.includes(t) && hasRecords(S, t);
   const unknown = req.filter((t) => !known.includes(t) && !retired(t));
   if (unknown.length) {
     console.error(`lean-agents: unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);
@@ -1423,7 +1603,9 @@ async function removeTools(o) {
     : removable.includes('playwright') && !removable.includes('playwright-extension') && saved.includes('playwright-extension') && (S.options?.agents ?? []).some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null;
   const handover = pwKeep ? (S.commands ?? []).filter((c) => c.tool === (pwKeep === 'playwright' ? 'playwright-extension' : 'playwright') && (c.source === PACKAGE || EXT_AGENTS.includes(c.agent))) : [];
   const owned = (S.commands ?? []).filter((c) => removable.some((t) => matchCmd(c, t)) && c.undo?.length && ownedUndo(c, S) && !handover.includes(c));
-  const cmds = owned.map(undoAll(o.home));
+  // #863: a failed undo keeps the record as it was saved (its per-agent `-a`), never the agent-less form undoAll ran.
+  const asSaved = new Map();
+  const cmds = owned.map((c) => { const m = undoAll(c); asSaved.set(m, c); return m; });
   // A CLI install with no undo (copied from PATH) goes as a record only, with the tool that recorded it (#843: playwright-extension too).
   const cliCopied = (removable.includes('playwright') || removable.includes('playwright-extension')) && (S.commands ?? []).some((c) => c.source && !c.undo?.length);
   // One agent-less lean-skill undo serves every agent (the run dedupes it too): the plan prints it once.
@@ -1449,12 +1631,12 @@ async function removeTools(o) {
   const failedTools = new Set();
   let failed = 0;
   const undone = new Set(); // several agents share one global undo (`skills remove <name> -g`); run it once
-  for (const c of [...cmds].reverse()) {
+  for (const c of pwUndoOrder([...cmds].reverse())) {
     console.log(`- undo: ${c.desc}`);
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv); // the package folder that installed it may be gone (#14)
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) return true;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) return true;
       const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
@@ -1462,7 +1644,7 @@ async function removeTools(o) {
     if (!ok) {
       console.log('  ! failed');
       failed++;
-      keepCmds.push(c);
+      keepCmds.push(asSaved.get(c) ?? c);
       for (const t of removable) if (matchCmd(c, t)) failedTools.add(t);
     }
   }
@@ -1561,7 +1743,11 @@ async function removeAgents(o) {
   // instead; every other record (a custom skill) keeps the undo it saved.
   const perAgent = new Map(mine.commands.filter((p) => (p.undo?.[0] ?? []).includes('-a')).map((p) => [p.desc, p.undo]));
   const undoOf = (c) => (LEAN_SKILLS.has(c.tool) ? perAgent.get(c.desc) ?? c.undo : c.undo);
-  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c)).map((c) => ({ ...c, undo: undoOf(c) }));
+  // #876: the Skills CLI's `remove -a github-copilot` also deletes the ~/.agents/skills copy OpenCode or Cursor reads (skills
+  // 1.11.0 remove.ts and real runs, docs/compatibility.md), so a playwright-cli skill shared with an agent that stays is dropped from the state, never undone.
+  const sharedPw = (c) => c.desc?.startsWith(PW_SKILL) && keep.commands.some((k) => k.desc?.startsWith(PW_SKILL) && sharesSkill(skillAgent(k), skillAgent(c)));
+  const kept = (S.commands ?? []).filter((c) => c.undo?.length && owned(c) && sharedPw(c));
+  const cmds = (S.commands ?? []).filter((c) => c.undo?.length && owned(c) && !sharedPw(c)).map((c) => ({ ...c, undo: undoOf(c) }));
   const stale = (S.commands ?? []).filter((c) => !c.undo?.length && owned(c));
   const recorded = new Set((S.files ?? []).map((f) => f.path));
   const leftover = (a) => {
@@ -1579,6 +1765,7 @@ async function removeAgents(o) {
     console.log(`  - undo: ${c.desc}`);
     for (const argv of c.undo) console.log(`      $ ${tilde(argv.join(' '), o.home)}`);
   }
+  for (const c of kept) console.log(`  - keep: ${c.desc} (the same folder serves an agent that stays)`);
   if (o.dryRun) return console.log('Dry run: nothing was changed.');
   const p = await prompter(o.yes);
   try {
@@ -1587,12 +1774,12 @@ async function removeAgents(o) {
   if (!o.exec && cmds.length) throw new Error('--no-exec cannot undo commands; run without --no-exec');
   const keepCmds = [];
   const undone = new Set(); // agents can share one global undo; run it once
-  for (const c of [...cmds].reverse()) {
+  for (const c of pwUndoOrder([...cmds].reverse())) {
     console.log(`- undo: ${c.desc}`);
     const ok = c.undo.every((argv) => {
       const cmd = remapUndo(argv);
       const key = JSON.stringify([cmd, c.env ?? null]);
-      if (undone.has(key)) return true;
+      if (undone.has(key) || keepsUserPw(argv, o.home)) return true;
       const done = run(cmd, { dryRun: false, log: (l) => console.log(tilde(l, o.home)), env: c.env });
       if (done) undone.add(key);
       return done;
@@ -1611,7 +1798,7 @@ async function removeAgents(o) {
     updatedAt: new Date().toISOString(),
     options: { ...S.options, agents: left },
     files: [...(S.files ?? []).filter((f) => !files.includes(f)), ...keptFiles],
-    commands: [...(S.commands ?? []).filter((c) => !cmds.some((x) => x.desc === c.desc && x.agent === c.agent && x.tool === c.tool) && !stale.includes(c)), ...keepCmds],
+    commands: [...(S.commands ?? []).filter((c) => !cmds.some((x) => x.desc === c.desc && x.agent === c.agent && x.tool === c.tool) && !stale.includes(c) && !kept.includes(c)), ...keepCmds],
   }, null, 2)}\n`);
   if (keepCmds.length) {
     console.log(`Not finished: ${keepCmds.length} undo command(s) failed; run --remove-agents again after fixing them.`);
@@ -1657,6 +1844,24 @@ async function main() {
   if (o.command === 'uninstall') return uninstall(o);
   if (o.command === 'remove-tools') return removeTools(o);
   if (o.command === 'remove-agents') return removeAgents(o);
+  if (o.command === 'wait-finish') {
+    const dir = stateDir(o.home);
+    const fake = process.env.LEAN_AGENTS_TEST === '1' ? process.env.LEAN_OPEN_PROCESSES : undefined;
+    const result = await waitAndFinish({
+      dir,
+      token: o.finisherToken,
+      readPending: () => readState(o.home)?.pending?.steps ?? [],
+      listProcesses: () => (fake !== undefined ? fake.split(',').filter(Boolean) : listProcesses()),
+      runFinish: () => {
+        const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', o.home, ...FINISH_ARGS], { encoding: 'utf8', env: process.env, input: '' });
+        return { status: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+      },
+      sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+      ...(process.env.LEAN_AGENTS_TEST === '1' && process.env.LEAN_FINISHER_POLL_MS && { poll: Number(process.env.LEAN_FINISHER_POLL_MS) }),
+    });
+    process.exitCode = result === 'done' || result === 'stopped' ? 0 : 1;
+    return;
+  }
   return install(o);
 }
 

@@ -1,4 +1,5 @@
 // Doctor network trust rows: per-CLI and per-IDE extension service trust sources, redaction, and failure classes (#565).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

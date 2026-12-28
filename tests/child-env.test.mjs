@@ -1,4 +1,5 @@
 // Children get an env allowlist, not the whole environment (S6). Real child process, no external tools.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

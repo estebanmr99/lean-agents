@@ -1,4 +1,5 @@
 // The OpenCode 1 side-by-side install of 1.2.x, retired in 2.0 (#720). Temp HOME only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

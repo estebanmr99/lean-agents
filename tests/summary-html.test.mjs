@@ -1,4 +1,5 @@
 // The how-to-use summary page (#181, back in 2.2.0).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

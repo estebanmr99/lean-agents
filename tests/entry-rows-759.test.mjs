@@ -1,5 +1,6 @@
 // #759 rows: a failed undo is redacted in every mode, --remove-tools keeps its warning for a tool with no record,
 // a shallow clone says why the tool-version table is missing, and judge() never calls an all-skip run ok.
+import { trackTemp } from './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +22,7 @@ const stateFile = (home) => path.join(home, '.config', 'lean-agents', 'state.jso
 
 // The user name is the temp folder's last segment (the redaction test passes it as USER).
 function tempHome() {
-  const dir = path.join(os.tmpdir(), `lean759${process.pid}${Math.random().toString(36).slice(2, 6)}`);
+  const dir = trackTemp(path.join(os.tmpdir(), `lean759${process.pid}${Math.random().toString(36).slice(2, 6)}`));
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

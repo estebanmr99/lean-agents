@@ -1,4 +1,5 @@
 // File safety: no writes through symlinks or outside home/project, owner-only backups and state, owned mark near the top.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // --uninstall after a failed undo (#287): the failed command stays in state.json for a retry, nothing is archived until it passes.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,5 +1,6 @@
 // --update skips a pinned command that is not behind and succeeded before (#724).
 // Stub claude, npx and git on PATH log each call; temp HOMEs only.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

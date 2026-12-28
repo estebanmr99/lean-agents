@@ -1,5 +1,6 @@
 // #839 round 4: --update --node <new> with context-mode on the old tool Node. The install on the new Node must run (the old copy
 // on PATH must not skip it) while the old copy is removed, and its record carries the NEW Node's undo and env.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

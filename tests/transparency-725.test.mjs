@@ -1,4 +1,5 @@
 // #725: --doctor --no-mcp, file edits in --dry-run --json, the two OpenCode profiles and a truthful summary page. Temp HOME only.
+import './helpers/temp-cleanup.mjs';
 import './stub-orca.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

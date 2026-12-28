@@ -1,6 +1,7 @@
 // --update fixes (#700): a moved npx pin needs no prereq step, a tool left as it is keeps its old pin, a removed tool's
 // env key is reverted only while unchanged, an OpenCode value lean wrote is upgraded, and the rtk advice follows the path.
 // Stub npx and claude on PATH; temp HOMEs only.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -55,14 +56,19 @@ test('#1 a moved npx pin adds no "npx is missing" step and the update exits 0', 
 test('#7 a tool left as it is keeps its old pin in state.json', () => {
   const s = sandbox();
   try {
-    // #777: the MCP server is the `playwright-mcp` tool now; `playwright` is the CLI + skill.
-    const a = install(s, 'playwright-mcp');
+    // #923: Serena's Claude Code server (`claude mcp get` succeeds, so it is already there) with a Serena and uvx of the user's;
+    // the Playwright MCP tool this test used is gone.
+    fs.writeFileSync(path.join(s.bin, 'uvx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(s.bin, 'uvx.cmd'), '@echo off\r\nexit /b 0\r\n');
+    fs.mkdirSync(path.join(s.home, '.local', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(s.home, '.local', 'bin', process.platform === 'win32' ? 'serena.exe' : 'serena'), '');
+    const a = install(s, 'serena');
     assert.equal(a.status, 0, a.stdout + a.stderr);
-    setPin(s, 'playwright-mcp', '0.0.1');
+    setPin(s, 'serena', 'v0.0.1');
     const u = update(s);
     assert.equal(u.status, 0, u.stdout + u.stderr);
     assert.match(u.stdout, /left as it is; lean-agents did not install it/);
-    assert.equal(readState(s).pins['playwright-mcp'], '0.0.1');
+    assert.equal(readState(s).pins.serena, 'v0.0.1');
   } finally { fs.rmSync(s.home, { recursive: true, force: true }); }
 });
 

@@ -1,5 +1,6 @@
 // #728: Orca's skills install: detect `orca`, read its --json plan, copy it into state, and take back only what Orca wrote.
 // The plan JSON shape is the real one (Orca CLI 1.4.280 on macOS, 2026-12-08): `{ plan: { skills: [{ name, ops: [{ path, kind }] }] } }`.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

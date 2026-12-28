@@ -124,17 +124,17 @@ flowchart LR
   - **Context Mode:** mantiene logs, docs y salidas de comandos grandes en un sandbox indexado fuera de la ventana de contexto. En Windows, OpenCode 2 registra `node.exe` + `cli.mjs` directos con `--agent opencode` en lugar de un shim `.cmd`.
 - **Los skills `lean-update` y `setup-doctor`:** se instalan con cada instalación para cada agente elegido, fijados a la etiqueta del lanzamiento. `setup-doctor` lee `--doctor --json` y propone arreglos exactos; `--uninstall` elimina ambos.
 - **El skill `clean-slate`:** un reinicio guiado que se instala con `setup-doctor`. Inventaria lo que es de lean-agents y lo que es tuyo (`--doctor --json`), pide un sí por grupo, hace copia de los archivos de configuración, elimina lo de lean con `--uninstall` y muestra el diff; nunca toca sesiones, logins ni archivos del proyecto. Ver [skills/clean-slate](skills/clean-slate/SKILL.md).
-- **Herramientas opcionales (`--tools` / `--all-tools`):** `serena` (navegación por símbolos), `playwright` (la CLI de Playwright y su skill para Claude Code, OpenCode 2 y Antigravity) / `playwright-mcp` (el servidor MCP, para el chat de VS Code y Cursor) / `playwright-extension` ([automatización de navegador](docs/browser-extension.md)), `caveman` (respuestas breves), `copilot-usage` (medidor de créditos Copilot en la TUI de OpenCode 2), `dcp` (poda salida vieja), `codeburn` (panel local de gasto, `npx codeburn`), `lean-team` (skill de orquestación), y las experimentales `ponytail`, `i-have-adhd` y `egm`. Cada herramienta, su valor por defecto y sus límites: [Todas las opciones](#todas-las-opciones).
+- **Herramientas opcionales (`--tools` / `--all-tools`):** `serena` (navegación por símbolos), `playwright` (la CLI de Playwright y su skill, para todos los agentes) / `playwright-extension` ([automatización de navegador](docs/browser-extension.md)), `caveman` (respuestas breves), `copilot-usage` (medidor de créditos Copilot en la TUI de OpenCode 2), `dcp` (poda salida vieja), `codeburn` (panel local de gasto, `npx codeburn`), `lean-team` (skill de orquestación), y las experimentales `ponytail`, `i-have-adhd` y `egm`. Cada herramienta, su valor por defecto y sus límites: [Todas las opciones](#todas-las-opciones).
 - **Integraciones de terminal:** `--terminal warp|orca|both|none` conecta Orca y Warp si ya las tienes; `--install-terminal` además instala la app (experimental).
 - **Sesiones en paralelo:** `scripts/parallel.mjs` ejecuta un agente por tarea en worktrees de git aislados ([docs/parallel-sessions.md](docs/parallel-sessions.md)).
 
 <details>
 <summary>Detalle de herramientas: las experimentales y las opciones de <code>lean-team</code></summary>
 
-- `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros. Panel desactivado: sin icono en la bandeja por sesión.
-- `playwright` (opcional): automatización de navegador para agentes con shell (Claude Code, OpenCode 2, Antigravity): la `@playwright/cli` fijada más la skill `playwright-cli`, instalada por agente con el Skills CLI. No escribe servidor MCP. `--update` sustituye la entrada MCP que escribió una versión anterior (una que cambiaste tú se queda y se avisa).
-- `playwright-mcp` (opcional): el servidor MCP de Playwright, para agentes sin shell (chat de VS Code, Cursor). La misma entrada que antes, con su propio nombre de herramienta.
-- `playwright-extension` (opcional): tu Chrome con sesión iniciada mediante la Playwright Extension. Claude Code y Antigravity reciben la CLI de Playwright y su skill y se conectan con `playwright-cli attach` en modo extensión; OpenCode 2, el chat de VS Code y Cursor reciben el servidor MCP en modo extensión (ver [docs/browser-extension.md](docs/browser-extension.md)).
+- `serena`: navegación de código por símbolos, para que los agentes lean símbolos y no archivos enteros. Panel desactivado: sin icono en la bandeja por sesión. Corre desde un solo `uv tool install` fijado y arranca sin proyecto: sus servidores de lenguaje arrancan cuando el agente llama a `activate_project` (las reglas lo piden), así una sesión inactiva cuesta ~90 MB en vez de ~330 MB.
+- `playwright` (opcional): automatización de navegador para todos los agentes (Claude Code, OpenCode 2, Antigravity, VS Code Copilot, Cursor): la `@playwright/cli` fijada más la skill `playwright-cli`, instalada por agente con el Skills CLI. No escribe ningún servidor MCP de Playwright, tampoco en los archivos de repositorio de `--project` (desde la 2.9.0). `--update` y `--uninstall` quitan la entrada MCP de Playwright que escribió una versión anterior (una que cambiaste tú se queda y se avisa).
+- `playwright-mcp` se quitó en la 2.9.0: `--tools playwright-mcp` se detiene e indica `--tools playwright`. `--update` deshace lo que instaló (las entradas MCP `playwright` que escribió lean-agents; una que cambiaste tú se queda).
+- `playwright-extension` (opcional): tu Chrome con sesión iniciada mediante la Playwright Extension. Claude Code, Antigravity y OpenCode 2 reciben la CLI de Playwright y su skill y se conectan con `playwright-cli attach` en modo extensión; el chat de VS Code y Cursor no reciben nada (sin servidor MCP desde la 2.9.0; el plan lo avisa) (ver [docs/browser-extension.md](docs/browser-extension.md)).
 - `caveman`: skills de respuestas breves y comprimidas en tokens.
 - `copilot-usage`: medidor de créditos de GitHub Copilot en la barra lateral de la TUI de OpenCode 2 y `/copilot-usage` (además `npx lean-agents --usage`, una llamada a `gh`, cero tokens de LLM). Llama a api.github.com con tu sesión de `gh`; `--outbound off` no lo bloquea.
 - `ponytail` (experimental, sin prueba real en CI para cada agente; no entra en `--all-tools`): plugin de programación "arreglar primero" para Claude Code y OpenCode 2; `--ponytail-mode lite|full|ultra|off` fija su modo por defecto (por defecto: `lite`).
@@ -168,7 +168,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--dry-run` | Muestra cada cambio de archivo y comando; no cambia nada |
 | `--yes` | Acepta los valores por defecto sin preguntar |
 | `--agents a,b` | Agentes a configurar: `claude`, `opencode-v2`, `antigravity`, `vscode-copilot`, `cursor` (por defecto: los detectados) |
-| `--tools a,b` | Herramientas opcionales sobre `rtk` y `context-mode`: `serena`, `playwright`, `playwright-mcp`, `caveman`, `copilot-usage`, `ponytail`, `i-have-adhd`, `dcp` (solo OpenCode 2), `codeburn`, `lean-team`, `playwright-extension`, `egm` (experimental) |
+| `--tools a,b` | Herramientas opcionales sobre `rtk` y `context-mode`: `serena`, `playwright`, `caveman`, `copilot-usage`, `ponytail`, `i-have-adhd`, `dcp` (solo OpenCode 2), `codeburn`, `lean-team`, `playwright-extension`, `egm` (experimental) |
 | `--all-tools` / `--no-tools` | Activa todas las herramientas opcionales (salvo `playwright-extension` y las experimentales `ponytail`, `i-have-adhd`, `egm`) o ninguna |
 | `--no-core` | Omite `rtk` y `context-mode`; instala solo las `--tools` indicadas |
 | `--privacy standard\|strict` | Igual que `--network on` (`standard`) o `--network off` (`strict`) |
@@ -183,7 +183,8 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--adhd-always` / `--no-adhd-always` | Cargar i-have-adhd en cada respuesta (por defecto: sí) |
 | `--gh` / `--no-gh` | Instala GitHub CLI (`gh`) si falta (por defecto: sí) |
 | `--bun` / `--no-bun` | Instala Bun para acelerar Context Mode (por defecto: sí) |
-| `--antigravity-ide` | Opcional: instala también la app Antigravity IDE (winget `Google.AntigravityIDE` / cask de brew `antigravity-ide`). Desactivado por defecto; `--no-app` se acepta como no-op |
+| `--antigravity-app` | Opcional, con Antigravity: instala también la Antigravity App si falta (cask de brew `antigravity` / winget `Google.Antigravity` en ámbito de usuario; Linux: enlace de descarga). Nunca en un equipo gestionado (`admin_settings.json` presente) ni sobre una App ya instalada. Desactivado por defecto; `--no-app` se acepta como no-op |
+| `--antigravity-ide` | Retirado en 2.9.0 (#898): se acepta, no instala nada y remite a `--antigravity-app`. Un IDE que lean-agents instaló antes se ofrece para desinstalar en `--update` (solo si dices que sí); uno que instalaste tú nunca se toca |
 | `--cursor-app` | Opcional: instala la app de Cursor si falta |
 | `--shell default\|git-bash` | OpenCode 2 en Windows: usa Git Bash si lo encuentra (por defecto: `git-bash`) |
 | `--project <dir>` | Escribe los archivos compartidos del equipo en un repositorio (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
@@ -191,7 +192,9 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--no-exec` | Solo escribe configuración; no ejecuta comandos externos |
 | `--verbose` | Muestra la salida completa de cada comando |
 | `--json` | Con `--dry-run`, `--doctor` o `--yes`: imprime un objeto JSON en stdout |
-| `--update` | Vuelve a aplicar tus opciones y actualiza configs y pins en un comando |
+| `--update` | Vuelve a aplicar tus opciones y actualiza configs y pins en un comando. Los pasos de un OpenCode abierto (cualquier sistema) o, en Windows, de un Claude Code, Antigravity o Cursor abierto esperan; el resto se ejecuta |
+| `--update --finish` | Ejecuta los pasos que un `--update` anterior dejó pendientes por un agente abierto, una vez cerrado. Un proceso en segundo plano lo ejecuta por vos cuando cerrás esos agentes (hasta 24 h); `--doctor` muestra cómo terminó |
+| `--no-finisher` | Con `--update`: no inicia ese proceso en segundo plano |
 | volver a ejecutar sin `--update` | Una nueva ejecución con `--yes` conserva tu red, modo de ponytail, i-have-adhd y perfil de OpenCode guardados (agentes y herramientas se eligen de nuevo); una opción como `--network on` lo cambia |
 | `--add-tools a,b` | `--update` que además agrega estas herramientas a tu configuración guardada |
 | `--remove-tools a,b` | Deshace y quita herramientas opcionales específicas sin desinstalar todo |
@@ -212,7 +215,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + hook RTK + subagentes por nivel |
 | **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Context Mode con `node.exe` directo en Windows, `shell` Git Bash, plugin RTK, medidor TUI `copilot-usage` |
-| **Antigravity (CLI e IDE)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Reglas, subagentes, MCP y RTK compartidos en `~/.gemini/config` |
+| **Antigravity (CLI y App)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Reglas, subagentes, MCP, skills y RTK compartidos en `~/.gemini/config` (los leen `agy` y la App) |
 | **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | `mcp.json` de usuario, reglas/subagentes en `~/.copilot`, modo equipo `--project` |
 | **Cursor** | Tier 2 | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagentes, hook RTK |
 
@@ -287,7 +290,7 @@ Para mantener `lean-agents` simple, predecible y confiable, lo siguiente está f
 
 ## Créditos
 
-`lean-agents` es pegamento fino sobre grandes herramientas de código abierto: [RTK](https://github.com/rtk-ai/rtk), [Context Mode](https://github.com/mksglu/context-mode), [Serena](https://github.com/oraios/serena), [Playwright CLI](https://github.com/microsoft/playwright-cli) y [Playwright MCP](https://github.com/microsoft/playwright-mcp), [Caveman](https://github.com/juliusbrussee/caveman), [Ponytail](https://github.com/DietrichGebert/ponytail), [i-have-adhd](https://github.com/ayghri/i-have-adhd), [DCP](https://www.npmjs.com/package/@tarquinen/opencode-dcp), [Codeburn](https://www.npmjs.com/package/codeburn), [Orca](https://github.com/stablyai/orca), [Warp](https://www.warp.dev) y [Skills CLI](https://vercel.com/changelog/introducing-skills-the-open-agent-skills-ecosystem). Fuentes de metodología: [EGM de Google](https://github.com/google/elephant-goldfish-model) (Apache-2.0), la [charla de Lauren Tan](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) y las [guías de Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (fuente sin licencia; principios parafraseados, sin copiar texto).
+`lean-agents` es pegamento fino sobre grandes herramientas de código abierto: [RTK](https://github.com/rtk-ai/rtk), [Context Mode](https://github.com/mksglu/context-mode), [Serena](https://github.com/oraios/serena), [Playwright CLI](https://github.com/microsoft/playwright-cli), [Caveman](https://github.com/juliusbrussee/caveman), [Ponytail](https://github.com/DietrichGebert/ponytail), [i-have-adhd](https://github.com/ayghri/i-have-adhd), [DCP](https://www.npmjs.com/package/@tarquinen/opencode-dcp), [Codeburn](https://www.npmjs.com/package/codeburn), [Orca](https://github.com/stablyai/orca), [Warp](https://www.warp.dev) y [Skills CLI](https://vercel.com/changelog/introducing-skills-the-open-agent-skills-ecosystem). Fuentes de metodología: [EGM de Google](https://github.com/google/elephant-goldfish-model) (Apache-2.0), la [charla de Lauren Tan](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) y las [guías de Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (fuente sin licencia; principios parafraseados, sin copiar texto).
 
 ## Contribuir y licencia
 

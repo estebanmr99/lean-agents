@@ -1,4 +1,5 @@
 // #699 / #12: a rerun that rewrites an unedited lean file must not leave it behind on --uninstall.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

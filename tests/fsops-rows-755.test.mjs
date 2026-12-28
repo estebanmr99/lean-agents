@@ -1,5 +1,6 @@
 // #755 / #759 rows: reproduce-then-fix regression tests. Each test drives the real adapter + fsops plan/apply/undo
 // against a temp HOME, so it fails on the unmodified code and passes after the fix.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

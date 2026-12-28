@@ -1,4 +1,5 @@
 // Context Mode 2.2.11 needs --agent <id> on every MCP entry (#562). The ids come from its AGENT_IDS; a client without one is reported, not guessed.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -60,7 +60,7 @@ lean_run() {
 opencode service stop >/dev/null 2>&1 || true
 
 lean_run --yes --no-exec --agents opencode-v2 \
-  --tools serena,playwright-mcp,playwright-extension,rtk --privacy strict --profile github-copilot
+  --tools serena,playwright,playwright-extension,rtk --privacy strict --profile github-copilot
 # A real --update with one already-installed tool: it runs the adapter and must stop the service.
 lean_run --update --yes --tools rtk
 # #592: --doctor's probe starts the OpenCode 2 service; lean_run fails if one is left that was not running before. Exit code not asserted.
@@ -92,8 +92,8 @@ const servers = cfg.mcp?.servers ?? cfg.mcp ?? {};
 const checks = {
   'rules in instructions': (cfg.instructions ?? []).some((i) => String(i).includes('lean-agents')),
   'mcp serena': !!servers.serena,
-  'mcp playwright': !!servers.playwright,
-  'mcp playwright-extension': (servers['playwright-extension']?.command ?? []).includes('--extension'),
+  // #923: Playwright is the CLI + skill; no Playwright MCP server is written.
+  'no mcp playwright': !servers.playwright && !servers['playwright-extension'],
   'mcp context-mode': !!servers['context-mode'] || !satisfies(process.versions.node, nodeRange('context-mode')), // skipped on a Node below the pin's range
   'plan model': JSON.stringify(cfg.agents?.plan?.model ?? null).includes('claude-opus-5.5'),
   'subagents loaded': ['explore', 'research', 'review', 'debug', 'planner'].every((a) => agentsOut.includes(a)),

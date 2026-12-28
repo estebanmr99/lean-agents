@@ -1,4 +1,5 @@
 // /lean-update: the skill installed for every agent, and an OpenCode user command (#572) installed with the mark, undone, never over a user file, shown by --doctor.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

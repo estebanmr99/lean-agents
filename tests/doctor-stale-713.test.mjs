@@ -1,4 +1,5 @@
 // #713: a harness step that failed in an earlier run is a note once that harness works, and stays an error while it does not.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

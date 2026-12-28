@@ -1,6 +1,7 @@
 // #782: VS Code's Copilot harness (shared with Copilot CLI) ignores the profile mcp.json and reads
 // $COPILOT_HOME/mcp-config.json (or ~/.copilot/mcp-config.json); a repository gets .mcp.json.
 // Everything runs in a temp HOME; COPILOT_HOME only counts when it is inside that HOME.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,7 +46,8 @@ function withCopilotHome(value, fn) {
 
 const run = (home, opts = {}) => withCopilotHome(opts.copilotHome, () => vscodeCopilotAdapter({
   home, core: CORE, profile: null,
-  opts: { tools: ['serena', 'playwright'], privacy: 'standard', network: { outbound: 'on' } },
+  // #923: two core servers; Playwright writes none since 2.9.0.
+  opts: { tools: ['serena', 'context-mode'], privacy: 'standard', network: { outbound: 'on' } },
   rules: 'rules\n',
 }));
 
@@ -73,8 +75,8 @@ test('#782: user mode writes the Copilot harness mcp-config.json with mcpServers
   assert.equal(harness.length, 1, 'one json action for the Copilot harness mcp-config.json');
   apply(plan(actions, [home]), j(home, '.lean-backups'), home);
   const file = readJson(harness[0].path);
-  assert.deepEqual(Object.keys(file.mcpServers).sort(), ['playwright', 'serena']);
-  for (const name of ['playwright', 'serena']) {
+  assert.deepEqual(Object.keys(file.mcpServers).sort(), ['context-mode', 'serena']);
+  for (const name of ['context-mode', 'serena']) {
     const s = file.mcpServers[name];
     assert.equal(typeof s.command, 'string', 'command is a string, not an argv array');
     assert.ok(Array.isArray(s.args));
@@ -158,7 +160,7 @@ test('#782: undo of a file the user edited keeps their entries and drops lean’
   const file = j(home, '.copilot', 'mcp-config.json');
   assert.ok(!fs.existsSync(file));
   const entries = apply(plan(run(home).actions, [home]), j(home, '.lean-backups'), home);
-  assert.deepEqual(Object.keys(readJson(file).mcpServers).sort(), ['playwright', 'serena']);
+  assert.deepEqual(Object.keys(readJson(file).mcpServers).sort(), ['context-mode', 'serena']);
   // The user adds an entry after install, so their text no longer matches what lean wrote.
   const doc = readJson(file);
   doc.mcpServers.mine = { command: 'my-server', args: ['--x'] };
@@ -167,7 +169,7 @@ test('#782: undo of a file the user edited keeps their entries and drops lean’
   assert.ok(fs.existsSync(file), 'a file the user has must never be deleted');
   // The user entry keeps mcpServers non-empty, so this checks entry ownership, not keepEmpty (the next tests do).
   assert.deepEqual(readJson(file).mcpServers.mine, { command: 'my-server', args: ['--x'] }, 'the user entry stays');
-  assert.ok(!readJson(file).mcpServers.serena && !readJson(file).mcpServers.playwright, 'lean’s entries are gone');
+  assert.ok(!readJson(file).mcpServers.serena && !readJson(file).mcpServers['context-mode'], 'lean’s entries are gone');
 });
 
 test('#782: undo of a file that existed only with an empty mcpServers keeps the file and its empty container', (t) => {
@@ -195,9 +197,9 @@ test('#782: --uninstall of a file lean created removes it, so HOME is as it was 
 });
 
 test('#782: VS Code ${env:NAME} becomes ${NAME} in mcp-config.json', () => {
-  const core = { ...CORE, mcp: { ...CORE.mcp, serena: { ...CORE.mcp.serena, command: ['tool', '--env', '${env:HOME}', '--home', '${env:HOME}/x'] } } };
+  const core = { ...CORE, mcp: { ...CORE.mcp, serena: { ...CORE.mcp.serena, command: ['tool', 'start-mcp-server', '--env', '${env:HOME}', '--home', '${env:HOME}/x'] } } };
   const edit = copilotHarnessServers(core, ['serena'], null)[0];
-  assert.deepEqual(edit.value, { command: '--context', args: ['ide', 'tool', '--env', '${HOME}', '--home', '${HOME}/x'] });
+  assert.deepEqual(edit.value, { command: 'tool', args: ['start-mcp-server', '--context', 'ide', '--env', '${HOME}', '--home', '${HOME}/x'] });
 });
 
 test('#782: --project writes .mcp.json (mcpServers, ${VAR}) and keeps .vscode/mcp.json', (t) => {

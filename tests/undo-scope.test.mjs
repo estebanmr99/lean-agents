@@ -1,4 +1,5 @@
 // Undo scope (#157): Bun undo keeps what the user put in ~/.bun and refuses a hand-edited dir outside ~/.bun.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

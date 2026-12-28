@@ -1,3 +1,4 @@
+import { trackTemp } from './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
@@ -136,7 +137,7 @@ test('bench-savings env forwarding', () => {
 });
 
 test('bench-savings dry-run prints plan and exits 0', () => {
-  const home = path.join(os.tmpdir(), `bench-dry-run-${Date.now()}`);
+  const home = trackTemp(path.join(os.tmpdir(), `bench-dry-run-${Date.now()}`));
   const res = spawnSync(process.execPath, [
     path.join(ROOT, 'tests', 'bench-savings.mjs'),
     '--home', home

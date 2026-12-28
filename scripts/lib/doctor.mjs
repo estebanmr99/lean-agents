@@ -2,13 +2,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
 import { sha, homeRel, userHash, hasMark, isLegacy } from './fsops.mjs';
 import { PINS, behindPins, marketplaceSource, nodeRange, npmSpec, pinSpec, rtkPin, rtkTooOld } from './pins.mjs';
 import { ownsTool, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
-import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
+import { agentNames } from './open-agents.mjs';
+import { finisherRow } from './finisher.mjs';
+import { version, versionProbe, quiet, findAgy, antigravityFootprint, antigravityAdminFile, antigravityAppPaths, antigravityIdePaths, leanIdeInstall, ANTIGRAVITY_DOWNLOAD, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
 import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
@@ -26,6 +29,7 @@ import { configPath } from './adapters/opencode-v2.mjs';
 import { customMcpFile } from './custom-mcp.mjs';
 import { leftovers as opencode1Leftovers } from './opencode1-legacy.mjs';
 import { CLI_AGENTS, EXT_AGENTS, skillFile, CLI_TOOL, regexVersion } from './playwright-cli.mjs';
+import { serenaBin, serenaTrees, processTable, withContext } from './serena.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CORE_AGENTS = ['debug', 'explore', 'planner', 'research', 'review'];
@@ -51,7 +55,8 @@ export function resolvedOpenCodeConfig(text) {
 
 function checkCursor(o, add, q) {
   const mcp = q(['cursor-agent', 'mcp', 'list'], 120000);
-  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => o.tools.includes(t) || (t === 'playwright' && o.tools.includes('playwright-mcp')))) {
+  // #876/#923: Playwright is the CLI + skill in Cursor; lean writes no Playwright MCP server.
+  for (const s of ['serena'].filter((t) => o.tools.includes(t))) {
     add(`cursor mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'cursor-agent mcp list timed out or did not run (120 s limit)' : `cursor-agent mcp list exited ${mcp.status}`));
   }
 }
@@ -60,12 +65,9 @@ function checkAntigravity(o, core, add, q, withMcp, agy = 'agy') {
   const agents = q([agy, 'agents']).out;
   add('agy subagents loaded', core.every((a) => agents.includes(a)) ? 'ok' : 'error');
   const mcp = withMcp ? q([agy, 'mcp', 'list'], 90000) : { ok: false, out: '' };
-  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no MCP server; only `playwright-mcp` does.
+  // #777/#923: Antigravity is a terminal agent, so Playwright is the CLI + skill and writes no MCP server.
   for (const s of ['serena'].filter((t) => withMcp && o.tools.includes(t))) {
     add(`agy mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
-  }
-  if (withMcp && o.tools.includes('playwright-mcp')) {
-    add('agy mcp playwright', mcp.ok && mcp.out.includes('playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
   }
   const plugins = q([agy, 'plugin', 'list', '--json']).out;
   for (const t of ['rtk'].filter((p) => o.tools.includes(p))) {
@@ -99,13 +101,16 @@ function checkContextModeAgent(nodes, add, { home, platform }) {
   }
 }
 
-function expectedMcpCommand(name, client) {
+// #919: Serena's launch is lean's uv tool copy at the bin path for this HOME; its context comes from the client.
+const serenaCtx = (client) => (client === 'claude' ? CORE_MCP.serena.context['claude-code'] : CORE_MCP.serena.context.default);
+const realHomeOf = (home) => path.resolve(home) === path.resolve(os.homedir());
+function expectedMcpCommand(name, client, { home, env, platform } = {}) {
   if (!Object.hasOwn(CORE_MCP, name)) return null;
   const server = CORE_MCP[name];
-  const cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
+  let cmd = server.command.map((a) => a.replace(/^\{pin:([\w-]+)\}$/, (_, k) => pinSpec(k)));
   if (name === 'serena') {
-    const ctx = client === 'claude' ? server.context['claude-code'] : server.context.default;
-    cmd.splice(cmd.indexOf('start-mcp-server') + 1, 0, '--context', ctx);
+    const bin = serenaBin(home, { env, platform, realHome: realHomeOf(home) });
+    cmd = withContext(cmd.map((a) => (a === '{uvbin:serena}' ? bin : a)), serenaCtx(client));
   }
   if (name === 'context-mode') {
     const agentId = agentFor(client);
@@ -136,14 +141,14 @@ function checkMcpPins({ home, env, platform, fsx }, add) {
       const id = `${file}\0${s.name}`;
       if (seen.has(id)) continue;
       seen.add(id);
-      const expected = expectedMcpCommand(s.name, client);
+      const expected = expectedMcpCommand(s.name, client, { home, env, platform });
       if (!expected) continue;
       const effective = stripCmdPrefix(s.command);
       const matches = (effective.length === expected.length && effective.every((a, i) => a === expected[i]))
         || (s.name === 'context-mode' && isDirectContextMode(effective, client));
       if (matches) continue;
       const actual = s.command.length ? redactText(s.command.join(' '), { home, env }) : (s.url ? 'remote URL' : 'no command');
-      const legacy = CORE_MCP[s.name]?.legacy;
+      const legacy = s.name === 'serena' ? CORE_MCP.serena.legacy.map((c) => withContext(c, serenaCtx(client))) : CORE_MCP[s.name]?.legacy;
       const hint = legacy && isLegacy(effective, legacy, { win: platform === 'win32' }) ? '; run --update' : '';
       add(`${client} mcp ${s.name} pin`, 'note',
         `command differs from pinned launch (${actual}); expected: ${expected.join(' ')}${hint} (${homeRel(file, home, platform)})`);
@@ -167,6 +172,11 @@ function hasClaudePlugin(home, id, reader) {
 // #730: the install records the team servers it declared on the JSON action that wrote them, so --doctor checks every
 // selected agent without reading custom.json. The record names the file lean wrote, not necessarily the file the server
 // lives in (Claude's record sits on settings.json, the server in ~/.claude.json), so the check maps a record to the agent's files.
+// #897: what --doctor says for a Claude Code MCP server the organization's managed settings refused.
+export const POLICY_NOTE = "blocked by your organization's Claude Code policy; ask your admin to allow it (managed MCP settings: allowedMcpServers or managed servers). lean-agents --update cannot change it";
+// #897: the note for a team server an --update removed (its refresh) before the policy refused adding it back.
+export const policyRemovedNote = (name) => `"${name}" was removed: your organization's Claude Code policy now refuses it, and --update takes a team server out before adding it again. Ask your admin to allow it (managed MCP settings), then run lean-agents --update to restore it`;
+
 export function checkCustomMcp({ home, state, platform, fsx }, add) {
   const reader = fsx?.readFileSync ? fsx : fs;
   const exists = fsx?.existsSync ? fsx.existsSync : fs.existsSync;
@@ -204,8 +214,11 @@ export function checkCustomMcp({ home, state, platform, fsx }, add) {
       const gone = files.filter(([file]) => !exists(file));
       const missing = gone.length ? [] : files.filter(([file, key]) => !mcpServers(file, key, reader).some((m) => m.name === name));
       const ok = missing.length === 0 && gone.length === 0;
+      // #897: Claude Code refused it for the organization's policy, so --update would only be refused again.
+      const policy = agent === 'claude' && (state?.commands ?? []).find((c) => c.customMcp === name && !c.ok && c.blocked === 'policy');
       add(`${label} mcp ${name}`, ok ? 'ok' : 'note',
         ok ? `team server, in ${files.map(([file]) => rel(file)).join(', ')}`
+          : policy ? (policy.removed ? policyRemovedNote(name) : POLICY_NOTE)
           : missing.length ? `declared in ${rel(customMcpFile(home))} but missing from ${rel(missing[0][0])}; run lean-agents --update`
             : `the config file is gone (${rel(gone[0][0])}); run lean-agents --update`);
     }
@@ -411,7 +424,15 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     add('lean-agents', 'ok', `v${state.version}, agents: ${o.agents.join(', ')}, privacy: ${o.privacy}`);
     add('node for lean-agents', nodeRow.status, nodeRow.detail);
     if (state.leanNode?.version) add('lean Node', 'ok', state.leanNode.version);
-    if (state.pending?.steps?.length) add('pending', 'note', `${state.pending.steps.length} OpenCode steps deferred from ${String(state.pending.since).slice(0, 10)}; close OpenCode, then run \`lean-agents --update\` in a terminal`);
+    if (state.pending?.steps?.length) {
+      const ids = state.pending.steps.map((st) => st.agent);
+      const day = String(state.pending.since).slice(0, 10);
+      add('pending', 'note', ids.every((a) => !a || a === 'opencode-v2')
+        ? `${state.pending.steps.length} OpenCode steps deferred from ${day}; close OpenCode, then run \`lean-agents --update\` in a terminal`
+        : `${state.pending.steps.length} steps deferred from ${day} while ${agentNames(ids)} ${ids.length > 1 && new Set(ids).size > 1 ? 'were' : 'was'} open; close ${agentNames(ids)}, then run \`lean-agents --update --finish\``);
+    }
+    const fin = finisherRow(path.join(home, '.config', 'lean-agents'));
+    if (fin) add('background finish', fin.status, redactText(fin.detail, { home }));
     const pn = projectNode({ cwd, home, nodeVersion: active, fsx });
     if (pn) add(pn.item, pn.status, pn.detail);
     if (nodeNote) add('context-mode', 'note', nodeNote);
@@ -517,6 +538,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       const h = !c.ok && c.harness ? harnesses[c.harness] : null;
       const now = h?.version && h.owner === 'lean' && h.source === c.harnessSource ? h.version : null;
       if (now) add(c.desc, 'note', `failed in an earlier run; ${c.harness} ${now} is installed now`);
+      // #897: a refusal by the organization's Claude Code policy is the admin's to lift; --update cannot change it.
+      else if (!c.ok && c.blocked === 'policy') add(c.desc, 'note', c.removed && c.customMcp ? policyRemovedNote(c.customMcp) : POLICY_NOTE);
       else add(c.desc, c.ok ? 'ok' : 'error', c.ok ? '' : 'failed at install time');
     }
     if (o.tools.includes('i-have-adhd')) {
@@ -528,7 +551,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     // #839: said once, for the tools lean-agents installs but does not own.
     if (['rtk', 'context-mode'].some((t) => o.tools.includes(t))) add('other tools', 'note', UNOWNED_NOTE);
     if (exec) {
-      for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode'], ['uvx', 'serena']]) {
+      for (const [bin, tool] of [['rtk', 'rtk'], ['context-mode', 'context-mode']]) {
         const needed = o.tools.includes(tool);
         if (!needed) continue;
         if (bin === 'context-mode' && ctxNode?.version) {
@@ -545,12 +568,26 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         const v = p.version;
         if (bin === 'rtk' && rtkTooOld(v)) { add('rtk on PATH', 'error', `${v}, older than ${rtkPin().min} (lean-agents min): update it and make it first on PATH`); continue; }
         // #839: below the pin is a warn, with the fix: lean-agents reinstalls its own copy, anyone else's stays theirs.
-        // Only the owned tools (rtk, context-mode) compare against their pin: uvx's version is not Serena's.
+        // Only the owned tools (rtk, context-mode) compare against their pin; Serena has its own row below.
         const owned = tool === 'rtk' || tool === 'context-mode';
         const fresh = !owned || (v && compare(v, PINS[tool].version) >= 0);
         const leap = v && !fresh && ownsTool(state, tool);
         const detail = v && !fresh ? `${v} is below the ${PINS[tool].version} pin${leap ? '; --update reinstalls the copy lean-agents installed' : ' and lean-agents does not own this copy, so it stays: update it yourself'}` : null;
         add(at === bin ? `${bin} on PATH` : `${bin} found outside PATH`, detail ? 'warn' : v ? 'ok' : 'error', detail ?? v ?? 'not found');
+      }
+      // #919: Serena runs from lean's uv tool copy, so --doctor reads that binary against the pin, and says how many servers
+      // run now with what they started: one per agent session (only the count and memory are shown).
+      if (o.tools.includes('serena')) {
+        const bin = serenaBin(home, { env, platform, realHome: realHomeOf(home) });
+        const v = regexVersion(q([bin, '--version'], 30000).out);
+        const pin = PINS.serena.version.replace(/^v/, '');
+        add('serena (uv tool)', !v ? 'error' : compare(v, pin) < 0 ? 'warn' : 'ok',
+          !v ? `not found at ${homeRel(bin, home, platform)}: lean-agents --update installs it` : compare(v, pin) < 0 ? `${v} is below the ${pin} pin: lean-agents --update` : `${v} (${homeRel(bin, home, platform)})`);
+        const trees = serenaTrees(processTable(q, platform));
+        if (trees.length) {
+          const mb = trees.reduce((n, t) => n + t.mb, 0);
+          add('serena servers running', 'note', `${trees.length} (one per agent session), ${mb} MB with their language servers; each starts its language servers on activate_project`);
+        }
       }
       for (const [bins, agent] of [[['cursor-agent'], 'cursor']]) {
         if (!o.agents.includes(agent)) continue;
@@ -558,9 +595,8 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         for (const b of bins) { const v = version(b, undefined, childEnv(network)); if (v) { hit = [b, v]; break; } }
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
-      // #777: the browser tool for the terminal agents is the pinned CLI plus its skill, so --doctor reads them directly.
-      // A VS Code chat or Cursor-only install never gets the CLI (it keeps the MCP server), so it is not checked for one.
-      // #843: playwright-extension for Claude Code and Antigravity is the same CLI + skill, checked the same way.
+      // #777/#876: the browser tool for every agent is the pinned CLI plus its skill, so --doctor reads them directly.
+      // #843/#923: playwright-extension for EXT_AGENTS is the same CLI + skill, checked the same way.
       const cliAgents = (o.agents ?? []).filter((a) => (o.tools.includes('playwright') && CLI_AGENTS.includes(a)) || (o.tools.includes('playwright-extension') && EXT_AGENTS.includes(a)));
       if (cliAgents.length) {
         // The row reads the version the way the other binary rows do: through `run`, so a test's stub answers for the real CLI.
@@ -577,13 +613,12 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (o.agents.includes('cursor') && withMcp) checkCursor(o, add, q);
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
-        // #777: Claude Code is a terminal agent: `playwright` is the CLI + skill (no server); only `playwright-mcp` is listed.
+        // #777/#923: Claude Code is a terminal agent: Playwright is the CLI + skill (no server).
         for (const s of ['serena'].filter((t) => o.tools.includes(t))) {
           add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
-        if (o.tools.includes('playwright-mcp')) add('claude mcp playwright', mcp.ok && mcpListed(mcp.out, 'playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
       }
-      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp);
+      if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp, state);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
       // npx may have to download, which takes longer than a local check.
       if (o.tools.includes('codeburn')) {
@@ -596,7 +631,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     }
   }
   for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform, home)) add(row.item, row.status, row.detail);
-  checkAntigravityIde({ home, exec, run, platform, fsx }, add);
+  checkAntigravityApps({ home, exec, run, platform, fsx, env, state }, add);
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   checkMcpPins({ home, env, platform, fsx }, add);
@@ -641,33 +676,27 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   return ok;
 }
 
-function checkAntigravityIde({ home, exec, run, platform, fsx }, add) {
+// #898: the Antigravity App row, and the IDE only as a note when it is there. Existence checks only: admin_settings.json is never read.
+function checkAntigravityApps({ home, exec, run, platform, fsx, env, state }, add) {
   const found = antigravityFootprint(home, fsx);
-  if (!found.length) return;
-  const link = 'https://antigravity.google/download';
-  // Two rows: the IDE (Antigravity IDE.app, Google.AntigravityIDE) and the agent platform app (Antigravity.app, Google.Antigravity) (#1).
-  const rowConfigs = [
-    ['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE', (f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension'), true],
-    ['antigravity app', 'Antigravity.app', 'Google.Antigravity', (f) => f.name === 'antigravity (legacy)' || f.name === 'antigravity', false],
-  ];
-  // The separate agent app, absent (or unknown) with no config of its own, is one the user never had: no row (#712).
-  for (const [item, appName, wingetId, match, alwaysRow] of rowConfigs) {
-    const folders = found.filter(match).map((f) => f.name).join(', ');
-    const configSuffix = folders ? ` (config found: ${folders})` : '';
-    const missing = `app not installed${configSuffix}; download: ${link}`;
-    if (platform === 'darwin') {
-      const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, appName)));
-      if (there || folders || alwaysRow) add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
-    } else if (platform === 'win32') {
-      if (!exec) add(item, 'note', `app check skipped without exec${configSuffix}`);
-      else {
-        const app = wingetAnswer(run(['winget', 'list', '--id', wingetId, '-e'], 20000));
-        if (app === 'present') add(item, 'ok', folders || 'installed');
-        else if (!folders && !alwaysRow) { /* #712 */ }
-        else if (app === 'absent') add(item, 'note', missing);
-        else add(item, 'note', `could not check whether the app is installed${configSuffix}; download: ${link}`);
-      }
-    } else add(item, 'note', `app check not available on this OS${configSuffix}`);
+  const has = (list) => list.some((p) => fsx.existsSync(p));
+  const recorded = (state?.commands ?? []).some((c) => c.ok && c.desc === 'install the Antigravity App');
+  if (fsx.existsSync(antigravityAdminFile(platform, env))) add('antigravity app', 'ok', 'managed by your organization (admin_settings.json found)');
+  else if (has(antigravityAppPaths(home, platform, env))) add('antigravity app', 'ok', 'installed');
+  else {
+    const legacy = found.some((f) => f.name === 'antigravity (legacy)');
+    const win = platform === 'win32' && exec ? wingetAnswer(run(['winget', 'list', '--id', 'Google.Antigravity', '-e'], 20000, childEnv(state?.options?.network ?? fromPrivacy(state?.options?.privacy) ?? {}))) : null;
+    // The App absent with no record and no config of its own is one the user never had: no row (#712).
+    if (win === 'present') add('antigravity app', 'ok', 'installed');
+    else if (recorded || legacy) {
+      const missing = `app not installed${legacy ? ' (config found: antigravity (legacy))' : ''}; --antigravity-app installs it, or download: ${ANTIGRAVITY_DOWNLOAD}`;
+      add('antigravity app', 'note', platform === 'win32' && !exec ? 'app check skipped without exec' : win === 'unknown' ? `could not check whether the app is installed; download: ${ANTIGRAVITY_DOWNLOAD}` : missing);
+    }
+  }
+  const ide = [...(has(antigravityIdePaths(home, platform, env)) ? [platform === 'darwin' ? 'Antigravity IDE.app' : 'Antigravity IDE folder'] : []), ...found.filter((f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension')).map((f) => f.name)];
+  if (ide.length) {
+    const byLean = leanIdeInstall(state) ? '; lean-agents installed it, and --update offers to remove it' : '';
+    add('antigravity ide', 'note', `found (${ide.join(', ')}); lean-agents no longer manages the IDE, the Antigravity App replaces it${byLean}`);
   }
 }
 
@@ -685,17 +714,53 @@ export function staleMcpFields(cfg) {
   return out;
 }
 
-function checkOpenCode(o, add, q, home, fsx, noMcp) {
+// #896: the OpenCode log (XDG data folder, `opencode/log/opencode.log`, as reported on Windows and macOS; **VERIFY** the path on
+// every OS in CI). Its last 256 KB are read for a reconnect that failed on protocol negotiation.
+// `recorded`: the edits state.json records for the OpenCode config. --update rewrites only an entry still equal to what lean
+// wrote there (applyJsonEdits' `ours`), so an entry the user changed gets the hand fix instead.
+const RECONNECT = /mcp reconnect failed\\?"?\s+server=([\w.-]+)[^\n]*Set \\?"protocol/g;
+const TAIL = 262144;
+export function protocolRows(home, fsx, servers, recorded = []) {
+  const log = path.join(envDir(home, 'XDG_DATA_HOME', path.join(home, '.local', 'share')), 'opencode', 'log', 'opencode.log');
+  let text = '';
+  try {
+    if (!fsx.existsSync(log)) return [];
+    const fd = fsx.openSync(log, 'r');
+    try {
+      const size = fsx.fstatSync(fd).size;
+      const buf = Buffer.alloc(Math.min(size, TAIL));
+      fsx.readSync(fd, buf, 0, buf.length, size - buf.length);
+      text = buf.toString('utf8');
+    } finally { fsx.closeSync(fd); }
+  } catch { return []; }
+  const failed = new Set([...text.matchAll(RECONNECT)].map((m) => m[1]));
+  const ours = (name) => recorded.some((e) => e.path?.join('.') === `mcp.servers.${name}` && isDeepStrictEqual(e.value, servers[name]));
+  return [...failed].filter((name) => servers?.[name] && !servers[name].protocol).map((name) => ({
+    item: `opencode mcp ${name} reconnect`,
+    status: 'error',
+    detail: `OpenCode could not reconnect: the server does not take its default protocol negotiation. Fix: ${name === 'serena' && ours(name) ? 'run lean-agents --update (it writes "protocol": "legacy")' : `add "protocol": "legacy" to mcp.servers.${name} yourself${name === 'serena' ? ' (you changed this entry, so lean-agents --update keeps it as it is)' : ''}`}`,
+  }));
+}
+
+function checkOpenCode(o, add, q, home, fsx, noMcp, state) {
   let stale = [];
+  let servers0 = {};
+  let recorded = [];
   try {
     for (const f of ['opencode.jsonc', 'opencode.json']) {
       const p = path.join(configHome(home), 'opencode', f);
       if (!fsx.existsSync(p)) continue;
-      stale = staleMcpFields(parse(fsx.readFileSync(p, 'utf8'), [], { allowTrailingComma: true }));
+      const doc = parse(fsx.readFileSync(p, 'utf8'), [], { allowTrailingComma: true });
+      stale = staleMcpFields(doc);
+      servers0 = doc?.mcp?.servers ?? {};
+      recorded = (state?.files ?? []).filter((x) => x.path === p).flatMap((x) => x.applied ?? []);
       break;
     }
   } catch { /* unreadable config */ }
   if (stale.length) add('opencode mcp 1.x keys', 'changed', `${stale.join('; ')}. Fix: run lean-agents --update to rename them`);
+  // #896: OpenCode logs `mcp reconnect failed ... Set "protocol" ... "legacy"` when a server does not take its default
+  // negotiation. Only a server whose entry still has no `protocol` is reported, so an old log line after the fix is not.
+  for (const row of protocolRows(home, fsx, servers0, recorded)) add(row.item, row.status, row.detail);
   // `debug config` starts the configured MCP servers (docs/compatibility.md, #725).
   if (noMcp) return add('opencode resolved config', 'skipped', 'skipped (--no-mcp): `opencode debug config` not run');
   const r = q(['opencode', 'debug', 'config']);
@@ -704,8 +769,8 @@ function checkOpenCode(o, add, q, home, fsx, noMcp) {
   try { cfg = resolvedOpenCodeConfig(r.out); } catch { return add('opencode resolved config', 'changed', 'could not parse output; check by hand'); }
   cfg = redact(cfg);
   const servers = cfg.mcp?.servers ?? cfg.mcp ?? {};
-  // #777: the `playwright-mcp` tool writes the server named `playwright`; `playwright` itself writes none for OpenCode.
-  for (const s of [...['context-mode', 'serena', 'playwright-extension'].filter((t) => o.tools.includes(t)), ...(o.tools.includes('playwright-mcp') ? ['playwright'] : [])]) {
+  // #777/#923: Playwright is the CLI + skill for OpenCode; lean writes no Playwright MCP server.
+  for (const s of ['context-mode', 'serena'].filter((t) => o.tools.includes(t))) {
     add(`opencode mcp ${s}`, servers[s] ? 'ok' : 'error', servers[s] ? '' : 'not in resolved config');
   }
   const plugins = [...(cfg.plugins ?? []), ...(cfg.plugin ?? [])].map(String);

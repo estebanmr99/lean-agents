@@ -1,4 +1,5 @@
 // #846: --uninstall keeps an MCP entry the user replaced after lean wrote it, and still removes the ones lean wrote unchanged.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

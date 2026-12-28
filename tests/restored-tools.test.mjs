@@ -1,4 +1,5 @@
 // Tools restored after the 2.0.0 prune: DCP, Ponytail, i-have-adhd, Codeburn and the terminal app installers.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

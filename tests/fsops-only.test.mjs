@@ -18,6 +18,7 @@ const ALLOWED = {
   'scripts/lib/system.mjs': 2, // inside the Bun undo script, plus its own log fd open 'a+' (#759)
   'scripts/lib/verify-sha256.mjs': 1, // deletes a download that fails its sha256
   'scripts/lib/verify-commit.mjs': 1, // its own temp clone
+  'scripts/lib/finisher.mjs': 2, // the background finisher's own log fd, open 'a' in the lean-agents logs dir, and --uninstall removing its finisher.json; that file is written through writePrivateAtomic
   'scripts/lib/opencode1-legacy.mjs': 2, // removes the v1.2 copied binary, its marked shims (and empty folders) inside <data>/lean-agents/opencode1 only; not an fsops record (#720)
 };
 

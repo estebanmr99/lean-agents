@@ -1,4 +1,5 @@
 // #611: OPENCODE=0 is not inside, deferred steps are redacted, and deferral uses an explicit flag.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

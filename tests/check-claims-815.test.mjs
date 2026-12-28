@@ -1,5 +1,6 @@
 // #815: the "Supported agents" table claims in README.md and README.es.md are backed by evidence in
 // docs/compatibility.md, and scripts/check-claims.mjs fails when one is not.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

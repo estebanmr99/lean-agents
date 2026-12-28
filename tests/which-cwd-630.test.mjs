@@ -1,4 +1,5 @@
 // #630: Windows `where` also searches the current folder, so which() must ignore a cwd match unless the cwd is on PATH.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

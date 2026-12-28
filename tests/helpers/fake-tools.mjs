@@ -1,5 +1,6 @@
 // #839: tests never depend on a real rtk or context-mode on the host PATH. A fake one, first on PATH, prints the pinned
 // version and exits 0 for `init`, so the engine's steps that use it run offline. Windows uses .cmd files (no symlinks).
+import './temp-cleanup.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

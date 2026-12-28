@@ -1,5 +1,6 @@
 // #870: a plain re-run with --yes (no --update) chooses agents and tools again exactly like a first run, keeps the
 // saved network, ponytailMode, adhdAlways and profile; a flag on the command line still wins.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

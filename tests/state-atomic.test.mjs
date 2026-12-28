@@ -1,4 +1,5 @@
 // state.json is replaced atomically: a failed swap leaves the old file intact and no temp file behind.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

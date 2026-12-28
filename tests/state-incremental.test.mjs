@@ -1,4 +1,5 @@
 // state.json is written as the engine applies, so a mid-run failure still leaves a state --uninstall can undo (#158).
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

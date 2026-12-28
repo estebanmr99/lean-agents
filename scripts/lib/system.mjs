@@ -86,10 +86,19 @@ export const whereFirst = (bin, env, { win = isWin, all = whereAll, realpath } =
 // Windows .cmd shims (npm, npx) run through cmd.exe /d /s /c with each argument quoted and every cmd metacharacter ^-escaped,
 // the way cross-spawn (MIT) does it, so cmd never sees an open quote and `&`, `%` or `|` stay literal. Node 24 deprecates
 // args with `shell: true` because it only concatenates them (DEP0190, #475). A batch file re-parses its %*,
-// so every argument is escaped twice: once for this cmd.exe line, once for the shim's own line.
+// so every argument of a shim is escaped twice: once for this cmd.exe line, once for the shim's own line.
+// Any other batch file reads its arguments itself (%1, %~1) and gets one layer, or it sees the second ^ as text (#848).
 const META = /([()\][%!^"`<>&|;, *?])/g;
-const cmdArg = (a) => `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META, '^$1').replace(META, '^$1');
-export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll) {
+const cmdArg = (a, twice) => {
+  const quoted = `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(META, '^$1');
+  return twice ? quoted.replace(META, '^$1') : quoted;
+};
+// A shim forwards %* and reads no positional argument (%0 and %~dp0 are its own path). npm's cmd-shim and the
+// npm/npx files next to node.exe look like this; Orca's orca.cmd checks "%~1" first. A file that cannot be read
+// keeps the double escaping every .cmd had before #848.
+const readBatch = (file) => { try { return fs.readFileSync(file, 'latin1').slice(0, 65536); } catch { return null; } };
+export const isCmdShim = (text) => text == null || (/%\*/.test(text) && !/%(?:~[fdpnxsatz]*)?[1-9]/i.test(text));
+export function spawnArgs(bin, args, platform = process.platform, resolve = whereAll, read = readBatch) {
   const direct = { file: bin, args, opts: {} };
   const absolute = path.win32.isAbsolute(bin);
   if (platform !== 'win32' || (absolute && /\.exe$/i.test(bin))) return direct;
@@ -99,7 +108,8 @@ export function spawnArgs(bin, args, platform = process.platform, resolve = wher
   // libuv searches the cwd before PATH for a bare name (#630), so hand it the absolute .exe `where` found.
   if (/\.exe$/i.test(full)) return { file: full, args, opts: {} };
   // The file in plain quotes (a Windows path cannot hold `"`): a ^-escaped path breaks the shim's own %~dp0.
-  const line = [`"${full}"`, ...args.map(cmdArg)].join(' ');
+  const twice = isCmdShim(read(full));
+  const line = [`"${full}"`, ...args.map((a) => cmdArg(a, twice))].join(' ');
   return { file: comspec(), args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } };
 }
 // The shim is looked up on the child's PATH, as cmd.exe did when `shell: true` ran it.
@@ -273,27 +283,64 @@ export const BREW_AGY_LIMIT = 'Homebrew cannot pin or verify this cask: you get 
 const WINGET_NONE = [0x8A150014, 0x8A150014 - 2 ** 32];
 export const wingetAnswer = (r) => (r.ok ? 'present' : !r.failed && WINGET_NONE.includes(r.status) ? 'absent' : 'unknown');
 
-// `ide` is the opt-in Antigravity IDE (Google.AntigravityIDE / cask antigravity-ide), not the agent platform app (#1).
-export function antigravityPrereqs(pm, platform, home, ide = false, q = quiet, ex = exists) {
+// #898: the Antigravity desktop App (cask `antigravity`, winget `Google.Antigravity`) replaced the IDE as the opt-in app.
+// A managed machine has the admin-owned admin_settings.json (Google's MDM docs, 2026-12-28): its existence is checked, never its contents.
+export const ANTIGRAVITY_DOWNLOAD = 'https://antigravity.google/download';
+export const IDE_RETIRED = 'The Antigravity IDE is no longer offered by lean-agents (#898): --antigravity-app installs the Antigravity App instead.';
+export function antigravityAdminFile(platform, env = process.env) {
+  if (platform === 'darwin') return '/Library/Application Support/Antigravity/admin_settings.json';
+  if (platform === 'win32') return path.win32.join(env.ProgramData ?? env.PROGRAMDATA ?? 'C:\\ProgramData', 'Antigravity', 'admin_settings.json');
+  return '/etc/antigravity/admin_settings.json';
+}
+// The App's install folder on Windows (%LOCALAPPDATA%\Programs\antigravity, third-party source: VERIFY) and the IDE's.
+const localPrograms = (home, env, name) => path.win32.join(env.LOCALAPPDATA ?? path.win32.join(home, 'AppData', 'Local'), 'Programs', name);
+export function antigravityAppPaths(home, platform, env = process.env) {
+  return platform === 'darwin' ? ['/Applications/Antigravity.app', path.join(home, 'Applications', 'Antigravity.app')]
+    : platform === 'win32' ? [localPrograms(home, env, 'antigravity')] : [];
+}
+export function antigravityIdePaths(home, platform, env = process.env) {
+  return platform === 'darwin' ? ['/Applications/Antigravity IDE.app', path.join(home, 'Applications', 'Antigravity IDE.app')]
+    : platform === 'win32' ? [localPrograms(home, env, 'Antigravity IDE')] : [];
+}
+
+const APP_WINGET = ['--id', 'Google.Antigravity', '-e'];
+// The install step for the App, without any check (what --no-exec prints); null where lean has no package manager route.
+export function antigravityAppStep(pm, platform) {
+  if (platform === 'darwin' && pm === 'brew') return { desc: 'install the Antigravity App', run: [['brew', 'install', '--cask', 'antigravity']], undo: [['brew', 'uninstall', '--cask', 'antigravity']] };
+  if (platform === 'win32' && pm === 'winget') return { desc: 'install the Antigravity App', run: [['winget', 'install', ...APP_WINGET, '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', ...APP_WINGET]] };
+  return null;
+}
+
+// `app` is the opt-in Antigravity App (#898). agy is planned as before.
+export function antigravityPrereqs(pm, platform, home, app = false, q = quiet, ex = exists, env = process.env) {
   const out = [];
-  const winApp = pm === 'winget' && platform === 'win32';
-  if (!findAgy(home, platform, process.env, ex)) {
+  if (!findAgy(home, platform, env, ex)) {
     out.push(platform === 'darwin' && pm === 'brew'
       ? { desc: `install agy (${BREW_AGY_LIMIT})`, run: [['brew', 'install', '--cask', 'antigravity-cli']] }
       : { desc: `agy is missing: install it from https://antigravity.google/docs/getting-started`, run: [], manual: true });
   }
-  if (!ide) return out;
-  const listed = winApp ? wingetAnswer(q(['winget', 'list', '--id', 'Google.AntigravityIDE', '-e'])) : null;
-  if (listed === 'unknown') { out.push({ desc: 'could not check for the Antigravity IDE (winget list gave no answer): install it from https://antigravity.google/download', note: true }); return out; }
-  const ideInstalled = platform === 'darwin'
-    ? ex('/Applications/Antigravity IDE.app') || ex(path.join(home, 'Applications', 'Antigravity IDE.app'))
-    : listed === 'present';
-  if (!ideInstalled) {
-    if (platform === 'darwin' && pm === 'brew') out.push({ desc: 'install the Antigravity IDE app', run: [['brew', 'install', '--cask', 'antigravity-ide']], undo: [['brew', 'uninstall', '--cask', 'antigravity-ide']] });
-    else if (winApp) out.push({ desc: 'install the Antigravity IDE app', run: [['winget', 'install', '--id', 'Google.AntigravityIDE', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e']] });
-    else out.push({ desc: 'The Antigravity IDE is optional: download it from https://antigravity.google/download', note: true });
+  if (!app) return out;
+  if (ex(antigravityAdminFile(platform, env))) {
+    out.push({ desc: 'Antigravity App: managed by your organization (admin_settings.json found), so lean-agents does not install it. Get it from your company portal.', note: true });
+    return out;
   }
+  const winApp = pm === 'winget' && platform === 'win32';
+  const folder = ex(antigravityAppPaths(home, platform, env));
+  const listed = winApp && !folder ? wingetAnswer(q(['winget', 'list', ...APP_WINGET])) : null;
+  if (listed === 'unknown') { out.push({ desc: `could not check for the Antigravity App (winget list gave no answer): install it from ${ANTIGRAVITY_DOWNLOAD}`, note: true }); return out; }
+  const installed = folder || listed === 'present' || (platform === 'darwin' && pm === 'brew' && q(['brew', 'list', '--cask', 'antigravity']).ok);
+  if (installed) { out.push({ desc: 'Antigravity App: already installed, so lean-agents leaves it as it is.', note: true }); return out; }
+  out.push(antigravityAppStep(pm, platform) ?? { desc: `The Antigravity App is optional: download it from ${ANTIGRAVITY_DOWNLOAD}`, note: true });
   return out;
+}
+
+// #898: the IDE install lean recorded before 2.9.0 (a state.json command: desc, ok, undo; no `run` is stored), and its
+// recorded undo. An IDE the user installed has no such record, so it is never offered.
+const IDE_ARG = (argv) => argv.includes('antigravity-ide') || argv.includes('Google.AntigravityIDE');
+export function leanIdeInstall(state) {
+  const c = (state?.commands ?? []).find((x) => x.ok && (x.desc === 'install the Antigravity IDE app' || (x.undo ?? []).some(IDE_ARG)));
+  const uninstall = c?.undo?.find(IDE_ARG);
+  return uninstall ? { record: c, uninstall } : null;
 }
 
 // The Cursor IDE app, only when the app is missing. Unpinned like the Antigravity app: the package manager's current version (#375).

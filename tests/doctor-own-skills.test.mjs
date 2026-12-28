@@ -1,4 +1,5 @@
 // --doctor: identical skill copies lean-agents installed itself are reported as ok, not note (#368).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

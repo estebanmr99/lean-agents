@@ -1,4 +1,5 @@
 // Regression tests for #718: doctor and install false positives (VS Code Insiders, Warp/Orca owner).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

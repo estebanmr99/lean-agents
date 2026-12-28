@@ -1,5 +1,6 @@
 // Session 45: every command in the "Detect what is installed" table of docs/manual-install.md runs read-only
 // (the lean-update skill runs exactly these), and the documented backup snippet copies then removes. Temp HOME, stub CLIs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,7 +27,7 @@ test('every detection command runs read-only in a temp HOME', { skip: process.pl
   assert.ok(rows.length >= 8, 'table found');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-bin-'));
-  for (const name of ['claude', 'opencode', 'rtk', 'uvx', 'npm']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\necho stub 1.0.0\n', { mode: 0o755 });
+  for (const name of ['claude', 'opencode', 'rtk', 'uvx', 'npm', 'playwright-cli']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\necho stub 1.0.0\n', { mode: 0o755 });
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { serena: { args: ['--from', 'git+x'] }, playwright: { args: ['@playwright/mcp@0.0.83'] } } }));
   fs.mkdirSync(path.join(home, '.agents'));
   fs.writeFileSync(path.join(home, '.agents', '.skill-lock.json'), JSON.stringify({ version: 3, skills: { caveman: { source: 'a/b', ref: 'v1.0.0' } } }));

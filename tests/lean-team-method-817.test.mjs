@@ -1,4 +1,5 @@
 // #817: the lean-team skill and the review agent carry the method's key rules, in every installed copy.
+import './helpers/temp-cleanup.mjs';
 import './stub-orca.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,7 +66,7 @@ test('the review agent ships the method rules to all 5 adapters', () => {
 
 test('the lean-team skill source carries the same rules', () => {
   const text = fs.readFileSync(path.join(ROOT, 'skills', 'lean-team', 'SKILL.md'), 'utf8');
-  assert.match(text, /^---\nname: lean-team\ndescription: .+\n---\n/, 'front matter the skill loaders read');
+  assert.match(text, /^---\nname: lean-team\ndescription: .+\nmetadata:\n(?:  [^\n]+\n)+---\n/, 'front matter the skill loaders read');
   for (const [name, re] of PHRASES) assert.match(text, re, `skill mentions ${name}`);
   for (const [name, re] of SKILL_ONLY) assert.match(text, re, `skill mentions ${name}`);
   // #817 moved the method to host subagents first; Orca is opt-in only.

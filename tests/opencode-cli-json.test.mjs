@@ -1,6 +1,7 @@
 // #558 & #591: OpenCode 2's TUI config is cli.json once it exists; tui.json is then stale.
 // A hand-made #123 meter is dead there, and doctor names 1.x-shaped local plugins without printing their contents.
 // Temp HOMEs and --no-exec; no real OpenCode runs here.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

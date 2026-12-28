@@ -2,7 +2,7 @@
 // Rules live once in AGENTS.md; the Copilot and Cursor files only point to it.
 import path from 'node:path';
 import { OWNED_MARK, sha } from './fsops.mjs';
-import { loadCore, renderRules, loadProfile } from './render.mjs';
+import { loadCore, renderRules, loadProfile, usePortableServers } from './render.mjs';
 import { renderCopilotAgent, vscodeServers, copilotHarnessServers } from './adapters/vscode-copilot.mjs';
 import { cursorServers, renderCursorAgent } from './adapters/cursor.mjs';
 
@@ -14,7 +14,7 @@ export function projectStateDir(home, dir) {
 }
 
 export function projectPlan(root, dir, o) {
-  const core = loadCore(root);
+  const core = usePortableServers(loadCore(root));
   const profile = loadProfile(root, 'github-copilot');
   const actions = [
     { kind: 'block', path: path.join(dir, 'AGENTS.md'), body: renderRules(root, o) },

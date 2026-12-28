@@ -1,4 +1,5 @@
 // Focused checks for the restored OpenCode 2 adapters and doctor rows.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

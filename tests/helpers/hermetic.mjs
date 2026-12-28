@@ -2,6 +2,7 @@
 // a temp `node` that runs this process's own binary, and a temp HOME, npm prefix, npm cache and NVM_DIR. No host Node folder,
 // no host PATH and no host npm prefix, so a step that skips its plan cannot write into the developer's real Node install.
 // `extra` merges last, and its PATH goes in front of the hermetic PATH.
+import './temp-cleanup.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -41,6 +42,9 @@ export function hermeticEnv(root, extra = {}) {
     NPM_CONFIG_PREFIX: path.join(dir, 'npm-global'),
     npm_config_prefix: path.join(dir, 'npm-global'),
     npm_config_cache: path.join(dir, 'npm-cache'),
+    // No agent counts as open unless a test names its process (scripts/lean.mjs, open agents during --update).
+    LEAN_AGENTS_TEST: '1',
+    LEAN_OPEN_PROCESSES: '',
     ...(WIN ? Object.fromEntries(winKeep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : {}),
   };
   fs.mkdirSync(env.TMPDIR, { recursive: true });

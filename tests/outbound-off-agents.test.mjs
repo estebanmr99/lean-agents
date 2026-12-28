@@ -1,4 +1,5 @@
 // #748: every agent file a client reads must lose its web tools when outbound calls are off (temp HOME only).
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

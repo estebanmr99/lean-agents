@@ -1,5 +1,6 @@
 // #839: an owned tool's reinstall over its own older copy carries `replaces` (the record it replaces); a stale `replaces`
 // must never delete the record of a copy still on disk.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

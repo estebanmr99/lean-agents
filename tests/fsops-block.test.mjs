@@ -1,4 +1,5 @@
 // Marked blocks: id-named blocks share one shell rc file, and undo removes only its own.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

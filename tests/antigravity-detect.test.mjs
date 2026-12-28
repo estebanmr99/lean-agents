@@ -1,4 +1,5 @@
 // Antigravity: agy found outside PATH (#211) and user skills kept on undo (#148). Temp HOME, no real agy.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

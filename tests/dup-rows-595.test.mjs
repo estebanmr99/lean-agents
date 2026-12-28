@@ -1,5 +1,6 @@
 // #595: two tools editing one file must be one plan row (and one write), not two rows that overwrite each other.
 // Temp HOMEs, --no-exec.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

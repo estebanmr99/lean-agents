@@ -1,4 +1,5 @@
 // Antigravity IDE folders and the VS Code extension are detected by existence only (#216). Temp HOME, no real agy.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,39 +31,37 @@ function doctorRows(home, opts = {}) {
   try { doctor({ home, state: null, exec: false, json: true, run: () => ({ ok: true, out: '' }), ...opts }); } finally { process.stdout.write = write; }
   return JSON.parse(out).rows;
 }
-// Stubs the two system app paths so a host with the app installed cannot change the result.
-const noHostApp = { ...fs, existsSync: (p) => !/^\/Applications\/Antigravity( IDE)?\.app$/.test(p) && fs.existsSync(p) };
+// Only paths under the temp HOME exist, so a host App, IDE or admin file cannot change the result (#898).
+const noHostApp = (home) => ({ ...fs, existsSync: (p) => String(p).startsWith(home) && fs.existsSync(p) });
 const ide = (rows) => rows.find((r) => r.item === 'antigravity ide');
 const appRow = (rows) => rows.find((r) => r.item === 'antigravity app');
+const env = (home) => ({ LOCALAPPDATA: j(home, 'AppData', 'Local'), ProgramData: j(home, 'ProgramData') });
 
-test('doctor: no row without config; config alone is never ok (#466)', () => {
+test('doctor: no rows without config; agy config alone gives none, and is never ok (#466)', () => {
   const home = tmp();
-  assert.equal(ide(doctorRows(home)), undefined);
   fs.mkdirSync(j(home, '.gemini', 'antigravity-cli'), { recursive: true });
   for (const platform of ['darwin', 'win32', 'linux']) {
-    const row = ide(doctorRows(home, { platform, fsx: noHostApp, exec: true, run: () => ({ ok: false, failed: false, status: 0x8A150014 }) }));
-    assert.equal(row.status, 'note');
-    assert.doesNotMatch(row.detail, /antigravity-cli|config found/);
+    const rows = doctorRows(home, { platform, env: env(home), fsx: noHostApp(home), exec: true, run: () => ({ ok: false, failed: false, status: 0x8A150014 }) });
+    assert.equal(ide(rows), undefined, platform);
+    assert.equal(appRow(rows), undefined, platform);
   }
-  assert.match(ide(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).detail, /not installed/);
 });
 
-test('doctor: ok when the app is installed (macOS app folder, Windows winget)', () => {
+test('doctor: App ok when installed; IDE footprint is only a note (#898)', () => {
   const home = tmp();
   seed(home);
-  assert.equal(ide(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).status, 'note');
-  fs.mkdirSync(j(home, 'Applications', 'Antigravity IDE.app'), { recursive: true });
-  const row = ide(doctorRows(home, { platform: 'darwin', fsx: noHostApp }));
-  assert.equal(row.status, 'ok');
-  assert.match(row.detail, /antigravity-ide.*Google\.google-antigravity/);
-  // The IDE and the agent platform app are separate rows; the platform app is still missing here.
-  assert.equal(appRow(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).status, 'note');
+  const rows = () => doctorRows(home, { platform: 'darwin', env: env(home), fsx: noHostApp(home) });
+  assert.equal(appRow(rows()).status, 'note');
+  assert.match(appRow(rows()).detail, /config found: antigravity \(legacy\).*--antigravity-app/);
+  assert.equal(ide(rows()).status, 'note');
+  assert.match(ide(rows()).detail, /antigravity-ide.*Google\.google-antigravity.*no longer manages the IDE/);
   fs.mkdirSync(j(home, 'Applications', 'Antigravity.app'), { recursive: true });
-  assert.equal(appRow(doctorRows(home, { platform: 'darwin', fsx: noHostApp })).status, 'ok');
+  assert.equal(appRow(rows()).status, 'ok');
   const home2 = tmp();
   seed(home2);
-  assert.equal(ide(doctorRows(home2, { platform: 'win32', exec: true })).status, 'ok');
-  assert.equal(ide(doctorRows(home2, { platform: 'win32', exec: true, run: () => ({ ok: false, failed: true }) })).status, 'note');
+  const win = (run) => doctorRows(home2, { platform: 'win32', env: env(home2), fsx: noHostApp(home2), exec: true, run });
+  assert.equal(appRow(win(() => ({ ok: true, out: '' }))).status, 'ok');
+  assert.equal(appRow(win(() => ({ ok: false, failed: true }))).status, 'note');
 });
 
 test('doctor lists the Antigravity proxy and CA variables as set or not set, never values', () => {

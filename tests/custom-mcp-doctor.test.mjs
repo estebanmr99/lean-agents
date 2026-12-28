@@ -1,6 +1,7 @@
 // #730 fix round 1, blocker 4 (follow-on): once --update records a declared server on a file whose action was unchanged,
 // the doctor reads every recorded file. A state.json that also holds a folder (an Orca skill copy, #728) stopped it with
 // EISDIR before the team server's row. Temp home, no engine run.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,6 +1,13 @@
 ---
 name: setup-doctor
-description: Check a lean-agents install and propose exact fixes. Use when the user asks if lean-agents works, a tool seems missing, something stopped loading after an update, or before a fix or update.
+description: Check a lean-agents install and propose exact fixes. Use when the user asks if lean-agents works, a tool seems missing, a tool stopped loading after an update, or before a fix or update.
+metadata:
+  author: lean-agents
+  tags:
+    - lean-agents
+    - diagnostics
+    - troubleshooting
+    - doctor
 ---
 
 # setup-doctor

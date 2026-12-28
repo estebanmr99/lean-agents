@@ -1,5 +1,6 @@
 // VS Code's version comes from the install's package.json; `code --version` can start or hang the editor on Windows (#3, #10).
 // Also: VS Code and VS Code Insiders are detected as separate harnesses, each with its own row (#2). Temp dirs only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

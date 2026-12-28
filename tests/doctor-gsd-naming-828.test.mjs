@@ -1,5 +1,6 @@
 // The --doctor rows for GSD leftovers are visible machine output, so they use the name the tool goes by today:
 // `open-gsd-core`, from the npm package `@opengsd/gsd-core` (#828).
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // --update renames leftover 1.x MCP keys in an already-2.x config (#556). Temp HOME, no real binaries.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -74,13 +75,13 @@ test('--update renames each leftover 1.x key in mcp.servers, plans nothing again
 
 test('--update removes enabled:true from a seeded managed 2.x MCP entry', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'update-mcp-enabled-'));
-  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'playwright-mcp', '--lang', 'en']);
+  lean(home, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'serena', '--lang', 'en']);
   const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
   const conf = parse(fs.readFileSync(file, 'utf8'));
-  conf.mcp.servers.playwright.enabled = true;
+  conf.mcp.servers.serena.enabled = true;
   fs.writeFileSync(file, JSON.stringify(conf));
   lean(home, ['--update', '--yes', '--no-exec']);
-  const entry = parse(fs.readFileSync(file, 'utf8')).mcp.servers.playwright;
+  const entry = parse(fs.readFileSync(file, 'utf8')).mcp.servers.serena;
   assert.equal(entry.enabled, undefined);
   assert.ok(Array.isArray(entry.command) && entry.command.length, 'the managed command stays');
   fs.rmSync(home, { recursive: true, force: true });

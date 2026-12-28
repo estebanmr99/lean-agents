@@ -1,4 +1,5 @@
 // Docs audit (#748, 2.4.0): links, pins and tables in the docs stay true to the code.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -113,10 +114,12 @@ test('docs do not point at files removed in 2.0.0', () => {
   assert.deepEqual(hits, []);
 });
 
-test('browser-extension docs use the pinned Playwright MCP version', () => {
-  const version = JSON.parse(read('core/pins.json')).pins['playwright-mcp'].version;
-  const named = [...new Set([...read('docs/browser-extension.md').matchAll(/@playwright\/mcp@([\w.-]+)/g)].map((m) => m[1]))];
-  assert.deepEqual(named, [version]);
+// #923: the Playwright MCP pin is gone, so the doc names no @playwright/mcp version to install; it names the CLI attach.
+test('browser-extension docs name the Playwright CLI attach, not a Playwright MCP pin', () => {
+  const doc = read('docs/browser-extension.md');
+  assert.equal(JSON.parse(read('core/pins.json')).pins['playwright-mcp'], undefined);
+  assert.deepEqual([...doc.matchAll(/@playwright\/mcp@(\d[\w.-]*)/g)].map((m) => m[1]), []);
+  assert.match(doc, /playwright-cli attach --extension=chrome/);
 });
 
 test('privacy docs no longer list the removed agents', () => {

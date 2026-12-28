@@ -1,8 +1,8 @@
 # Signed-in browser for agents (Playwright Extension)
 
-Many pages sit behind single sign-on. The default `playwright` MCP server starts a fresh browser with no cookies, so it lands on a login page. Extension mode attaches to the Chrome or Edge you already use, with your sessions.
+Many pages sit behind single sign-on. The default `playwright` tool (the Playwright CLI + its `playwright-cli` skill) starts a fresh browser with no cookies, so it lands on a login page. Extension mode attaches to the Chrome or Edge you already use, with your sessions.
 
-Use it with OpenCode 2, VS Code Copilot and Cursor. Claude Code and Claude Desktop have their own route, Claude in Chrome, so lean-agents does not add this server for Claude Code.
+`--tools playwright-extension` installs the same pinned Playwright CLI + `playwright-cli` skill for Claude Code, Antigravity and OpenCode 2; the agent connects with `playwright-cli attach --extension=chrome`. VS Code Copilot and Cursor get nothing from this tool: since 2.9.0 lean-agents writes no Playwright MCP server (#923), and the plan prints a note for them.
 
 | | `playwright` (default) | `playwright-extension` (opt-in) |
 | --- | --- | --- |
@@ -15,23 +15,17 @@ Use it with OpenCode 2, VS Code Copilot and Cursor. Claude Code and Claude Deskt
 
 1. Run the installer with the tool, for example:
    `curl -fsSL https://github.com/estebanmr99/lean-agents/releases/latest/download/install.sh | bash -s -- --tools playwright-extension`
-   It adds `npx -y @playwright/mcp@0.0.87 --extension` as `playwright-extension` next to the headless entry.
+   It installs `@playwright/cli` at the version in `core/pins.json` and the `playwright-cli` skill for each of those agents.
 2. Install the **Playwright Extension** yourself from the Chrome Web Store:
    https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
    Browsers do not let a script install extensions without an admin policy, so the installer only prints the link.
-3. Keep Chrome open. When the agent first uses the browser, the extension asks you to approve the connection and pick a tab. This approval per session is the default and the safest choice.
+3. Keep Chrome open. When the agent runs `playwright-cli attach --extension=chrome`, the extension asks you to approve the connection and pick a tab. This approval per session is the default and the safest choice.
 
-`--uninstall` removes the MCP entry. Remove the extension from `chrome://extensions` yourself.
+`--uninstall` removes the CLI and skill lean-agents installed. Remove the extension from `chrome://extensions` yourself.
 
-## Claude Code when Claude in Chrome is blocked
+## Upgrading from 2.8 or earlier
 
-On machines where Claude in Chrome is blocked by policy, the Playwright Extension is the signed-in-browser route for Claude Code. Today, lean-agents' `--tools playwright-extension` does not register `playwright-extension` for Claude Code, so add it by hand using the version in `core/pins.json` (currently `0.0.87`):
-
-```sh
-claude mcp add --scope user playwright-extension -- npx -y @playwright/mcp@0.0.87 --extension
-```
-
-Then install the Playwright Extension from the Chrome Web Store above. Remove the server later with `claude mcp remove --scope user playwright-extension`.
+Earlier releases wrote a `playwright-extension` MCP server (`npx -y @playwright/mcp@<pin> --extension`) for OpenCode 2, VS Code Copilot and Cursor. `--update` removes that entry while it still holds what lean-agents wrote; an entry you changed stays and is reported. `--uninstall` does the same.
 
 ## Optional: skip the approval with a token
 

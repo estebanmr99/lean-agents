@@ -77,7 +77,7 @@ Separate from the install-time commands above: code the agents download every ti
 
 | Fetch | Pin key in `core/pins.json` | Not pinned |
 | --- | --- | --- |
-| `npx -y @playwright/mcp@<pin>` (also `--extension`) | `playwright-mcp` | |
+| `npx -y @playwright/mcp@<pin>` (also `--extension`): removed in 2.9.0 (#923); lean no longer fetches it, `--update` only removes the entries 2.6-2.8 wrote | none (pin removed) | |
 | `npm install -g @playwright/cli@<pin>` and `npx -y skills@<pin> add microsoft/playwright-cli#<sha> --skill playwright-cli` (#777: the CLI + skill that replace the MCP server for Claude Code, OpenCode 2 and Antigravity; undone by `npm uninstall -g` and `skills remove`) | `playwright-cli` | the skill is pinned by 40-hex commit SHA (`core/pins.json`, checked by `scripts/verify-pins.mjs`); the npm package by version and integrity |
 | `npx -y context-mode@<pin>`, the Context Mode Claude plugin (tag and commit) | `context-mode`, `context-mode-plugin` | |
 | `npx -y codeburn@<pin>`, `@tarquinen/opencode-dcp@<pin>` (OpenCode 2 `plugins` entry in `opencode.jsonc`) | `codeburn`, `opencode-dcp` | |
@@ -91,6 +91,7 @@ Separate from the install-time commands above: code the agents download every ti
 | Agent CLIs from experimental `--install-harness`; CI-only harness CLIs | `claude-code`, `opencode-v2`, `antigravity-cli-win` | npm undo commands and Homebrew cask management are **VERIFY** |
 | jq, RTK, `gh` (brew, winget), `uv` | `jq`, `rtk`, `uv`, `gh` | latest from their source; the pin is a known-good version and a minimum, never forced (#182) |
 | Antigravity CLI cask (`brew install --cask antigravity-cli`) | `antigravity-cask` | Homebrew cannot pin or hash-check it (#147); the pin records the version checked, reported only |
+| Antigravity App cask (`brew install --cask antigravity`, opt-in `--antigravity-app`) | `antigravity-app-cask` | Same as the CLI cask: the current cask, reported only; never run on a managed machine or over an installed App (#898). Windows: winget `Google.Antigravity`, unpinned |
 
 A green `ci-latest` run opens one pin-bump PR when upstream ships a newer version; pins change only after you merge it (`skills/update-models`, section "Tool versions").
 

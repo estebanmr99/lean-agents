@@ -5,10 +5,12 @@ import path from 'node:path';
 import { OWNED_MARK } from '../fsops.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { configHome, envDir } from '../system.mjs';
+import { CAVEMAN_SKILLS } from '../pins.mjs';
 import { winAppData } from '../trust.mjs';
-import { localServer, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
+import { localServer, localLegacy, mcpEdit, customMcpEdits } from './opencode-v2.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
 import { skillSource, skillsCli } from '../pins.mjs';
+import { skillCommand } from '../playwright-cli.mjs';
 
 const TOOLS = {
   'read-only': ['read', 'search'],
@@ -53,12 +55,12 @@ export function vscodeUserDirs(home) {
   return [...(!hasInsiders || fs.existsSync(path.dirname(stable)) ? [stable] : []), ...(hasInsiders ? [insiders] : [])];
 }
 
-// #777: `playwright` keeps the MCP server here (VS Code Chat is GUI-first); the opt-in `playwright-mcp` writes the same entry
-// when `playwright` is not selected.
+// #876: `playwright` is the CLI + skill here too (agent mode runs terminal commands and reads ~/.agents/skills). #923: lean writes
+// no Playwright MCP server, in a `--project` repo file either.
 export function vscodeServers(core, tools) {
-  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => tools.includes(t) || (t === 'playwright' && tools.includes('playwright-mcp'))).map((name) => {
+  return ['serena', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
     // #840: the edit is recorded with its tool, so --remove-tools can take this server out on its own.
-    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, core.mcp[name].legacy, false, core, name === 'playwright' ? 'playwright-mcp' : name);
+    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, localLegacy(core, name), false, core, name);
   });
 }
 
@@ -118,11 +120,14 @@ export function vscodeCopilotAdapter({ home, core, profile, opts, rules, adhdCom
     actions.push({ kind: 'file', path: path.join(dir, 'agents', `${agent.name}.agent.md`), content: renderCopilotAgent(agent, profile, opts.network.outbound !== 'off') });
   }
   if (tools.includes('caveman')) {
-    commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), ['caveman', 'caveman-compress', 'caveman-stats']));
+    commands.push(skills('caveman', 'Caveman skills for VS Code Copilot', skillSource('caveman'), CAVEMAN_SKILLS));
   }
   if (tools.includes('i-have-adhd')) {
     commands.push(skills('i-have-adhd', 'i-have-adhd skill for VS Code Copilot', skillSource('i-have-adhd'), ['i-have-adhd']), adhdCommand);
   }
+  // #876: the pinned playwright-cli skill, as for the terminal agents (the CLI itself is planned once in lean.mjs).
+  const pw = tools.includes('playwright') ? skillCommand({ agent: 'vscode-copilot', home, prior: opts.prior ?? [] }) : null;
+  if (pw) commands.push(pw);
   for (const user of vscodeUserDirs(home)) {
     const edits = [...vscodeServers(core, tools), ...vscodeCustomServers(opts.customMcp)];
     // `customMcp`: the team servers this install declared, recorded in state.json for --doctor.

@@ -1,4 +1,5 @@
 // Tests for the parallel sessions helper in throwaway git repos. No agent binary and no real HOME are used.
+import './helpers/temp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

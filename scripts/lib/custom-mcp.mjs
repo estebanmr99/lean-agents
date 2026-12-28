@@ -7,15 +7,17 @@ import { parse, parseTree, printParseErrorCode } from 'jsonc-parser';
 import { configHome } from './system.mjs';
 import { SKILLS_AGENT } from './lean-team.mjs';
 import { skillsCli } from './pins.mjs';
+import { RETIRED_MCP } from './remove-edits.mjs';
 
 export const customMcpFile = (home) => path.join(configHome(home), 'lean-agents', 'custom.json');
 // Names lean-agents owns itself; taking one would collide with a managed entry in every client.
-// Same core/mcp.json the doctor reads, so the two lists cannot drift.
-export const BUILTIN_MCP_NAMES = Object.keys(JSON.parse(fs.readFileSync(new URL('../../core/mcp.json', import.meta.url), 'utf8')).servers);
+// Same core/mcp.json the doctor reads, so the two lists cannot drift. #923: the retired Playwright names stay taken: --update
+// and --uninstall still treat an entry under them as one an earlier release wrote.
+export const BUILTIN_MCP_NAMES = [...Object.keys(JSON.parse(fs.readFileSync(new URL('../../core/mcp.json', import.meta.url), 'utf8')).servers), ...RETIRED_MCP];
 // The skills lean-agents installs itself (grep `--skill` in scripts/lib); a custom skill under one of these would be
 // removed by its own undo. lean-update and setup-doctor ship in every install, lean-team with its tool, caveman and
 // i-have-adhd with tools, and terminals.mjs lays down the Orca ones.
-export const BUILTIN_SKILL_NAMES = ['lean-team', 'lean-update', 'setup-doctor', 'clean-slate', 'caveman', 'caveman-compress', 'caveman-stats', 'i-have-adhd', 'orca-cli', 'orchestration', 'orca-computer-use'];
+export const BUILTIN_SKILL_NAMES = ['lean-team', 'lean-update', 'setup-doctor', 'clean-slate', 'caveman', 'caveman-compress', 'caveman-stats', 'ultracave', 'megacave', 'i-have-adhd', 'orca-cli', 'orchestration', 'orca-computer-use'];
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // `skills add` ignores a trailing @tag but honors #ref (scripts/lib/pins.mjs), so a custom skill must name one.

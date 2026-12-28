@@ -1,4 +1,5 @@
 // --doctor: the Node behind each registered MCP command of a pinned tool, and duplicate skills. Temp HOME, injected env/platform/fs.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,7 +39,6 @@ const OS = {
     symlink24: { command: '/h/.nvm/alias/n24/bin/node', args: ['/x/node_modules/context-mode/cli.mjs', 'server', '--agent', 'claude-code'] },
     npxAbsolute: { command: `${POSIX}/v24.15.0/bin/npx`, args: ['-y', 'context-mode@2.1.4', 'server', '--agent', 'claude-code'] },
     npxAbsoluteNode: '22.20.0',
-    playwrightSymlink: { command: '/h/.nvm/current/bin/npx', args: ['-y', '@playwright/mcp@0.0.83'] },
   },
   win32: {
     platform: 'win32',
@@ -50,7 +50,6 @@ const OS = {
     symlink24: null,
     npxAbsolute: { command: `${WIN}\\v24.15.0\\npx.cmd`, args: ['-y', 'context-mode@2.1.4', 'server', '--agent', 'claude-code'] },
     npxAbsoluteNode: '24.15.0',
-    playwrightSymlink: { command: 'C:\\nodejs\\npx.cmd', args: ['-y', '@playwright/mcp@0.0.83'] },
   },
 };
 
@@ -86,11 +85,6 @@ for (const [name, c] of Object.entries(OS)) {
     assert.equal(r.nodes[0].style, 'npx-absolute');
     assert.equal(r.nodes[0].nodeVersion, c.npxAbsoluteNode);
     assert.equal(r.nodes[0].status, c.npxAbsoluteNode === '24.15.0' ? 'ok' : 'error');
-  });
-  test(`${name}: a symlink Node is fine for a tool that needs only Node 18`, () => {
-    const r = check({ playwright: c.playwrightSymlink });
-    assert.equal(r.nodes[0].status, 'ok');
-    assert.match(row(r, 'playwright').detail, /follows nvm use or PATH/);
   });
   test(`${name}: servers of your own are not listed`, () => {
     const r = check({ mine: { command: 'my-own-ctx', args: [] } });

@@ -1,5 +1,6 @@
 // #839 fix round 3: the planner never claims a copy lean-agents did not install, and never reinstalls one it did while its pin
 // holds. Every run is a --dry-run (exec on, so prerequisite steps are planned) in a temp HOME, with stubs on PATH only.
+import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -63,14 +64,19 @@ test('a copy lean-agents installed, still at its pin, is not installed or undone
   assert.doesNotMatch(calls, /(brew|npm) (install|uninstall)/, calls);
 });
 
-// Only the owned tools are compared with their pin: uvx's own version is not Serena's.
+// Only the owned tools are compared with their pin: uvx's own version is not Serena's (#919: Serena's own binary is).
 test('--doctor compares only rtk and context-mode with their pins, never uvx with Serena', { skip: WIN && 'POSIX stubs' }, () => {
   const home = tmp('lean-839-planner-');
   const bin = stubs(['uvx'], '0.1.0');
   assert.equal(run(home, bin, ['--no-exec', '--agents', 'claude', '--tools', 'serena', '--no-gh', '--no-bun', '--profile', 'none']).status, 0);
+  // #919: Serena's row reads lean's uv tool copy (~/.local/bin/serena) against the pin; uvx (0.1.0 here) has no row.
+  const serena = path.join(home, '.local', 'bin', 'serena');
+  fs.mkdirSync(path.dirname(serena), { recursive: true });
+  fs.writeFileSync(serena, `#!/bin/sh\necho "serena ${PINS.serena.version.replace(/^v/, '')}"\n`, { mode: 0o755 });
   const r = run(home, bin, ['--doctor', '--json', '--no-mcp']);
   const rows = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))).rows;
-  const uvx = rows.find((x) => x.item === 'uvx on PATH');
-  assert.ok(uvx, JSON.stringify(rows.map((x) => x.item)));
-  assert.equal(uvx.status, 'ok', JSON.stringify(uvx));
+  assert.equal(rows.find((x) => x.item === 'uvx on PATH'), undefined, JSON.stringify(rows.map((x) => x.item)));
+  const row = rows.find((x) => x.item === 'serena (uv tool)');
+  assert.ok(row, JSON.stringify(rows.map((x) => x.item)));
+  assert.equal(row.status, 'ok', JSON.stringify(row));
 });

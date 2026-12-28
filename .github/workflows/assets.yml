@@ -10,10 +10,19 @@ on:
 permissions:
   contents: read
 
+# #769: a newer push to the same PR replaces an older render instead of queueing next to it.
+concurrency:
+  group: demo-gifs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   render:
     name: demo-gifs
-    runs-on: macos-latest
+    # #769: on #768 the render never started. GitHub gave up after 15 minutes with "The job was not acquired by Runner of
+    # type hosted even after multiple attempts" and a notice that macOS arm64 runners are short on capacity. The tapes need
+    # macOS output, not arm64, so the repository variable DEMO_GIFS_RUNNER can name the free x64 macOS runner label from
+    # the actions/runner-images table; unset, the job stays on macos-latest.
+    runs-on: ${{ vars.DEMO_GIFS_RUNNER || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
