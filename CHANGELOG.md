@@ -4,18 +4,29 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-## [2.9.0] - 2026-12-25
+## [2.9.0] - 2026-12-28
 
 ### Added
+- `--antigravity-app` (opt-in, with Antigravity) installs the Antigravity App when missing: `brew install --cask antigravity` on macOS (pinned `antigravity-app-cask` 2.43.1, reported, not forced), `winget install --id Google.Antigravity -e --scope user` on Windows, a download link on Linux; `install.ps1 -AntigravityApp` passes it (#898)
+- A managed machine (admin-owned `admin_settings.json` present) or an App already installed is never installed over: the run says so and `--doctor` shows the App as ok; the file is checked for existence only (#898)
 - `--update` run while Claude Code, Antigravity or Cursor is open (for example from the `lean-update` skill inside one of them) applies everything else and keeps that agent's steps pending; `--update --finish` runs them once it is closed, and `--doctor` names what to close. An OpenCode open in another window now defers its steps the same way instead of refusing the whole run; Claude Code, Antigravity and Cursor steps wait only on Windows, where a running program's files are locked (#915)
 - After an `--update` leaves steps for an open agent, a background check runs `--update --finish` once those agents are closed (it gives up after 24 h; `--doctor` shows how it went; `--no-finisher` skips it). It only ever runs `--update --finish`; `--uninstall` stops it, a reused pid is not taken for it, and a finish that changes nothing is retried only when an agent opens or closes or after a growing backoff from 10 min (#916)
 
 ### Changed
 - Trim `lean-team`, `lean-update`, `setup-doctor`, and `clean-slate` skill descriptions to 200 characters or fewer, add `metadata` (`author` and `tags`), tighten `lean-update` and `setup-doctor` trigger wording, and add failure/recovery guidance to `clean-slate` (#874)
-- `--tools playwright` installs the pinned Playwright CLI and `playwright-cli` skill for VS Code Copilot and Cursor too, and writes no Playwright MCP server for them; `--tools playwright-mcp` still writes it. `--update` removes the server an earlier release wrote while it is unchanged and keeps one you changed. `--project` repo files keep the server, because a repo run starts no commands (#876)
+- `--tools playwright` installs the pinned Playwright CLI and `playwright-cli` skill for VS Code Copilot and Cursor too, and writes no Playwright MCP server for them (#876)
 - CI: a docs-only pull request to `main` skips the real-macOS and real-Windows jobs; any change outside `docs/`, `changes/` and the top-level `*.md` files (so code, tests, `package.json` and the release PR) and the `ci:full` label still run them (#894)
+- BREAKING: the Antigravity IDE is no longer offered. `--antigravity-ide` is accepted but installs nothing and points to `--antigravity-app`; the `agy` CLI is unchanged (#898)
+- `--update` offers to uninstall an Antigravity IDE that lean-agents installed earlier (its `state.json` record), only on your yes; `--yes` only prints the command, and an IDE you installed is never touched. `--doctor` shows a present IDE only as a note (#898)
 - Serena runs from one pinned `uv tool install` (`~/.local/bin/serena`) instead of `uvx` in every session, and starts with no project: its language servers start when the agent calls `activate_project`, which the rules now ask for once per session. Measured on Windows with a temp HOME, one session went from ~333 MB to 89 MB private memory. `--update` moves the uvx entries lean wrote (2.7 and 2.8) in Claude Code, OpenCode 2, Antigravity, VS Code and Cursor and keeps one you changed; `--uninstall` runs `uv tool uninstall serena-agent` only for a copy lean installed; a team repository (`--project`) keeps the uvx launch (#919)
 - `--doctor` reads `serena --version` against the pin instead of the uvx version, and notes how many Serena servers run and their memory (#919)
+- Playwright is the Playwright CLI + `playwright-cli` skill only: the `playwright-mcp` tool, its `@playwright/mcp` pin and every Playwright MCP server entry are gone, `--project` repo files included; `--tools playwright-mcp` stops and points to `--tools playwright` (#923)
+- `--update` undoes a saved `playwright-mcp` without asking and removes the `playwright` and `playwright-extension` MCP entries earlier releases wrote, while they still hold lean's value; an entry you changed stays and is reported, and Claude Code's server is removed only while `claude mcp get` shows lean's launch (#923)
+- `playwright-extension` installs the Playwright CLI + skill (`playwright-cli attach --extension=chrome`) for OpenCode 2 too; VS Code Copilot and Cursor get no extension tool, and the plan prints a note (#923)
+- `--project` repo files set up by 2.8 keep their `playwright` / `playwright-extension` MCP servers: lean no longer writes or migrates Playwright entries in repo files; `--project <repo> --uninstall` still removes the ones lean recorded, or remove them by hand (#923)
+
+### Docs
+- README (EN, ES) and `docs/compatibility.md`: the App's install ids, managed-machine file paths, and the shared `~/.gemini/config` folders the App and `agy` read, skills included (#898)
 
 ### Fixed
 - The demo GIF render can leave the short macOS arm64 runner pool: the `DEMO_GIFS_RUNNER` repository variable picks its runner (default `macos-latest`), and a newer push replaces an older render (#769)

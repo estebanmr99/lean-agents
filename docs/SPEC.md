@@ -22,7 +22,7 @@ Repeat the same prompt for each session. Each session must leave the repository 
 ## 0. Current state (read first)
 
 - Installer architecture: thin bootstraps (`install.sh`, `install.ps1`) that hand over to the Node engine `scripts/lean.mjs`. Adapters live in `scripts/lib/adapters/`; tool prerequisites in `scripts/lib/system.mjs`; doctor in `scripts/lib/doctor.mjs`. The folders `agents/` and `tools/` hold documentation only. Where later sections mention `render.mjs`, `doctor.sh` or `tools/<tool>/install.sh`, the engine replaces them.
-- Supported today (since v2.0.0): **macOS and Windows only** (Linux is not supported since 2.0.0) and **OpenCode 2.x only** (OpenCode 1.x, 1.x→2.x migration, and GitHub Copilot CLI were removed in 2.0.0). Tier 1: Claude Code, OpenCode 2.x; Tier 2: Antigravity (CLI & IDE), VS Code Copilot, Cursor.
+- Supported today (since v2.0.0): **macOS and Windows only** (Linux is not supported since 2.0.0) and **OpenCode 2.x only** (OpenCode 1.x, 1.x→2.x migration, and GitHub Copilot CLI were removed in 2.0.0). Tier 1: Claude Code, OpenCode 2.x; Tier 2: Antigravity (CLI & App), VS Code Copilot, Cursor.
 - Antigravity (`agy` 1.4.12) facts: see the per-agent tables at the top of `docs/compatibility.md` and the Antigravity CLI 1.4.12 rows in its Verification log. Does not prove model choice or Antigravity rule and skill loading without a login.
 - Negative checks in test scripts must not start with `! `: `set -e` ignores that. Use `refute` or `if`.
 - OpenCode 1.x was removed in 2.0.0 (#663); lean-agents configures OpenCode 2.x only (see `CHANGELOG.md`). DCP, Ponytail, i-have-adhd, Codeburn and the Orca/Warp app installers, also pruned in #663, are restored as opt-in tools (DCP on OpenCode 2 only).
@@ -33,7 +33,7 @@ Repeat the same prompt for each session. Each session must leave the repository 
 - Commits are authored by the owner (`git config user.name/user.email` set to their GitHub no-reply address) with a `Co-Authored-By` trailer for the agent.
 - Since session 6: Node.js 22.20+ (20.12+ before 0.6.0) and one more dependency, `@clack/prompts` (menus only on a real terminal). Network choices live in `scripts/lib/network.mjs` (`options.network` in `state.json`, `privacy` derived from it, so adapters can still read `opts.privacy`); undocumented settings in `scripts/lib/unverified.mjs` are never configured, only saved as user notes under `~/.config/lean-agents/notes/`.
 - Session 7 (2026-11-03): adapters `vscode-copilot` and `cursor`, `--project <dir>` team mode. Cursor user rules have no file (settings UI only). The VS Code user `mcp.json` path was proven by `code --add-mcp` in historical pre-2.0.0 `real-vscode` (macOS, Linux); Copilot Chat ships built into VS Code; Cursor skills land in `~/.agents/skills`.
-- Latest release: **2.7.0** (2026-12-11, Session 840, see `CHANGELOG.md`): Playwright as the pinned CLI + skill (MCP opt-in as `playwright-mcp`, safe migration from 2.6.0), signed-in browser for Claude Code and Antigravity through `playwright-cli attach`, lean-owned `rtk` and `context-mode`, the `clean-slate` skill with `--doctor --json` ownership, per-agent skill and MCP removal fixes.
+- Latest release: **2.9.0** (2026-12-28, Session 891, see `CHANGELOG.md`): Playwright is the CLI + skill only (the MCP options are gone, `playwright-extension` is CLI-only for Claude Code, Antigravity and OpenCode 2), the Antigravity App replaces the IDE (`--antigravity-app`, `agy` unchanged), `--update` waits on open agents and a background check finishes it, Serena from one `uv tool install`. Earlier: **2.8.0** (2026-12-15, Session 868): hermetic test runs, harness pins next to an organization's system install, Serena without its dashboard.
 - Private terms are blocked by `scripts/check-private.sh` using the `PRIVATE_DENYLIST` repository secret in CI and a gitignored `.private-denylist` locally.
 
 ## 1. Product
@@ -176,7 +176,7 @@ When piped, the script clones (or downloads a release tarball of) the repo to `~
 | Tier | Contents | Default |
 | --- | --- | --- |
 | Minimal | Global rules (`core/AGENTS.md`), tiered subagents, compaction settings, output limits (`BASH_MAX_OUTPUT_LENGTH=15000`), RTK, Context Mode | Always |
-| Optional tools | Serena MCP, Playwright MCP, Copilot usage (OpenCode 2), DCP (OpenCode 2), Caveman, Codeburn; experimental: Ponytail, i-have-adhd | Asked one by one; `--all-tools` selects all but the experimental ones and `playwright-extension` |
+| Optional tools | Serena MCP, Playwright CLI + skill, Copilot usage (OpenCode 2), DCP (OpenCode 2), Caveman, Codeburn; experimental: Ponytail, i-have-adhd | Asked one by one; `--all-tools` selects all but the experimental ones and `playwright-extension` |
 | Experimental: EGM | Pinned Claude EGM plugin (`scripts/lib/egm.mjs`); Antigravity EGM stays manual | Off; opt in with `--tools egm` |
 | Harness tracking + experimental `--install-harness` | Tracking always records detected harness versions, paths, sources and ownership; `--install-harness` installs only missing harnesses | Tracking on; installs off, opt in with `--install-harness` |
 | lean-team | Shared `lean-team` skill and reversible role roster | Not experimental: part of `--all-tools`; or `--tools lean-team` |
@@ -264,7 +264,6 @@ Targets (macOS `~`, Windows `%USERPROFILE%`):
 
 ```bash
 claude mcp add --scope user serena -- uvx -p 3.13 --from git+https://github.com/oraios/serena serena start-mcp-server --context claude-code --project-from-cwd
-claude mcp add --scope user playwright -- npx -y @playwright/mcp@latest
 ```
 
   Serena: disable the web dashboard auto-open (`web_dashboard_open_on_launch: false` in `~/.serena/serena_config.yml`, **VERIFY**). Add `.serena/` to the global git ignore (`git config --global core.excludesFile`, default `~/.config/git/ignore`).
@@ -287,8 +286,7 @@ Installer: `curl -fsSL https://opencode.ai/v2/install | bash` (Windows: from Git
   "mcp": {
     "servers": {
       "context-mode": { "type": "local", "command": ["npx", "-y", "context-mode"] },
-      "serena": { "type": "local", "command": ["uvx", "-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "ide", "--project-from-cwd"] },
-      "playwright": { "type": "local", "command": ["npx", "-y", "@playwright/mcp@latest"] }
+      "serena": { "type": "local", "command": ["uvx", "-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "ide", "--project-from-cwd"] }
     }
   },
   "agent": { /* rendered from core/agents + profile, see below */ }
@@ -305,7 +303,7 @@ Installer: `curl -fsSL https://opencode.ai/v2/install | bash` (Windows: from Git
 
 ### 6.5 Antigravity CLI adapter (`agents/antigravity/`) — VERIFY ALL
 
-Same approach: research the current CLI (binary name, global rules location, workflows, MCP config file). Map rules -> global rules file, MCP -> Serena, Playwright, Context Mode; subagents only if supported. Mark everything else "not supported" honestly.
+Same approach: research the current CLI (binary name, global rules location, workflows, MCP config file). Map rules -> global rules file, MCP -> Serena, Context Mode; skills -> Playwright CLI skill; subagents only if supported. Mark everything else "not supported" honestly.
 
 ### 6.7 Later candidates
 
@@ -323,7 +321,7 @@ Each recipe: `README.md` (what, why, upstream, license, per-agent wiring, remove
 | Context Mode | github.com/mksglu/context-mode | `npm install -g context-mode` | same | Claude plugin, OC v2/VS Code Copilot MCP | Minimal |
 | Bun (optional speed-up for Context Mode) | bun.sh | `brew install oven-sh/bun/bun` | `winget install Oven-sh.Bun` | — | Optional |
 | Serena | github.com/oraios/serena | needs `uv` (`brew install uv`) | `winget install astral-sh.uv` | MCP everywhere | Optional |
-| Playwright MCP | github.com/microsoft/playwright-mcp | npx | npx | MCP everywhere | Optional |
+| Playwright CLI | github.com/microsoft/playwright-cli | `npm install -g @playwright/cli` + `playwright-cli` skill | same | Skills (no MCP server since 2.9.0) | Optional |
 | Ponytail | github.com/DietrichGebert/ponytail | plugin per agent | same | Claude, OC v2 | Optional |
 | Caveman | github.com/juliusbrussee/caveman | `npx skills add juliusbrussee/caveman -a <agent> -g` (skills: caveman, caveman-compress, caveman-stats, ultracave, megacave) | same | Skills | Optional |
 | i-have-adhd | github.com/ayghri/i-have-adhd | plugin (Claude), vendor + loader (OpenCode) | same | Claude, OC | Optional |
@@ -336,7 +334,7 @@ For `npx` tools, pin a version in the recipe once verified, and document how to 
 
 ## 8. MCP servers (`core/mcp.json`)
 
-Neutral list rendered per agent: `serena`, `playwright`, `context-mode` (MCP only where the plugin route is not available). A clearly marked comment in docs explains how to add company MCP servers locally without committing them. Keep the list short: every MCP server costs context tokens on every turn.
+Neutral list rendered per agent: `serena`, `context-mode` (MCP only where the plugin route is not available). A clearly marked comment in docs explains how to add company MCP servers locally without committing them. Keep the list short: every MCP server costs context tokens on every turn.
 
 ## 9. Models that stay current
 
@@ -424,7 +422,7 @@ Mark each `[x]` when merged.
 - [x] **Session 6 — Enterprise and team basics** (PR #11). Proxy passed to every command and shown redacted, network presets (`--network`, per-category flags, saved in `state.json`), `gh` prerequisite, interactive menus with `@clack/prompts`, notes or default for undocumented settings, `docs/SECURITY-REVIEW.md`, real proxy and pty CI jobs. Open: Antigravity telemetry and auto-update, Serena config path, winget persistent proxy, download hosts, DCP telemetry and Windows arrow-key menus stay VERIFY.
 - [x] **Session 7 — VS Code Copilot, Cursor, team repos, Claude through Copilot** (PR #10). Adapters `vscode-copilot` (user rules, agents, MCP, skills, strict settings) and `cursor` (agents, MCP, RTK hook, skills), `--project <dir>` team mode with state outside the repo, `docs/claude-with-copilot.md` (removed in 2.0.0; partner agent only, token proxies not supported), `--home` kept inside the temp dir on Windows, real Cursor CLI and VS Code CLI CI jobs. Open: VS Code user `mcp.json` path on Windows, `.agent.md` `model` format, VS Code reading Copilot CLI hooks, Cursor CLI reading `~/.cursor/agents`, Context Mode hooks for Cursor and VS Code, Claude agent plans, policy labels and minimum VS Code version stay VERIFY.
 - [x] **Session 8 — Terminals: Warp, Orca, or neither.** Integrations for users who already have the terminal (`--terminal`, detected and preselected), apps never installed, CI `real-terminals`. Open: Orca hooks on/off from lean-agents, Orca OpenCode plugin, Warp minimum version and no-op outside Warp, app paths on Windows stay **VERIFY**.
-- [ ] **Session 9 — Showcase.** Logo, GIF per use case, who it is for. — deferred (paused after 2.1.0)
+- [ ] **Session 9 — Showcase.** Logo, GIF per use case, who it is for. — dropped 2026-12-28 (roadmap reset; open ideas live as issues)
 - [x] **Session 10 — Parallel agent sessions.** Coordinator plus one worker per task in its own git worktree, prompt files, status, one-at-a-time merges; Orca when installed, plain git worktree otherwise. Starts after sessions 6 and 8 merge.
 - [x] **Session 11 — Antigravity full setup.** CLI on Windows (real `agy` in CI), CLI and app installed through verified brew and winget ids, vendor link otherwise. One adapter serves app and CLI; no `config.json` keys written (none documented). Bun (item 8) skipped: session 13 shipped it. Open: app loading, app MCP path, settings keys, CLI winget scope stay VERIFY.
 - [x] **Session 12 — Release readiness.** OpenCode + GitHub Copilot demo path, signed-in browser through the Playwright Extension, issue #6, Bun benchmark, Gemini CLI research, 0.5.0 release notes. No tag.
@@ -479,9 +477,9 @@ Mark each `[x]` when merged.
 - [x] **Release 1.4.0**. One command controls everything: `--remove-tools` (#573), in-session OpenCode deferral (#575), `/lean-update` command in OpenCode (#572 partial), security and doctor fixes (#523, #525, #526, #564, #630, #636), gates (#586, #587, #590); release PR #642. Proof `e2e-update` run 46123891719. Tagged 2026-11-28 on 661982e, npm 1.4.0 with provenance (run 46124631710).
 - [x] **Release 1.3.0** (planned as 1.2.6). Agent-driven update end to end (#546, #547, #548, #555, #556, #558, #561, #562), bench and release-train tooling (#431, #527, #518); 21 PRs plus release PR #584. Proof `e2e-update` run 46068437977. Tagged 2026-11-27 on 7948454, npm 1.3.0 with provenance (run 46070325017).
 - [x] **Release 1.2.2**. RTK on OpenCode 2 (PR #481), upgrade keeps servers and plugins (PR #482), DCP pin in tui.json (PR #483), release PR #484. Tagged 2026-11-26, npm 1.2.2 with provenance (run 45821165819).
-- [ ] **Code Mode proxy, PRs 2 to 5** (1.3.0; `tools/code-mode-proxy/` removed in 2.0.0). Issue #407. PR 1 (core) merged in #423 for 1.2.0. Core proxy in lean-agents first, separate project second. — deferred (paused after 2.1.0)
-- [ ] **Benchmark v2** (1.3.0). Issues #404, #430, #431. — deferred (paused after 2.1.0)
-- [ ] **Multi-CLI orchestration** (1.3.0). Issues #428, #436. — deferred (paused after 2.1.0)
+- [ ] **Code Mode proxy, PRs 2 to 5** (1.3.0; `tools/code-mode-proxy/` removed in 2.0.0). Issue #407. PR 1 (core) merged in #423 for 1.2.0. Core proxy in lean-agents first, separate project second. — dropped 2026-12-28 (roadmap reset; open ideas live as issues)
+- [ ] **Benchmark v2** (1.3.0). Issues #404, #430, #431. — dropped 2026-12-28 (roadmap reset; open ideas live as issues)
+- [ ] **Multi-CLI orchestration** (1.3.0). Issues #428, #436. — dropped 2026-12-28 (roadmap reset; open ideas live as issues)
 - [x] **Restore pruned tools** (branch `restore-tools`). DCP (OpenCode 2), Ponytail, i-have-adhd, Codeburn and `--install-terminal`, back from #663 as opt-in tools. Ponytail, i-have-adhd and `--install-terminal` are experimental (out of `--all-tools`). Real-binary steps restored: `tests/real-restored.sh`, `tests/real-terminals.sh`, `tests/real-dcp-v2.sh` (`real-macos`) and `tests/real-terminals.ps1` (`real-windows`), green in PR #697 CI. Folded into Session 527 (2.1.0).
 - [x] **Session 527 — 2.1.0 kit: restored tools, harness tracking, methodology, lean-team** (`session-527-kit`). Merged in PR #697, released as v2.1.0 on 2026-12-05.
 - [x] **Session 699 — 2.1.1 trial fixes** (`session-699-trial-fixes`). Issues #699, #700, #701 from the 2.1.0 Windows PC trial, plus review fixes. Merged in PR #702, released as v2.1.1 on 2026-12-05.
@@ -492,7 +490,8 @@ Mark each `[x]` when merged.
 - [x] **Session 754 — 2.5.0 backlog close-out** (`session-754-release`). Issues #728, #754–#759, #765, #769, #781, #782, #784, #792. Child PRs #771–#803 and #808; merged in PR #809, released as v2.5.0 on 2026-12-09. #730 moved to 2.6.0.
 - [x] **Session 811 — 2.6.0 custom MCP, skills and presentation** (`session-811-release`). Issues #730, #796, #805, #807, #812–#817. Child PRs #819–#833; merged in PR #834, released as v2.6.0 on 2026-12-09. #811 and #832 moved to 2.7.0.
 - [x] **Session 840 — 2.7.0 CLI + skill first, fixes** (`session-840-release`). Issues #494, #734, #777, #811, #821, #828, #832, #836, #837, #839, #840, #842, #843, #860. Child PRs #844–#864; merged in PR #866, released as v2.7.0 on 2026-12-11. #785, #830 and #846 moved to 2.8.0.
-- [ ] **2.8.0.** Issues #785, #830, #846, #863, #865.
+- [x] **Session 868 — 2.8.0 hermetic tests, harness pins, fixes** (`session-868-release`). Issues #846, #851, #868, #869, #870, #871, #872, #873, #877, #878, #879. Child PRs #880–#889; merged in PR #890, released as v2.8.0 on 2026-12-15. #785 moved to Research and #830 to the Backlog; #863 and #865 moved to 2.9.0.
+- [x] **Session 891 — 2.9.0 Playwright CLI only, Antigravity App, update waits on open agents** (`session-891-release`). Issues #769, #848, #863, #865, #874, #876, #891, #893–#901, #919, #923. Child PRs #902–#917, #921, #924, #925; merged in PR #922, released as v2.9.0 on 2026-12-28. Next: 2.10.0 (#780, #856, #875).
 - [x] **Codex CLI spike** (1.2.0). Issue #432, PR #445. Verdict go; adapter later.
 - [x] **Gemini CLI spike**: dropped. Issue #433, PR #448 closed: upstream made Gemini CLI enterprise-only (2026-06-18); Antigravity CLI covers individual accounts.
 
