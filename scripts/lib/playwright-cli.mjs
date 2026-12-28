@@ -1,7 +1,7 @@
 // #777: Playwright for terminal coding agents is the pinned `playwright-cli` binary plus the `playwright-cli` skill, not the MCP
-// server (spike #494 section 1, owner direction 2026-12-11). #876: VS Code Copilot and Cursor get the CLI + skill too; the MCP server
-// is the opt-in `playwright-mcp` tool for every agent (and `--project` repo files, which run no commands). `playwright-extension`
-// is the same CLI + skill for Claude Code and Antigravity (#843).
+// server (spike #494 section 1, owner direction 2026-12-11). #876: VS Code Copilot and Cursor get the CLI + skill too. #923 (2.9.0):
+// lean writes no Playwright MCP server anymore; `--update` takes out the entries earlier releases wrote (migratePlaywrightMcp).
+// `playwright-extension` is the same CLI + skill for EXT_AGENTS (#843).
 import fs from 'node:fs';
 import path from 'node:path';
 import { classifyToolEdits, revertToolEdits } from './fsops.mjs';
@@ -14,9 +14,10 @@ export const CLI_TOOL = 'playwright-cli';
 export const SKILL = 'playwright-cli';
 // The agents whose browser tool is the CLI + skill: every agent since #876.
 export const CLI_AGENTS = ['claude', 'opencode-v2', 'antigravity', 'vscode-copilot', 'cursor'];
-// #843: Claude Code and Antigravity reach the signed-in Chrome with the same CLI + skill (`playwright-cli attach --extension=chrome`).
+// #843: Claude Code and Antigravity reach the signed-in Chrome with the same CLI + skill (`playwright-cli attach --extension=chrome`);
+// #923: OpenCode too. VS Code Copilot and Cursor get no extension tool (a note says so).
 // The records carry `playwright` when it is selected, else `playwright-extension`, so each tool removes only what it installed.
-export const EXT_AGENTS = ['claude', 'antigravity'];
+export const EXT_AGENTS = ['claude', 'antigravity', 'opencode-v2'];
 export const cliTool = (tools, agents) => (tools.includes('playwright') ? 'playwright' : tools.includes('playwright-extension') && agents.some((a) => EXT_AGENTS.includes(a)) ? 'playwright-extension' : null);
 // #777: the npm package the CLI pin installs; --remove-tools uninstalls it by this name.
 export const PACKAGE = PINS[SKILL].source;
@@ -100,11 +101,11 @@ export const cliCommands = (agents, { present = false, prefix = null, tool = 'pl
   ? [{ tool, source: PACKAGE, bin: CLI_TOOL, desc: `install ${CLI_TOOL} ${PINS[SKILL].version}`, installed: true, run: [['npm', 'install', '-g', npmSpec(SKILL)]], ...(present ? {} : { undo: [['npm', 'uninstall', '-g', ...(prefix ? ['--prefix', prefix] : []), PACKAGE]] }) }]
   : []);
 
-// #777 migration, step 1: the `playwright` MCP entries an earlier release recorded in a JSON config, when they still hold
-// lean's value (fsops.editChanged, through classifyToolEdits). One the user changed stays and is reported. Never a user entry, and
-// never the `playwright-mcp` opt-in entry, which is tagged with its own tool. 2.6.0 recorded the edit without a `tool` tag, so its
-// owner is read from the path (remove-edits.mjs mcpEditOwner). State keeps no `agent` on a file record, so the caller names the
-// CLI agents' config files. #876 adds VS Code's user mcp.json (stable and Insiders), the Copilot harness mcp-config.json and
+// #777 migration, step 1: the Playwright MCP entries an earlier release recorded in a JSON config (#923: `playwright` and
+// `playwright-extension`, whichever tool wrote them), when they still hold lean's value (fsops.editChanged, through
+// classifyToolEdits). One the user changed stays and is reported; one lean never recorded is never matched. 2.6.0 recorded the
+// edit without a `tool` tag, so its owner is read from the path (remove-edits.mjs mcpEditOwner). State keeps no `agent` on a
+// file record, so the caller names the CLI agents' config files. #876 adds VS Code's user mcp.json (stable and Insiders), the Copilot harness mcp-config.json and
 // Cursor's user ~/.cursor/mcp.json, whose `playwright` entry 2.7/2.8 tagged `playwright-mcp`. A repo's .vscode/mcp.json,
 // .mcp.json or .cursor/mcp.json (`--project`) is never matched: it keeps the server.
 // VS Code's and Cursor's files move only when that agent is selected in this run, so an earlier agent's leftover stays as it was.

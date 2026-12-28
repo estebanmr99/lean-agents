@@ -12,7 +12,7 @@ import { parse } from 'jsonc-parser';
 import { plan, apply, undo, describe, tilde, homeRel, sha, digestPath, userHash, managedUserHash, writePrivate, writePrivateAtomic, privateDir, retireOwned, retireKeep, revertToolEdits, classifyToolEdits, unsafe, unsafeSkill, remapUndo, refreshUndo } from './lib/fsops.mjs';
 import { loadCore, renderRules, loadProfile, useToolNode, useUvTool } from './lib/render.mjs';
 import { serenaBin, serenaInstallStep, uvToolEnv } from './lib/serena.mjs';
-import { claudeAdapter } from './lib/adapters/claude.mjs';
+import { claudeAdapter, leanPlaywrightMcp } from './lib/adapters/claude.mjs';
 import { opencodeV2Adapter, copilotMeterEntries } from './lib/adapters/opencode-v2.mjs';
 import { antigravityAdapter } from './lib/adapters/antigravity.mjs';
 import { vscodeCopilotAdapter } from './lib/adapters/vscode-copilot.mjs';
@@ -54,18 +54,23 @@ const FIXED_PROFILE = { claude: 'claude-subscription', antigravity: 'antigravity
 const OPENCODE_PROFILES = ['github-copilot', 'none'];
 const AGENT_CLIS = { claude: 'claude', 'opencode-v2': 'opencode', cursor: 'cursor-agent', antigravity: 'agy' };
 const EXTENSION_NOTE = 'install the Playwright Extension yourself from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm . Each session asks you to approve the connection; optional auto-approve: docs/browser-extension.md';
-const ATTACH_NOTE = 'in Claude Code and Antigravity, `playwright-cli attach --extension=chrome` connects the CLI to it (#843)';
+const ATTACH_NOTE = 'in Claude Code, Antigravity and OpenCode, `playwright-cli attach --extension=chrome` connects the CLI to it (#843)';
+// #923: VS Code Copilot and Cursor get no extension tool from lean-agents (no Playwright MCP server since 2.9.0).
+const NO_EXT_NOTE = (agents) => `${agents.join(', ')}: playwright-extension adds nothing here (lean-agents writes no Playwright MCP server since 2.9.0); --tools playwright gives the Playwright CLI + skill`;
 
 const MINIMAL_TOOLS = ['rtk', 'context-mode'];
-const OPTIONAL_TOOLS = ['serena', 'playwright', 'playwright-mcp', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
+const OPTIONAL_TOOLS = ['serena', 'playwright', 'caveman', 'copilot-usage', 'dcp', 'codeburn', 'lean-team'];
 // Experimental: no real-binary CI proof for every agent yet, so --all-tools leaves them out; --tools and the menu still offer them.
 const EXPERIMENTAL_TOOLS = ['ponytail', 'i-have-adhd', 'egm'];
 const OPT_IN_TOOLS = ['playwright-extension', ...EXPERIMENTAL_TOOLS];
+// Tools a release took out (#719, #923): `version` names it in the messages, `use` is the tool that replaces it. `--tools` stops on
+// one with `use`; --update undoes a saved one's records (2.9.0 ones without asking: nothing else replaces their entries).
+const RETIRED_TOOLS = { 'playwright-mcp': { version: '2.9.0', use: 'playwright' } };
+const retiredIn = (t) => RETIRED_TOOLS[t]?.version ?? '2.0';
 const TOOL_INFO = {
   serena: 'Serena MCP: symbol-level code navigation, so agents read less code',
   playwright: 'Playwright CLI + skill: lets agents drive a browser to check web UIs',
-  'playwright-mcp': 'Playwright MCP server: opt-in, for any agent where you want the server instead of or next to the CLI + skill',
-  'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code and Antigravity: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`; other agents: an MCP server)',
+  'playwright-extension': 'Playwright extension mode: attaches to your signed-in Chrome (Claude Code, Antigravity and OpenCode: the Playwright CLI + skill, `playwright-cli attach --extension=chrome`)',
   caveman: 'Caveman skills: extra-compressed answers when you ask for them',
   'copilot-usage': 'Copilot usage: credits left in the OpenCode sidebar and /copilot-usage, read with gh (needs gh login; uses api.github.com even with --outbound off)',
   ponytail: 'Ponytail: code-quality guidance injected each turn (lite mode recommended)',
@@ -167,6 +172,8 @@ function parseArgs(argv) {
     if (unknown.length) throw new Error(`unknown harnesses: ${unknown.join(', ')} (available: ${INSTALLABLE_HARNESSES.join(', ')})`);
   }
   if (!o.core && o.tools) o.tools = o.tools.filter((t) => !MINIMAL_TOOLS.includes(t));
+  const gone = [...(o.tools ?? []), ...(o.addTools ?? [])].find((t) => RETIRED_TOOLS[t]?.use);
+  if (gone) throw new Error(`${gone} was removed in ${RETIRED_TOOLS[gone].version}: use --tools ${RETIRED_TOOLS[gone].use} (${TOOL_INFO[RETIRED_TOOLS[gone].use].replace(/:.*/, '')}). --update removes the entries lean-agents wrote for it.`);
   return o;
 }
 
@@ -337,7 +344,7 @@ async function choose(o, saved, kept, keptLines) {
   const removed = (saved?.tools ?? []).filter((t) => !known.includes(t));
   o.retiredKeys = removed.flatMap((t) => RETIRED_KEYS[t] ?? []);
   if (!o.tools) {
-    for (const t of removed) console.log(RETIRED_KEYS[t] ? `${t} was removed in 2.0: removing its settings` : `${t} was removed in 2.0: dropped from your tools; \`--remove-tools ${t}\` undoes what it installed`);
+    for (const t of removed) console.log(RETIRED_KEYS[t] ? `${t} was removed in ${retiredIn(t)}: removing its settings` : `${t} was removed in ${retiredIn(t)}: dropped from your tools; \`--remove-tools ${t}\` undoes what it installed`);
     o.tools = saved?.tools ? saved.tools.filter((t) => known.includes(t)) : (o.core ? [...MINIMAL_TOOLS] : []);
     if (!saved) {
       const offered = [...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
@@ -611,7 +618,7 @@ function prereqCommands(o, behind = new Set()) {
   // A pin that moved reinstalls, even where a copy is on PATH (a re-run keeps the copy the user has).
   // The undo names the prefix this install uses (npm's env setting, or `npm prefix -g` on a real run).
   const npmPrefix = () => process.env.NPM_CONFIG_PREFIX || process.env.npm_config_prefix || (o.exec && !o.dryRun && ((r) => r.ok && r.out.trim().split(/\r?\n/)[0])(quiet(['npm', 'prefix', '-g']))) || null;
-  // #843: `playwright-extension` for Claude Code and Antigravity installs the same CLI, tagged with that tool unless `playwright` is selected.
+  // #843: `playwright-extension` for EXT_AGENTS installs the same CLI, tagged with that tool unless `playwright` is selected.
   const pwTool = cliTool(o.tools, o.agents);
   // #863: the prefix is only for the undo of an install lean runs, so `npm prefix -g` is not asked when a copy stays as it is.
   const present = Boolean(pwTool && which(CLI_TOOL, o.path ? { ...process.env, PATH: o.path } : process.env) && !behind.has('playwright'));
@@ -776,6 +783,8 @@ function printPlan(o, planned, commands, behind = new Set(), retiring = [], prio
   if (net.length) console.log(`  proxy and CA (passed to every command): ${net.join(' ')}`);
   if (o.tools.includes('playwright-extension')) console.log(`  signed-in browser: ${EXTENSION_NOTE}`);
   if (o.tools.includes('playwright-extension') && o.agents.some((a) => EXT_AGENTS.includes(a))) console.log(`  signed-in browser: ${ATTACH_NOTE}`);
+  const noExt = o.tools.includes('playwright-extension') ? o.agents.filter((a) => !EXT_AGENTS.includes(a)) : [];
+  if (noExt.length) console.log(`  signed-in browser: ${NO_EXT_NOTE(noExt)}`);
   console.log('\nFiles:');
   console.log(describe(planned, o.home, !o.verbose));
   if (retiring.length) {
@@ -818,15 +827,20 @@ async function install(o) {
   const keptLines = keptChoice ? [] : null;
   if (!o.yes && !o.dryRun && !hasTty()) throw new Error(NO_INPUT);
   // #719: offer the saved undo of tools retired in 2.0 that still have records (RETIRED_KEYS tools are cleaned by choose()).
+  // #923: a tool retired in 2.9.0 (RETIRED_TOOLS) is undone without asking; --no-exec leaves its commands for a later run (its
+  // JSON entries still go, through the Playwright migration below).
   const all = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t]
-    && ((saved.files ?? []).some((f) => f.tool === t) || (saved.commands ?? []).some((c) => c.tool === t && c.undo?.length))) : [];
-  if (retiredLeft.length) {
+  const retiredLeft = saved && !o.dryRun && !o.json ? (saved.options?.tools ?? []).filter((t) => !all.includes(t) && !RETIRED_KEYS[t] && hasRecords(saved, t)) : [];
+  const auto = retiredLeft.filter((t) => RETIRED_TOOLS[t] && o.exec);
+  const asked = retiredLeft.filter((t) => !RETIRED_TOOLS[t]);
+  for (const t of auto) console.log(`${t} was removed in ${retiredIn(t)}: undoing what it installed (${RETIRED_TOOLS[t].use} replaces it)`);
+  if (asked.length) {
     const q = await prompter(o.yes);
     let yes;
-    try { yes = yesNo(await q.ask(`${retiredLeft.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
-    if (yes) { await removeTools({ ...o, removeTools: retiredLeft, yes: true }); saved = readState(o.home); }
+    try { yes = yesNo(await q.ask(`${asked.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
+    if (yes) auto.push(...asked);
   }
+  if (auto.length) { await removeTools({ ...o, removeTools: auto, yes: true }); saved = readState(o.home); }
 
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
@@ -991,8 +1005,9 @@ async function install(o) {
   // #777 migration: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state
   // record, so the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and
   // is reported. #876: VS Code's and Cursor's user files move too; a `--project` repo file keeps its server. Claude Code's entry
-  // lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs).
-  if (previous && o.tools.includes('playwright') && !o.tools.includes('playwright-mcp') && o.agents.some((a) => CLI_AGENTS.includes(a))) {
+  // lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs). #923: whatever tools are chosen, and the
+  // `playwright-extension` entries too: 2.9.0 writes no Playwright MCP server.
+  if (previous && o.agents.some((a) => CLI_AGENTS.includes(a))) {
     const now = (fp) => { try { return fs.lstatSync(fp).isFile() ? fs.readFileSync(fp, 'utf8') : null; } catch { return null; } };
     const r = migratePlaywrightMcp({
       files: previous.files ?? [],
@@ -1003,7 +1018,7 @@ async function install(o) {
       revert: (files, fp) => revertToolEdits(files, fp, ['playwright-mcp'], { toolOf: mcpEditOwner, roots: writeRoots(o), backupDir: path.join(stateDir(o.home), 'backups', stamp), home: o.home, dryRun: o.dryRun }),
     });
     previous.files = r.files;
-    for (const fp of r.gone) console.log(`  removed the playwright MCP entry from ${tilde(fp, o.home)} (the CLI + skill replace it)`);
+    for (const fp of r.gone) console.log(`  removed the Playwright MCP entry from ${tilde(fp, o.home)} (lean-agents writes none since 2.9.0; the CLI + skill replace it)`);
     for (const fp of r.kept) console.log(`  kept your Playwright MCP entry in ${tilde(fp, o.home)}: it differs from what lean-agents wrote. Remove it by hand to use the CLI + skill alone.`);
   }
   // The files as the run leaves them: the state's own chain after the migration, plus this run's planned writes (a 2.6.0
@@ -1354,7 +1369,14 @@ const undoAll = (c) => {
 // #876: one rule for --uninstall, --remove-tools and --remove-agents. A playwright-cli `skills remove` that would also delete
 // a copy of the user's (playwright-cli.mjs userCopiesHit) is not run; lean's ~/.agents/skills copy for that agent stays too.
 // Nor is an agent-less one (a record saved without -a): it reaches every agent's folder. True when the argv is held back.
+// #923: Claude Code's `playwright` MCP server is removed only while it still holds lean's launch (`claude mcp get`); a server
+// the user changed stays, and one already gone has nothing to remove.
 const keepsUserPw = (argv, home) => {
+  if (argv.join(' ') === 'claude mcp remove --scope user playwright') {
+    const r = quiet(['claude', 'mcp', 'get', 'playwright']);
+    if (r.ok && !leanPlaywrightMcp(r.out)) console.log('  kept your Playwright MCP server in Claude Code: it differs from what lean-agents added. `claude mcp remove --scope user playwright` removes it.');
+    return !r.ok || !leanPlaywrightMcp(r.out);
+  }
   if (pwAgentless(argv)) { console.log(`  skipped ${argv.join(' ')}: without -a it would reach every agent's skill folder. Remove lean's ${SKILL} copies by hand.`); return true; }
   const hit = userCopiesHit(home, argv);
   for (const p of hit) console.log(`  kept your ${SKILL} copy in ${tilde(p, home)}: the Skills CLI would delete it too, so lean's copy in ${tilde(path.dirname(skillFile(home, 'vscode-copilot')), home)} was left as well. Remove that one by hand if you no longer want it.`);
@@ -1436,14 +1458,19 @@ async function uninstall(o) {
   console.log('Uninstalled.');
 }
 
+// A tool's records in a state: its files, its edits in shared JSON files (#923: a 2.7/2.8 `playwright-mcp` entry is an edit
+// tagged in a file record of no tool) and the commands with an undo.
+const hasRecords = (S, t) => (S.files ?? []).some((f) => f.tool === t || (f.kind === 'json' && f.applied?.some((e) => toolEditName(e) === t)))
+  || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length);
+
 async function removeTools(o) {
   const S = readState(o.home);
   if (!S) throw new Error('nothing installed (no state.json found)');
   const req = [...new Set(o.removeTools ?? [])];
   if (!req.length) throw new Error('--remove-tools needs at least one tool name');
   const known = [...MINIMAL_TOOLS, ...OPTIONAL_TOOLS, ...OPT_IN_TOOLS];
-  // A tool retired in 2.0 can still be removed while its records remain (#719).
-  const retired = (t) => !known.includes(t) && ((S.files ?? []).some((f) => f.tool === t) || (S.commands ?? []).some((c) => c.tool === t && c.undo?.length));
+  // A retired tool (#719, #923) can still be removed while its records remain.
+  const retired = (t) => !known.includes(t) && hasRecords(S, t);
   const unknown = req.filter((t) => !known.includes(t) && !retired(t));
   if (unknown.length) {
     console.error(`lean-agents: unknown tools: ${unknown.join(', ')} (available: ${known.join(', ')})`);

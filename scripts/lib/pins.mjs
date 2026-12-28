@@ -65,15 +65,15 @@ export const isSameStep = (recorded, desc, installedHere = false) => {
 export const pinVersions = () => Object.fromEntries(Object.entries(PINS).filter(([, p]) => tracked(p)).map(([k, p]) => [k, p.version]));
 
 // Pin keys that differ from the tool name lean-agents saves in state.json options.tools.
-const PIN_TOOL = { 'playwright-mcp': 'playwright-mcp', 'playwright-cli': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
+const PIN_TOOL = { 'playwright-cli': 'playwright', 'opencode-dcp': 'dcp', 'ponytail-plugin': 'ponytail', 'context-mode-plugin': 'context-mode' };
 export const pinTool = (key) => PIN_TOOL[key] ?? key;
 // True when the saved options use this pin; the Skills CLI and the lean-update, setup-doctor and clean-slate skills ride along with every install.
 export const pinInUse = (key, options) => key === 'skills-cli' || key === 'lean-update' || key === 'setup-doctor' || key === 'clean-slate'
   || (key === 'orca-cli' ? (options.terminals ?? []).includes('orca')
     : key === 'warp-opencode' ? (options.terminals ?? []).includes('warp')
       : key === 'warp-claude-plugin' ? (options.terminals ?? []).includes('warp') && (options.agents ?? []).includes('claude')
-        // #865: playwright-extension installs the same CLI + skill for Claude Code and Antigravity (playwright-cli.mjs EXT_AGENTS).
-        : key === 'playwright-cli' ? (options.tools ?? []).includes('playwright') || ((options.tools ?? []).includes('playwright-extension') && (options.agents ?? []).some((a) => a === 'claude' || a === 'antigravity'))
+        // #865/#923: playwright-extension installs the same CLI + skill for Claude Code, Antigravity and OpenCode (playwright-cli.mjs EXT_AGENTS).
+        : key === 'playwright-cli' ? (options.tools ?? []).includes('playwright') || ((options.tools ?? []).includes('playwright-extension') && (options.agents ?? []).some((a) => a === 'claude' || a === 'antigravity' || a === 'opencode-v2'))
           : (options.tools ?? []).includes(PIN_TOOL[key] ?? key));
 
 function savedCommitSha(saved, key, p) {

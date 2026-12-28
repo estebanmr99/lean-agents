@@ -1,5 +1,5 @@
-// #843: `playwright-extension` gives Claude Code and Antigravity the same pinned Playwright CLI + skill as `playwright` (the CLI
-// attaches to the signed-in Chrome), keeps the MCP entry for the other agents, and each tool removes only the records it owns.
+// #843: `playwright-extension` gives Claude Code and Antigravity (#923: and OpenCode 2) the same pinned Playwright CLI + skill as
+// `playwright` (the CLI attaches to the signed-in Chrome), writes no MCP entry, and each tool removes only the records it owns.
 import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -255,15 +255,20 @@ test('#843 playwright-extension alone: --remove-tools takes the CLI and skill it
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('#843 opencode-v2 keeps its playwright-extension MCP entry and gets no CLI for it', () => {
+// #923: OpenCode 2 is an EXT_AGENT now: the same CLI + skill, and no MCP entry. VS Code Copilot and Cursor get neither.
+test('#923 opencode-v2 + playwright-extension plans the CLI + skill and writes no MCP entry', () => {
   const home = sandbox();
   setHome(home);
   try {
-    assert.equal(cliTool(['playwright-extension'], ['opencode-v2']), null);
-    const r = run(home, ['--agents', 'opencode-v2', '--tools', 'playwright-extension,rtk,context-mode']);
+    assert.equal(cliTool(['playwright-extension'], ['opencode-v2']), 'playwright-extension');
+    assert.equal(cliTool(['playwright-extension'], ['vscode-copilot', 'cursor']), null);
+    const r = run(home, ['--agents', 'opencode-v2', '--tools', 'playwright-extension,rtk,context-mode'], { exec: true, env: { OPENCODE: '0' } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(open(opencodeFile(home)).mcp.servers['playwright-extension'], 'the MCP entry is written');
-    assert.doesNotMatch(r.stdout, /install playwright-cli/);
+    assert.equal(open(opencodeFile(home)).mcp?.servers?.['playwright-extension'], undefined, 'no MCP entry');
+    assert.ok(lines(home, 'npm.log').some((l) => l.includes(`install -g @playwright/cli@${PINS[CLI].version}`)), `npm installs the pinned CLI\n${r.stdout}`);
+    assert.equal(cmds(home, (c) => /^install playwright-cli/.test(c.desc ?? ''))[0]?.tool, 'playwright-extension', 'the CLI record is tagged playwright-extension');
+    assert.equal(cmds(home, (c) => c.desc === `${CLI} skill for opencode`)[0]?.tool, 'playwright-extension', 'the skill record is tagged playwright-extension');
+    assert.match(r.stdout, /playwright-cli attach --extension=chrome/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -310,8 +315,9 @@ test('#865 --update reinstalls the CLI and the skill a playwright-extension-only
   const saved = { pins: { [CLI]: '0.0.1' }, options: { agents: ['claude'], tools: ['playwright-extension'] } };
   assert.equal(pinInUse(CLI, saved.options), true, 'the CLI pin is in use for playwright-extension on Claude Code');
   assert.deepEqual(behindPins(saved).map((b) => b.tool), [CLI]);
-  // Not for an agent whose playwright-extension is an MCP server.
-  assert.equal(pinInUse(CLI, { agents: ['opencode-v2'], tools: ['playwright-extension'] }), false);
+  // #923: OpenCode 2 gets the CLI for it too; VS Code Copilot and Cursor get nothing from it.
+  assert.equal(pinInUse(CLI, { agents: ['opencode-v2'], tools: ['playwright-extension'] }), true);
+  assert.equal(pinInUse(CLI, { agents: ['vscode-copilot', 'cursor'], tools: ['playwright-extension'] }), false);
   const home = sandbox();
   setHome(home);
   try {

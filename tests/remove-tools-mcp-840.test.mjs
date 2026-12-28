@@ -13,6 +13,7 @@ import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { vscodeUserDir } from '../scripts/lib/adapters/vscode-copilot.mjs';
 import { editTool } from '../scripts/lib/remove-edits.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
+import { seedHome } from './helpers/playwright-mcp-28.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -51,9 +52,11 @@ function setup() {
   fs.writeFileSync(own, `{\n  // mine\n  "theme": "system",\n  "mcp": { "servers": { "jira": { "type": "local", "command": ["jira-mine"] }, "mine": { "type": "local", "command": ["mine"] } } }\n}\n`);
   const custom = path.join(home, 'custom.json');
   fs.writeFileSync(custom, JSON.stringify({ servers: TEAM }));
-  // #777: `playwright` is the CLI + skill now; the MCP entry these files carry is the `playwright-mcp` tool's.
-  const r = run(home, ['--no-exec', '--yes', '--agents', agents.join(','), '--tools', 'playwright-mcp,serena,playwright-extension', '--custom-file', custom]);
+  // #777: `playwright` is the CLI + skill now; the MCP entry these files carry is the `playwright-mcp` tool's. #923: 2.9.0 writes
+  // none, so the Playwright MCP entries and records are the ones 2.8 left (helpers/playwright-mcp-28.mjs).
+  const r = run(home, ['--no-exec', '--yes', '--agents', agents.join(','), '--tools', 'serena,playwright-extension', '--custom-file', custom]);
   assert.equal(r.status, 0, r.stderr);
+  seedHome(home);
   // No existsSync filter: a file this platform does not write must fail the test, not turn it into a no-op.
   for (const f of shared(home)) assert.ok(fs.existsSync(f.file), `${f.file} was written`);
   return home;

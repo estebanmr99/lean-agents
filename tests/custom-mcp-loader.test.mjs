@@ -284,10 +284,11 @@ test('--custom-file as the last argument reports the missing path', async () => 
 });
 
 // LOW: BUILTIN_MCP_NAMES must match the servers in core/mcp.json, the list doctor checks against.
-test('BUILTIN_MCP_NAMES matches the built-in servers in core/mcp.json', async () => {
+// #923: plus the Playwright servers 2.9.0 retired, whose entries --update and --uninstall still take back.
+test('BUILTIN_MCP_NAMES matches the built-in servers in core/mcp.json and the retired Playwright ones', async () => {
   const { BUILTIN_MCP_NAMES } = await loader();
   const core = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'mcp.json'), 'utf8')).servers;
-  assert.deepEqual([...BUILTIN_MCP_NAMES].sort(), Object.keys(core).sort());
+  assert.deepEqual([...BUILTIN_MCP_NAMES].sort(), [...Object.keys(core), 'playwright', 'playwright-extension'].sort());
 });
 
 // LOW: --uninstall is a recovery command too; a malformed team file must not block it.

@@ -24,15 +24,13 @@ export function renderCursorAgent(agent) {
   ].join('\n');
 }
 
-// `mcpServers` entries for a Cursor mcp.json, user or project. #876: `playwright` is the CLI + skill here too; only the opt-in
-// `playwright-mcp` writes the `playwright` server, except in a `--project` repo file (`project: true`), which runs no commands.
+// `mcpServers` entries for a Cursor mcp.json, user or project. #876: `playwright` is the CLI + skill here too; #923: lean writes
+// no Playwright MCP server.
 // Context Mode has no id in its AGENT_IDS for Cursor (2.2.11), and a server without --agent fails every ctx_* call, so it is
 // left out and reported instead of writing a broken entry.
-export function cursorServers(core, tools, { project = false } = {}) {
-  // [server in the file, lean tool that writes it]
-  return [['serena', 'serena'], ['playwright', 'playwright-mcp'], ['playwright-extension', 'playwright-extension']]
-    .filter(([server, tool]) => tools.includes(tool) || ((server !== 'playwright' || project) && tools.includes(server)))
-    .map(([name, tool]) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, localLegacy(core, name), false, core, tool));
+export function cursorServers(core, tools) {
+  return ['serena'].filter((name) => tools.includes(name))
+    .map((name) => mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, localLegacy(core, name), false, core, name));
 }
 
 const skills = (tool, desc, repo, names) => ({

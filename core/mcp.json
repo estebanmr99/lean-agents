@@ -12,18 +12,6 @@
       "context": { "claude-code": "claude-code", "default": "ide" },
       "optional": true
     },
-    "playwright": {
-      "description": "Browser automation for checking web UIs.",
-      "upstream": "https://github.com/microsoft/playwright-mcp",
-      "command": ["npx", "-y", "{pin:playwright-mcp}", "--headless"],
-      "optional": true
-    },
-    "playwright-extension": {
-      "description": "Playwright MCP attached to the user's own signed-in Chrome or Edge through the Playwright Extension.",
-      "upstream": "https://github.com/microsoft/playwright-mcp",
-      "command": ["npx", "-y", "{pin:playwright-mcp}", "--extension"],
-      "optional": true
-    },
     "context-mode": {
       "description": "Keeps large tool outputs out of the context window. Used as MCP only where its plugin is unavailable.",
       "upstream": "https://github.com/mksglu/context-mode",

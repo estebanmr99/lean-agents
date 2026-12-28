@@ -1,5 +1,5 @@
-// #876: `--tools playwright` is the pinned CLI + skill for VS Code Copilot and Cursor too; the MCP server is `playwright-mcp`
-// only, except in `--project` repo files, which run no commands. Adapters and the migration are read directly: no command runs.
+// #876: `--tools playwright` is the pinned CLI + skill for VS Code Copilot and Cursor too. #923: no tool writes a Playwright MCP
+// server since 2.9.0, `--project` repo files included; the migration still takes out the entries 2.7/2.8 wrote. Adapters and the migration are read directly: no command runs.
 import './helpers/temp-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,26 +21,23 @@ const names = (edits) => edits.map((e) => e.path.at(-1)).sort();
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pw-876-'));
 const OPTS = { privacy: 'standard', network: { outbound: 'on' } };
 
-test('#876 playwright writes no VS Code or Cursor server; playwright-mcp does', () => {
-  assert.deepEqual(names(vscodeServers(CORE, ['serena', 'playwright'])), ['serena']);
-  assert.deepEqual(names(copilotHarnessServers(CORE, ['serena', 'playwright'], null)), ['serena']);
-  assert.deepEqual(names(cursorServers(CORE, ['serena', 'playwright'])), ['serena']);
-  for (const tools of [['playwright-mcp'], ['playwright', 'playwright-mcp']]) {
-    assert.deepEqual(names(vscodeServers(CORE, tools)), ['playwright'], tools.join(','));
-    assert.deepEqual(names(cursorServers(CORE, tools)), ['playwright'], tools.join(','));
-    // The entry is the opt-in tool's, so --remove-tools playwright-mcp takes it.
-    assert.equal(vscodeServers(CORE, tools)[0].tool, 'playwright-mcp');
+// #923: no Playwright tool writes a VS Code or Cursor server, the extension mode included.
+test('#876 playwright and playwright-extension write no VS Code or Cursor server', () => {
+  for (const tools of [['serena', 'playwright'], ['serena', 'playwright-extension'], ['serena', 'playwright', 'playwright-extension']]) {
+    assert.deepEqual(names(vscodeServers(CORE, tools)), ['serena'], tools.join(','));
+    assert.deepEqual(names(copilotHarnessServers(CORE, tools, null)), ['serena'], tools.join(','));
+    assert.deepEqual(names(cursorServers(CORE, tools)), ['serena'], tools.join(','));
   }
-  // The extension mode for these agents is still its MCP server (#843: the CLI attach is Claude Code and Antigravity only).
-  assert.deepEqual(names(cursorServers(CORE, ['playwright-extension'])), ['playwright-extension']);
 });
 
-test('#876 a --project repo keeps the playwright server, since it runs no commands', () => {
+// #923: a repo file runs no commands, and lean writes no Playwright MCP server since 2.9.0: the repo gets none.
+test('#876 a --project repo gets no playwright server', () => {
   const dir = home();
-  const { actions } = projectPlan(ROOT, dir, { tools: ['playwright'], network: { outbound: 'on' }, privacy: 'standard' });
+  const { actions } = projectPlan(ROOT, dir, { tools: ['serena', 'playwright', 'playwright-extension'], network: { outbound: 'on' }, privacy: 'standard' });
   for (const file of [path.join('.vscode', 'mcp.json'), '.mcp.json', path.join('.cursor', 'mcp.json')]) {
     const a = actions.find((x) => x.kind === 'json' && x.path === path.join(dir, file));
-    assert.ok(a?.edits.some((e) => e.path.at(-1) === 'playwright'), `${file} has the playwright server`);
+    assert.ok(a, `${file} is still written (serena)`);
+    assert.ok(!a.edits.some((e) => String(e.path.at(-1)).startsWith('playwright')), `${file} has no playwright server`);
   }
 });
 
@@ -83,7 +80,7 @@ test('#876 a copy OpenCode\'s lean step installed is lean\'s for VS Code too, an
 
 test('#876 --update moves lean\'s VS Code and Cursor playwright entry, keeps a changed one, and only for selected agents', () => {
   const h = home();
-  const server = CORE.mcp.playwright;
+  const server = { command: ['npx', '-y', '@playwright/mcp@0.0.87', '--headless'] }; // #923: the launch 2.8 wrote
   const vscodeFile = path.join(h, '.copilot', 'mcp-config.json');
   const cursorFile = path.join(h, '.cursor', 'mcp.json');
   const projectFile = path.join(h, 'repo', '.cursor', 'mcp.json');
@@ -111,7 +108,7 @@ test('#876 --update moves lean\'s VS Code and Cursor playwright entry, keeps a c
 
 test('#876 a user-changed tagged VS Code or Cursor entry --update keeps survives --uninstall; lean\'s unchanged one goes', () => {
   const h = home();
-  const server = CORE.mcp.playwright;
+  const server = { command: ['npx', '-y', '@playwright/mcp@0.0.87', '--headless'] }; // #923: the launch 2.8 wrote
   const value = { command: server.command[0], args: server.command.slice(1) };
   const vscodeFile = path.join(h, 'AppData', 'Roaming', 'Code', 'User', 'mcp.json');
   const cursorFile = path.join(h, '.cursor', 'mcp.json');
