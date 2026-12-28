@@ -150,7 +150,9 @@ function doctorRows(home, opts = {}) {
   return JSON.parse(out).rows.filter((r) => r.item.startsWith('antigravity '));
 }
 // Existence stubs: only paths under the temp HOME count, so a host App, IDE or admin file cannot change the result.
-const inHome = (home, extra = []) => ({ ...fs, existsSync: (p) => extra.includes(p) || (String(p).startsWith(home) && fs.existsSync(p)) });
+// On macOS/Linux a win32-joined path under the temp HOME uses backslashes; map them back so the folder is found.
+const hostPath = (p) => (process.platform === 'win32' ? String(p) : String(p).replaceAll('\\', '/'));
+const inHome = (home, extra = []) => ({ ...fs, existsSync: (p) => extra.includes(p) || (hostPath(p).startsWith(home) && fs.existsSync(hostPath(p))) });
 
 test('doctor: managed App is ok; installed App is ok; IDE is only a note when present', () => {
   const home = tmp();
