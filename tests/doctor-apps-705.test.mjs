@@ -87,51 +87,34 @@ test('Warp and Orca installed by lean show owner lean on win32 and darwin; witho
   assert.equal(macYours.harnesses.orca.owner, 'yours');
 });
 
-test('Antigravity IDE and app rows never list antigravity-cli and isolate their own config dirs', () => {
+test('Antigravity rows never list antigravity-cli; the IDE is only a note, the App row needs a sign of the App (#712, #898)', () => {
   const home = tmp();
-  const noHostApp = { ...fs, existsSync: (p) => !/^\/Applications\/Antigravity( IDE)?\.app$/.test(p) && fs.existsSync(p) };
+  // Only paths under the temp HOME exist, so the host's App, IDE or admin file cannot change the result.
+  const noHostApp = { ...fs, existsSync: (p) => String(p).startsWith(home) && fs.existsSync(p) };
+  const env = { LOCALAPPDATA: j(home, 'AppData', 'Local'), ProgramData: j(home, 'ProgramData') };
+  const absent = () => ({ ok: false, failed: false, status: 0x8A150014, out: '' });
   try {
     fs.mkdirSync(j(home, '.gemini', 'antigravity-cli'), { recursive: true });
     for (const platform of ['darwin', 'win32']) {
-      const out = runDoctor(home, {
-        platform,
-        fsx: noHostApp,
-        exec: true,
-        run: () => ({ ok: false, failed: false, status: 0x8A150014, out: '' }),
-      });
-      const ideRow = out.rows.find((r) => r.item === 'antigravity ide');
-      const appRow = out.rows.find((r) => r.item === 'antigravity app');
-      assert.ok(ideRow, `${platform}: ide row present`);
-      // #712: the separate agent app gets no row when it is absent and has no config of its own.
-      assert.equal(appRow, undefined, `${platform}: no app row`);
-      assert.match(ideRow.detail, /not installed/);
-      assert.doesNotMatch(ideRow.detail, /config found|antigravity-cli/);
+      const out = runDoctor(home, { platform, fsx: noHostApp, env, exec: true, run: absent });
+      // agy config alone: no IDE row and no App row.
+      assert.deepEqual(out.rows.filter((r) => r.item.startsWith('antigravity ')), [], platform);
     }
 
     fs.mkdirSync(j(home, '.gemini', 'antigravity-ide'), { recursive: true });
-    const withIde = runDoctor(home, {
-      platform: 'win32',
-      fsx: noHostApp,
-      exec: true,
-      run: () => ({ ok: false, failed: false, status: 0x8A150014, out: '' }),
-    });
+    const withIde = runDoctor(home, { platform: 'win32', fsx: noHostApp, env, exec: true, run: absent });
     const ideRow = withIde.rows.find((r) => r.item === 'antigravity ide');
-    const appRow = withIde.rows.find((r) => r.item === 'antigravity app');
-    assert.match(ideRow.detail, /config found: antigravity-ide/);
+    assert.equal(ideRow.status, 'note');
+    assert.match(ideRow.detail, /found \(antigravity-ide\)/);
     assert.doesNotMatch(ideRow.detail, /antigravity-cli/);
-    assert.equal(appRow, undefined);
+    assert.equal(withIde.rows.find((r) => r.item === 'antigravity app'), undefined);
 
+    // winget sees the App: one ok App row next to the IDE note.
     const winPresent = runDoctor(home, {
-      platform: 'win32',
-      fsx: noHostApp,
-      exec: true,
-      run: (argv) => (argv[0] === 'winget' && argv.includes('Google.AntigravityIDE')
-        ? { ok: true, out: 'Name ID Version\nAntigravity IDE Google.AntigravityIDE 1.0.0\n' }
-        : { ok: false, failed: false, status: 0x8A150014, out: '' }),
+      platform: 'win32', fsx: noHostApp, env, exec: true,
+      run: (argv) => (argv[0] === 'winget' && argv.includes('Google.Antigravity') ? { ok: true, out: 'Antigravity Google.Antigravity 2.43.1\n' } : absent()),
     });
-    assert.equal(winPresent.rows.find((r) => r.item === 'antigravity ide').status, 'ok');
-    // The real-PC report (#712): IDE installed, agent app never used -> one row, no contradicting note.
-    assert.deepEqual(winPresent.rows.filter((r) => r.item.startsWith('antigravity ')).map((r) => r.item), ['antigravity ide']);
+    assert.deepEqual(winPresent.rows.filter((r) => r.item.startsWith('antigravity ')).map((r) => [r.item, r.status]), [['antigravity app', 'ok'], ['antigravity ide', 'note']]);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

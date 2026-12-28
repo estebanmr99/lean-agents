@@ -11,7 +11,7 @@ import { ownsTool, UNOWNED_NOTE } from './owned-tools.mjs';
 import { agentFor } from './context-mode.mjs';
 import { agentNames } from './open-agents.mjs';
 import { finisherRow } from './finisher.mjs';
-import { version, versionProbe, quiet, findAgy, antigravityFootprint, wingetAnswer, configHome, envDir } from './system.mjs';
+import { version, versionProbe, quiet, findAgy, antigravityFootprint, antigravityAdminFile, antigravityAppPaths, antigravityIdePaths, leanIdeInstall, ANTIGRAVITY_DOWNLOAD, wingetAnswer, configHome, envDir } from './system.mjs';
 import { redactText } from './redact.mjs';
 import { satisfies, compare, nodeSkipLine, minVersion, findNvm, nodeAt, nodeFromPath, installedNodes, nodeFloorFix } from './node-runtime.mjs';
 import { clients, mcpServers, mcpLaunches, classify, duplicateSkills, skillDirs, duplicateMcp, mcpListed } from './inventory.mjs';
@@ -631,7 +631,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
     }
   }
   for (const row of harnessDoctorRows(harnesses, PINS, exec ? harnessesRequired : new Set(), platform, home)) add(row.item, row.status, row.detail);
-  checkAntigravityIde({ home, exec, run, platform, fsx }, add);
+  checkAntigravityApps({ home, exec, run, platform, fsx, env, state }, add);
   const { nodes, skills } = checkInventory({ home, exec, run, env, platform, fsx, state, launch }, add);
   checkContextModeAgent(nodes, add, { home, platform });
   checkMcpPins({ home, env, platform, fsx }, add);
@@ -676,33 +676,27 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
   return ok;
 }
 
-function checkAntigravityIde({ home, exec, run, platform, fsx }, add) {
+// #898: the Antigravity App row, and the IDE only as a note when it is there. Existence checks only: admin_settings.json is never read.
+function checkAntigravityApps({ home, exec, run, platform, fsx, env, state }, add) {
   const found = antigravityFootprint(home, fsx);
-  if (!found.length) return;
-  const link = 'https://antigravity.google/download';
-  // Two rows: the IDE (Antigravity IDE.app, Google.AntigravityIDE) and the agent platform app (Antigravity.app, Google.Antigravity) (#1).
-  const rowConfigs = [
-    ['antigravity ide', 'Antigravity IDE.app', 'Google.AntigravityIDE', (f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension'), true],
-    ['antigravity app', 'Antigravity.app', 'Google.Antigravity', (f) => f.name === 'antigravity (legacy)' || f.name === 'antigravity', false],
-  ];
-  // The separate agent app, absent (or unknown) with no config of its own, is one the user never had: no row (#712).
-  for (const [item, appName, wingetId, match, alwaysRow] of rowConfigs) {
-    const folders = found.filter(match).map((f) => f.name).join(', ');
-    const configSuffix = folders ? ` (config found: ${folders})` : '';
-    const missing = `app not installed${configSuffix}; download: ${link}`;
-    if (platform === 'darwin') {
-      const there = ['/Applications', path.join(home, 'Applications')].some((d) => fsx.existsSync(path.join(d, appName)));
-      if (there || folders || alwaysRow) add(item, there ? 'ok' : 'note', there ? (folders || 'installed') : missing);
-    } else if (platform === 'win32') {
-      if (!exec) add(item, 'note', `app check skipped without exec${configSuffix}`);
-      else {
-        const app = wingetAnswer(run(['winget', 'list', '--id', wingetId, '-e'], 20000));
-        if (app === 'present') add(item, 'ok', folders || 'installed');
-        else if (!folders && !alwaysRow) { /* #712 */ }
-        else if (app === 'absent') add(item, 'note', missing);
-        else add(item, 'note', `could not check whether the app is installed${configSuffix}; download: ${link}`);
-      }
-    } else add(item, 'note', `app check not available on this OS${configSuffix}`);
+  const has = (list) => list.some((p) => fsx.existsSync(p));
+  const recorded = (state?.commands ?? []).some((c) => c.ok && c.desc === 'install the Antigravity App');
+  if (fsx.existsSync(antigravityAdminFile(platform, env))) add('antigravity app', 'ok', 'managed by your organization (admin_settings.json found)');
+  else if (has(antigravityAppPaths(home, platform, env))) add('antigravity app', 'ok', 'installed');
+  else {
+    const legacy = found.some((f) => f.name === 'antigravity (legacy)');
+    const win = platform === 'win32' && exec ? wingetAnswer(run(['winget', 'list', '--id', 'Google.Antigravity', '-e'], 20000, childEnv(state?.options?.network ?? fromPrivacy(state?.options?.privacy) ?? {}))) : null;
+    // The App absent with no record and no config of its own is one the user never had: no row (#712).
+    if (win === 'present') add('antigravity app', 'ok', 'installed');
+    else if (recorded || legacy) {
+      const missing = `app not installed${legacy ? ' (config found: antigravity (legacy))' : ''}; --antigravity-app installs it, or download: ${ANTIGRAVITY_DOWNLOAD}`;
+      add('antigravity app', 'note', platform === 'win32' && !exec ? 'app check skipped without exec' : win === 'unknown' ? `could not check whether the app is installed; download: ${ANTIGRAVITY_DOWNLOAD}` : missing);
+    }
+  }
+  const ide = [...(has(antigravityIdePaths(home, platform, env)) ? [platform === 'darwin' ? 'Antigravity IDE.app' : 'Antigravity IDE folder'] : []), ...found.filter((f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension')).map((f) => f.name)];
+  if (ide.length) {
+    const byLean = leanIdeInstall(state) ? '; lean-agents installed it, and --update offers to remove it' : '';
+    add('antigravity ide', 'note', `found (${ide.join(', ')}); lean-agents no longer manages the IDE, the Antigravity App replaces it${byLean}`);
   }
 }
 
