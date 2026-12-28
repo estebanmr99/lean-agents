@@ -18,7 +18,7 @@ import { antigravityAdapter } from './lib/adapters/antigravity.mjs';
 import { vscodeCopilotAdapter } from './lib/adapters/vscode-copilot.mjs';
 import { cursorAdapter } from './lib/adapters/cursor.mjs';
 import { projectPlan, projectStateDir } from './lib/project.mjs';
-import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
+import { version as binVersion, gitHint, detectAgents, packageManager, prereqFor, antigravityPrereqs, antigravityAppStep, leanIdeInstall, IDE_RETIRED, cursorAppPrereqs, bunInstall, bunPathCommand, bunPresent, which, run, quiet, exists, isolate, configHome, envDir } from './lib/system.mjs';
 import { doctor } from './lib/doctor.mjs';
 import { startFinisher, waitAndFinish, stopFinisher, FINISH_ARGS } from './lib/finisher.mjs';
 import { OPEN_AGENTS, openAgents, holdBack, agentNames } from './lib/open-agents.mjs';
@@ -119,8 +119,9 @@ function parseArgs(argv) {
       case '--install-harness': o.installHarnesses = list(next()); break;
       case '--bun': o.bun = true; break;
       case '--no-bun': o.bun = false; break;
+      case '--antigravity-app': o.app = true; break;
       case '--no-app': o.app = false; break; // the default; kept as an alias
-      case '--antigravity-ide': o.app = true; break;
+      case '--antigravity-ide': o.ideRetired = true; break; // #898: accepted, installs nothing
       case '--cursor-app': o.cursorApp = true; break;
       case '--privacy': o.privacy = next(); fromPrivacy(o.privacy); break;
       case '--gh': o.gh = true; break;
@@ -189,8 +190,10 @@ const HELP = `Usage: lean-agents [options]
   --install-harness claude,opencode-v2,antigravity  Experimental, not CI-proven: install missing harnesses at their pins; only lean-owned harnesses update or uninstall
   --gh / --no-gh         Install GitHub CLI (gh) if missing (default: on)
   --bun / --no-bun       Install Bun for Context Mode (default: on)
-  --antigravity-ide      also install the Antigravity IDE app (winget Google.AntigravityIDE / brew cask antigravity-ide)
-  --no-app               (default) no Antigravity IDE app; accepted alias
+  --antigravity-app      With Antigravity: also install the Antigravity App when missing (brew cask antigravity / winget
+                         Google.Antigravity; Linux: download link). Never on a managed machine (admin_settings.json)
+  --no-app               (default) no Antigravity App; accepted alias
+  --antigravity-ide      no longer installs anything: the Antigravity IDE is not offered since 2.9.0 (use --antigravity-app)
   --cursor-app           With Cursor: also install the Cursor app when missing (opt-in)
   --shell default|git-bash  OpenCode 2 on Windows: set shell to Git Bash when found (default: git-bash)
   --adhd-always / --no-adhd-always  With i-have-adhd: use it on every answer (default: on)
@@ -806,6 +809,28 @@ function stopStartedOpenCode(o, before) {
   say(ok ? 'lean-agents stopped the OpenCode 2 background service its commands started.' : OPENCODE_STOP_FAILED);
 }
 
+// #898: an Antigravity IDE that lean-agents installed before 2.9.0 is offered for removal on --update, only on the user's
+// yes (default no; --yes and --dry-run only say it). An IDE the user installed has no record and is never touched.
+async function offerIdeRemoval(o, saved) {
+  const ide = leanIdeInstall(saved);
+  if (!ide) return saved;
+  const how = ide.uninstall.join(' ');
+  const say = o.json ? console.error : console.log;
+  if (o.yes || o.dryRun || o.json || !o.exec) {
+    say(`Antigravity IDE: lean-agents installed it earlier and no longer offers it (#898). Run lean-agents --update in a terminal to be asked about removing it, or run: ${how}`);
+    return saved;
+  }
+  const q = await prompter(false);
+  let yes;
+  try { yes = yesNo(await q.ask('lean-agents installed the Antigravity IDE earlier; it is no longer offered (the Antigravity App replaces it). Uninstall the IDE now?', 'n')); } finally { q.close(); }
+  if (!yes) { say(`Antigravity IDE kept. To remove it later: ${how}`); return saved; }
+  if (!run(ide.uninstall, { dryRun: false, log: say })) { say(`! could not uninstall the Antigravity IDE; its record stays. Try: ${how}`); return saved; }
+  const next = { ...saved, commands: saved.commands.filter((c) => c !== ide.record) };
+  writePrivateAtomic(path.join(stateDir(o.home), 'state.json'), `${JSON.stringify(next, null, 2)}\n`);
+  say('Antigravity IDE uninstalled.');
+  return next;
+}
+
 async function install(o) {
   if (o.json && !o.yes && !o.dryRun) throw new Error('--json needs --yes: the menus would write questions to stdout');
   const state = readState(o.home);
@@ -827,6 +852,7 @@ async function install(o) {
     try { yes = yesNo(await q.ask(`${retiredLeft.join(', ')} was removed in 2.0. Undo what it installed now?`, 'n')); } finally { q.close(); }
     if (yes) { await removeTools({ ...o, removeTools: retiredLeft, yes: true }); saved = readState(o.home); }
   }
+  if (o.command === 'update' && saved) saved = await offerIdeRemoval(o, saved);
 
   const trackService = o.exec && !o.dryRun;
   let opencodeBefore = null;
@@ -863,6 +889,11 @@ async function install(o) {
   for (const note of harnessPlan.notes) (o.json ? console.error : console.log)(note);
   const behind = new Set((saved ? behindPins(saved) : []).map((b) => pinTool(b.tool)));
   const prereqs = o.exec ? prereqCommands(o, behind) : [];
+  const say = o.json ? console.error : console.log;
+  if (o.ideRetired) say(IDE_RETIRED);
+  // --no-exec checks nothing on the machine, so the App step is only said, not planned (#898).
+  const appStep = !o.exec && o.app && o.agents.includes('antigravity') && antigravityAppStep(packageManager(), process.platform);
+  if (appStep) say(`Antigravity App (runs without --no-exec, unless the App is managed by your organization or already installed): ${appStep.desc}\n      $ ${appStep.run[0].join(' ')}`);
   const done = saved?.version === JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ? saved.commands : [];
   const installsAntigravity = harnessPlan.commands.some((c) => c.harness === 'antigravity' && !c.manual);
   // A step with no run (an rtk on PATH is not lean-agents', so nothing installs it) is never applied: it is only said.

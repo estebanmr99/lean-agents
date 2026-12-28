@@ -183,7 +183,8 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | `--adhd-always` / `--no-adhd-always` | Load i-have-adhd on every answer (default: on) |
 | `--gh` / `--no-gh` | Install GitHub CLI (`gh`) when missing (default: on) |
 | `--bun` / `--no-bun` | Install Bun for faster Context Mode execution (default: on) |
-| `--antigravity-ide` | Opt-in: also install the Antigravity IDE app (winget `Google.AntigravityIDE` / brew cask `antigravity-ide`). Off by default; `--no-app` is accepted as a no-op |
+| `--antigravity-app` | Opt-in, with Antigravity: also install the Antigravity App when missing (brew cask `antigravity` / winget `Google.Antigravity` at user scope; Linux: download link). Never on a managed machine (`admin_settings.json` present) or over an installed App. Off by default; `--no-app` is accepted as a no-op |
+| `--antigravity-ide` | Retired in 2.9.0 (#898): accepted, installs nothing, and points to `--antigravity-app`. An IDE lean-agents installed earlier is offered for removal on `--update` (only on your yes); one you installed is never touched |
 | `--cursor-app` | Opt-in: install the Cursor app when missing |
 | `--shell default\|git-bash` | OpenCode 2 on Windows: set `shell` to Git Bash when found (default: `git-bash`) |
 | `--project <dir>` | Write shared team files into a repository (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
@@ -214,7 +215,7 @@ In PowerShell, common flags also work in PascalCase like `-DryRun`, `-Agents`, `
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + RTK hook + tiered subagents |
 | **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Direct `node.exe` Context Mode on Windows, Git Bash `shell`, RTK plugin, `copilot-usage` TUI meter |
-| **Antigravity (CLI & IDE)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Shared `~/.gemini/config` rules, subagents, MCP, RTK |
+| **Antigravity (CLI & App)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Shared `~/.gemini/config` rules, subagents, MCP, skills, RTK (read by `agy` and the App) |
 | **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | User `mcp.json`, `~/.copilot` rules/subagents, `--project` team mode |
 | **Cursor** | Tier 2 | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagents, RTK hook |
 
