@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { which } from '../scripts/lib/system.mjs';
+import { which, quiet } from '../scripts/lib/system.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,20 +50,20 @@ test('--install-harness claude,opencode-v2 with no state and nothing on PATH con
   });
 });
 
-test('--install-harness antigravity --antigravity-ide --yes plans antigravity and the IDE step', () => {
+test('--install-harness antigravity --antigravity-app --yes plans antigravity and the App step (#898)', () => {
   withTempHome((home) => {
-    const jsonRes = runLean(home, ['--no-exec', '--dry-run', '--json', '--yes', '--install-harness', 'antigravity', '--antigravity-ide']);
+    const jsonRes = runLean(home, ['--no-exec', '--dry-run', '--json', '--yes', '--install-harness', 'antigravity', '--antigravity-app']);
     assert.equal(jsonRes.status, 0, jsonRes.stderr || jsonRes.stdout);
     const plan = JSON.parse(jsonRes.stdout);
     assert.deepEqual(plan.agents, ['antigravity']);
     assert.ok(plan.files.some((f) => f.path.includes('.gemini')), 'antigravity config action planned');
 
-    const hostHasIde = fs.existsSync('/Applications/Antigravity IDE.app');
-    if (process.platform === 'darwin' && !hostHasIde && which('brew')) {
-      const execDry = runLean(home, ['--dry-run', '--json', '--yes', '--install-harness', 'antigravity', '--antigravity-ide'], { PATH: path.dirname(which('brew')) });
+    const hostHasApp = fs.existsSync('/Applications/Antigravity.app') || fs.existsSync('/Library/Application Support/Antigravity/admin_settings.json');
+    if (process.platform === 'darwin' && !hostHasApp && which('brew') && !quiet(['brew', 'list', '--cask', 'antigravity']).ok) {
+      const execDry = runLean(home, ['--dry-run', '--json', '--yes', '--install-harness', 'antigravity', '--antigravity-app'], { PATH: path.dirname(which('brew')) });
       assert.equal(execDry.status, 0, execDry.stderr || execDry.stdout);
       const execPlan = JSON.parse(execDry.stdout);
-      assert.ok(execPlan.commands.some((c) => c.desc === 'install the Antigravity IDE app'), 'IDE install step planned');
+      assert.ok(execPlan.commands.some((c) => c.desc === 'install the Antigravity App'), 'App install step planned');
     }
   });
 });

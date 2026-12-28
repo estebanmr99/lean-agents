@@ -183,7 +183,8 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | `--adhd-always` / `--no-adhd-always` | Cargar i-have-adhd en cada respuesta (por defecto: sí) |
 | `--gh` / `--no-gh` | Instala GitHub CLI (`gh`) si falta (por defecto: sí) |
 | `--bun` / `--no-bun` | Instala Bun para acelerar Context Mode (por defecto: sí) |
-| `--antigravity-ide` | Opcional: instala también la app Antigravity IDE (winget `Google.AntigravityIDE` / cask de brew `antigravity-ide`). Desactivado por defecto; `--no-app` se acepta como no-op |
+| `--antigravity-app` | Opcional, con Antigravity: instala también la Antigravity App si falta (cask de brew `antigravity` / winget `Google.Antigravity` en ámbito de usuario; Linux: enlace de descarga). Nunca en un equipo gestionado (`admin_settings.json` presente) ni sobre una App ya instalada. Desactivado por defecto; `--no-app` se acepta como no-op |
+| `--antigravity-ide` | Retirado en 2.9.0 (#898): se acepta, no instala nada y remite a `--antigravity-app`. Un IDE que lean-agents instaló antes se ofrece para desinstalar en `--update` (solo si dices que sí); uno que instalaste tú nunca se toca |
 | `--cursor-app` | Opcional: instala la app de Cursor si falta |
 | `--shell default\|git-bash` | OpenCode 2 en Windows: usa Git Bash si lo encuentra (por defecto: `git-bash`) |
 | `--project <dir>` | Escribe los archivos compartidos del equipo en un repositorio (`AGENTS.md`, `.github/`, `.vscode/`, `.cursor/`) |
@@ -214,7 +215,7 @@ En PowerShell las opciones comunes también funcionan en PascalCase como `-DryRu
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Claude Code** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Plugin + hook RTK + subagentes por nivel |
 | **OpenCode 2.x** | Tier 1 | ✅ | ✅ | ✅ | ✅ | ✅ | Context Mode con `node.exe` directo en Windows, `shell` Git Bash, plugin RTK, medidor TUI `copilot-usage` |
-| **Antigravity (CLI e IDE)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Reglas, subagentes, MCP y RTK compartidos en `~/.gemini/config` |
+| **Antigravity (CLI y App)** | Tier 2 | ✅ | ✅ | ⚠️ | ✅ | ✅ | Reglas, subagentes, MCP, skills y RTK compartidos en `~/.gemini/config` (los leen `agy` y la App) |
 | **VS Code Copilot** | Tier 2 | ✅ | ✅ | ✅ | ✅ | ✅ | `mcp.json` de usuario, reglas/subagentes en `~/.copilot`, modo equipo `--project` |
 | **Cursor** | Tier 2 | ✅ | ✅ | ➖ (`--project`) | ✅ | ✅ | `~/.cursor/mcp.json`, subagentes, hook RTK |
 

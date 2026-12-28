@@ -91,6 +91,7 @@ Separate from the install-time commands above: code the agents download every ti
 | Agent CLIs from experimental `--install-harness`; CI-only harness CLIs | `claude-code`, `opencode-v2`, `antigravity-cli-win` | npm undo commands and Homebrew cask management are **VERIFY** |
 | jq, RTK, `gh` (brew, winget), `uv` | `jq`, `rtk`, `uv`, `gh` | latest from their source; the pin is a known-good version and a minimum, never forced (#182) |
 | Antigravity CLI cask (`brew install --cask antigravity-cli`) | `antigravity-cask` | Homebrew cannot pin or hash-check it (#147); the pin records the version checked, reported only |
+| Antigravity App cask (`brew install --cask antigravity`, opt-in `--antigravity-app`) | `antigravity-app-cask` | Same as the CLI cask: the current cask, reported only; never run on a managed machine or over an installed App (#898). Windows: winget `Google.Antigravity`, unpinned |
 
 A green `ci-latest` run opens one pin-bump PR when upstream ships a newer version; pins change only after you merge it (`skills/update-models`, section "Tool versions").
 
