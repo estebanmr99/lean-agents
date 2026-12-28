@@ -9,8 +9,10 @@ import { editChanged } from './fsops.mjs';
 const MCP_PARENTS = [['mcp', 'servers'], ['mcpServers'], ['servers']];
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../core/mcp.json');
 let ids = null;
-// #777: the `playwright-mcp` tool writes the core `playwright` entry, so its id resolves to that server.
-const coreIds = () => (ids ??= new Set([...Object.keys(JSON.parse(readFileSync(CORE, 'utf8')).servers ?? {}), 'playwright-mcp']));
+// #777: the `playwright-mcp` tool wrote the core `playwright` entry, so its id resolves to that server. #923: the Playwright MCP
+// servers left core/mcp.json in 2.9.0; their ids stay here so the entries earlier releases wrote are still lean's to take back.
+export const RETIRED_MCP = ['playwright', 'playwright-extension'];
+const coreIds = () => (ids ??= new Set([...Object.keys(JSON.parse(readFileSync(CORE, 'utf8')).servers ?? {}), ...RETIRED_MCP, 'playwright-mcp']));
 
 // The core MCP tool id an edit writes, when its parent is exactly one lean writes in. Entry-level `customMcp` marks a file
 // with a server of the same name, not of its own (2.6.0 recorded no tag at all), so it rules nothing out by itself.
@@ -36,11 +38,12 @@ function mcpServer(p) {
 // the CLI's own (the skill's files, removing Claude Code's `playwright` server) and stays with the `playwright` tool.
 const isMcpEntry = (e) => (e?.tool ? e.tool === 'playwright-mcp' : editTool(e) === 'playwright' && e?.path?.at(-1) === 'playwright');
 export const toolEditName = (e) => (isMcpEntry(e) ? 'playwright-mcp' : editTool(e));
-// #777 migration in --update: a `playwright` edit that is the MCP server entry is the `playwright-mcp` tool's, tagged or not
-// (2.6.0 wrote no tag); every other `playwright` edit is the CLI's own and returns null.
-export const mcpEditOwner = (e) => (mcpServer(e?.path) === 'playwright' ? toolEditName(e) : null);
-// #777: a `playwright` MCP server slot (`mcp.servers.playwright`, `mcpServers.playwright`), tagged or not (2.6.0 tagged nothing).
-export const isPlaywrightMcpEntry = (e) => mcpServer(e?.path) === 'playwright';
+// #777: a Playwright MCP server slot (`mcp.servers.playwright`, `mcpServers.playwright`), tagged or not (2.6.0 tagged nothing).
+// #923: the `playwright-extension` slot too: 2.9.0 writes no Playwright MCP server, so both are retired entries.
+export const isPlaywrightMcpEntry = (e) => RETIRED_MCP.includes(mcpServer(e?.path));
+// #777/#923 migration in --update: a Playwright MCP server entry, tagged or not, is taken out as `playwright-mcp`; every other
+// edit (the CLI's own, the skill's files) returns null and stays.
+export const mcpEditOwner = (e) => (isPlaywrightMcpEntry(e) ? 'playwright-mcp' : null);
 // #777: the edit owners (toolEditName) a request for `t` takes out. `playwright-mcp` takes its own entries only, never the CLI
 // + skill. `playwright` takes the CLI + skill, and the MCP entries VS Code and Cursor got for it only while `playwright-mcp` is
 // not saved: with both saved those entries belong to `playwright-mcp`. `saved` is the tools the state keeps.

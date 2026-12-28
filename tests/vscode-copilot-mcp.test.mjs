@@ -46,8 +46,8 @@ function withCopilotHome(value, fn) {
 
 const run = (home, opts = {}) => withCopilotHome(opts.copilotHome, () => vscodeCopilotAdapter({
   home, core: CORE, profile: null,
-  // #876: the `playwright` server comes from the opt-in `playwright-mcp`; `playwright` alone is the CLI + skill.
-  opts: { tools: ['serena', 'playwright-mcp'], privacy: 'standard', network: { outbound: 'on' } },
+  // #923: two core servers; Playwright writes none since 2.9.0.
+  opts: { tools: ['serena', 'context-mode'], privacy: 'standard', network: { outbound: 'on' } },
   rules: 'rules\n',
 }));
 
@@ -75,8 +75,8 @@ test('#782: user mode writes the Copilot harness mcp-config.json with mcpServers
   assert.equal(harness.length, 1, 'one json action for the Copilot harness mcp-config.json');
   apply(plan(actions, [home]), j(home, '.lean-backups'), home);
   const file = readJson(harness[0].path);
-  assert.deepEqual(Object.keys(file.mcpServers).sort(), ['playwright', 'serena']);
-  for (const name of ['playwright', 'serena']) {
+  assert.deepEqual(Object.keys(file.mcpServers).sort(), ['context-mode', 'serena']);
+  for (const name of ['context-mode', 'serena']) {
     const s = file.mcpServers[name];
     assert.equal(typeof s.command, 'string', 'command is a string, not an argv array');
     assert.ok(Array.isArray(s.args));
@@ -160,7 +160,7 @@ test('#782: undo of a file the user edited keeps their entries and drops lean’
   const file = j(home, '.copilot', 'mcp-config.json');
   assert.ok(!fs.existsSync(file));
   const entries = apply(plan(run(home).actions, [home]), j(home, '.lean-backups'), home);
-  assert.deepEqual(Object.keys(readJson(file).mcpServers).sort(), ['playwright', 'serena']);
+  assert.deepEqual(Object.keys(readJson(file).mcpServers).sort(), ['context-mode', 'serena']);
   // The user adds an entry after install, so their text no longer matches what lean wrote.
   const doc = readJson(file);
   doc.mcpServers.mine = { command: 'my-server', args: ['--x'] };
@@ -169,7 +169,7 @@ test('#782: undo of a file the user edited keeps their entries and drops lean’
   assert.ok(fs.existsSync(file), 'a file the user has must never be deleted');
   // The user entry keeps mcpServers non-empty, so this checks entry ownership, not keepEmpty (the next tests do).
   assert.deepEqual(readJson(file).mcpServers.mine, { command: 'my-server', args: ['--x'] }, 'the user entry stays');
-  assert.ok(!readJson(file).mcpServers.serena && !readJson(file).mcpServers.playwright, 'lean’s entries are gone');
+  assert.ok(!readJson(file).mcpServers.serena && !readJson(file).mcpServers['context-mode'], 'lean’s entries are gone');
 });
 
 test('#782: undo of a file that existed only with an empty mcpServers keeps the file and its empty container', (t) => {

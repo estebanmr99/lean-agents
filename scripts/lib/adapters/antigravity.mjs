@@ -72,12 +72,9 @@ export function antigravityAdapter({ home, core, profile, opts, rules, adhdComma
   if (opts.network?.outbound === 'off') {
     perms.push({ kind: 'json', path: settings, edits: DENY.map((value) => ({ path: ['permissions', 'deny'], value, mode: 'arrayAdd' })) });
   }
-  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no server; `playwright-mcp` writes the
-  // core `playwright` server. [server in the file, lean tool that writes it], filtered on the tool, as Cursor does.
+  // #777/#923: Antigravity is a terminal agent, so Playwright is the CLI + skill and writes no server.
   // #919: mcpEdit moves a lean-written legacy launch (Serena's uvx) to today's and keeps an entry the user wrote.
-  for (const [name, owner] of [['serena', 'serena'], ['playwright', 'playwright-mcp']].filter(([, owner]) => tools.includes(owner))) {
-    edits.push(mcpEdit(['mcpServers', name], ([command, ...args]) => ({ command, args }), localServer(core, name).command, localLegacy(core, name), false, core, owner));
-  }
+  if (tools.includes('serena')) edits.push(mcpEdit(['mcpServers', 'serena'], ([command, ...args]) => ({ command, args }), localServer(core, 'serena').command, localLegacy(core, 'serena'), false, core, 'serena'));
   // #730: the CLI's mcp_config.json entry shape: command and args as strings, `${VAR}` env refs.
   edits.push(...customMcpEdits(['mcpServers'], opts.customMcp, (s) => {
     const r = envRefs(s, (name) => `\${${name}}`);

@@ -13,7 +13,7 @@ import { updaterMode } from '../network.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { winAppData } from '../trust.mjs';
 import { envRefs, redactCustomMcp } from '../custom-mcp.mjs';
-import { skillCommand } from '../playwright-cli.mjs';
+import { skillCommand, cliTool } from '../playwright-cli.mjs';
 import { withContext } from '../serena.mjs';
 
 const PERMISSIONS = {
@@ -248,7 +248,7 @@ function existingConfig(dir) {
 }
 
 // `tool`: the tool the edit is recorded for when it differs from the core server key. It defaults to the key's core id (serena,
-// playwright-extension); #777 writes the core `playwright` entry for the `playwright-mcp` tool and passes that name.
+// context-mode).
 export function mcpEdit(keyPath, shape, command, legacy, enabledLegacy = false, core = null, tool = core?.mcp?.[keyPath.at(-1)] ? keyPath.at(-1) : undefined) {
   const value = shape(command);
   const old = legacy?.flatMap((c) => (enabledLegacy ? [shape(c), { ...shape(c), enabled: true }] : [shape(c)]));
@@ -373,7 +373,9 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   }
   // #777: the browser tool is the CLI + skill, not the MCP server (tests/engine rows keep the order). The Skills CLI writes
   // OpenCode's `-g` copy into `~/.agents/skills` from any folder, so the step needs no cwd (a `cd` argv cannot be spawned).
-  const playwrightSkill = tools.includes('playwright') ? skillCommand({ agent: 'opencode-v2', home, prior: opts.prior ?? [] }) : null;
+  // #923: `playwright-extension` uses the same CLI + skill (`playwright-cli attach --extension`) and writes no MCP server.
+  const pwTool = cliTool(tools, ['opencode-v2']);
+  const playwrightSkill = pwTool ? skillCommand({ agent: 'opencode-v2', home, prior: opts.prior ?? [], tool: pwTool }) : null;
   if (playwrightSkill) commands.push(playwrightSkill);
 
   const existing = existingConfig(dir);
@@ -389,17 +391,14 @@ export function opencodeV2Adapter({ home, core, profile, opts, rulesPath }) {
   const shell = shellEdit(opts);
   if (shell) edits.push(shell);
 
-  // #777: `playwright` is the CLI + skill; the opt-in `playwright-mcp` writes the server this list used to carry for `playwright`.
-  for (const name of ['context-mode', 'serena', 'playwright-mcp', 'playwright-extension']) {
+  // #777/#923: Playwright is the CLI + skill (above); lean writes no Playwright MCP server.
+  for (const name of ['context-mode', 'serena']) {
     if (!tools.includes(name)) continue;
-    const cmd = name === 'playwright-mcp' ? [...core.mcp.playwright.command] : localServer(core, name, 'opencode').command;
-    // #777: the `playwright-mcp` tool writes the core `playwright` server under its own tool name and with its own command.
-    const owner = name === 'playwright-mcp' ? 'playwright-mcp' : (core.mcp[name] ? name : undefined);
+    const cmd = localServer(core, name, 'opencode').command;
     // #896: OpenCode's default protocol negotiation ("auto" probes 2026-07-28) breaks every reconnect to Serena v2.1.0, so its
     // entry opens with the initialize handshake. `protocol` is in OpenCode's Mcp.LocalConfig since 2.2.7 at least (2.5.1 pinned).
     const extra = name === 'serena' ? { protocol: 'legacy' } : {};
-    const key = name === 'playwright-mcp' ? 'playwright' : name;
-    const edit = mcpEdit(['mcp', 'servers', key], (command) => ({ type: 'local', command, ...extra }), cmd, localLegacy(core, key), true, undefined, owner);
+    const edit = mcpEdit(['mcp', 'servers', name], (command) => ({ type: 'local', command, ...extra }), cmd, localLegacy(core, name), true, undefined, name);
     // An old launch in core's `legacy` list may sit in the file from before #896 (no `protocol`) or after it (`protocol` legacy):
     // both shapes count as lean's, as mcpEdit's enabledLegacy does for `enabled`.
     if (edit.legacy && extra.protocol) edit.legacy = edit.legacy.flatMap((v) => [v, Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'protocol'))]);

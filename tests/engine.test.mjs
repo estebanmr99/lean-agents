@@ -85,7 +85,8 @@ test('install keeps user values and comments, and is idempotent', () => {
   assert.deepEqual(oc.instructions[0], 'mine.md');
   assert.ok(oc.instructions[1].endsWith('lean-agents/AGENTS.md'));
   assert.equal(oc.agents.plan.model, 'github-copilot/claude-opus-5.5');
-  assert.ok(oc.mcp.servers.serena && oc.mcp.servers.playwright && oc.mcp.servers['context-mode']);
+  assert.ok(oc.mcp.servers.serena && oc.mcp.servers['context-mode']);
+  assert.equal(oc.mcp.servers.playwright, undefined, '#923: --all-tools writes no Playwright MCP server');
   assert.equal(oc.share, 'disabled');
 
   assert.match(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), /^# My rules\n[\s\S]*lean-agents:start/);
@@ -478,8 +479,9 @@ test('Antigravity: files, kept user values, full uninstall', () => {
   assert.match(agy, /^subagent: true$/m);
   assert.match(agy, /^model: pro$/m);
   const agyMcp = parse(fs.readFileSync(path.join(gemini, 'mcp_config.json'), 'utf8'));
-  assert.equal(agyMcp.mcpServers.playwright.command, 'npx');
-  assert.equal(agyMcp.mcpServers.playwright.type, undefined);
+  assert.equal(typeof agyMcp.mcpServers.serena.command, 'string');
+  assert.equal(agyMcp.mcpServers.serena.type, undefined);
+  assert.equal(agyMcp.mcpServers.playwright, undefined, '#923: no Playwright MCP server');
 
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   const after = Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
@@ -498,15 +500,16 @@ test('--all-tools leaves out opt-in and experimental tools; --tools adds them', 
 
 test('--no-core installs only the listed tools, and --update keeps it', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
-  const base = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--no-core', '--tools', 'playwright-extension', '--lang', 'en', '--profile', 'none'];
+  // #923: serena, a tool with an MCP entry (playwright-extension writes none since 2.9.0).
+  const base = ['--yes', '--no-exec', '--agents', 'opencode-v2', '--no-core', '--tools', 'serena', '--lang', 'en', '--profile', 'none'];
   const plan = lean(home, [...base, '--dry-run']);
-  assert.match(plan, /tools: playwright-extension \|/);
+  assert.match(plan, /tools: serena \|/);
   assert.ok(!/rtk init|context-mode/.test(plan));
   lean(home, base);
   const servers = () => Object.keys(JSON.parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8')).mcp.servers);
-  assert.deepEqual(servers(), ['playwright-extension']);
+  assert.deepEqual(servers(), ['serena']);
   lean(home, ['--update', '--yes', '--no-exec']);
-  assert.deepEqual(servers(), ['playwright-extension']);  // A core install updated with --no-core drops RTK and Context Mode from the saved tools.
+  assert.deepEqual(servers(), ['serena']);  // A core install updated with --no-core drops RTK and Context Mode from the saved tools.
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   lean(other, ['--yes', '--no-exec', '--agents', 'opencode-v2', '--tools', 'playwright', '--lang', 'en', '--profile', 'none']);
   assert.match(lean(other, ['--update', '--no-core', '--yes', '--no-exec', '--dry-run']), /tools: playwright \|/);
@@ -975,7 +978,8 @@ test('--project writes the team files into the repo, keeps user content, and und
   assert.match(files['.github/agents/planner.agent.md'], /^model: claude-opus-5\.5$/m);
   const vscode = parse(files['.vscode/mcp.json']).servers;
   assert.equal(vscode.docs.url, 'https://docs');
-  assert.deepEqual(Object.keys(vscode).sort(), ['context-mode', 'docs', 'playwright', 'serena']);
+  // #923: `playwright` is the CLI + skill, and a repo file runs no commands: no Playwright server here either.
+  assert.deepEqual(Object.keys(vscode).sort(), ['context-mode', 'docs', 'serena']);
   assert.match(files['.cursor/agents/review.md'], /^readonly: true$/m);
   const cursor = JSON.parse(files['.cursor/mcp.json']).mcpServers;
   assert.equal(cursor.serena.command, 'uvx');
@@ -1014,7 +1018,7 @@ test('Cursor: subagents, MCP, kept user values, no global rules, full uninstall'
 
   const mcp = JSON.parse(fs.readFileSync(path.join(dir, 'mcp.json'), 'utf8')).mcpServers;
   assert.equal(mcp.serena.command, 'mine');
-  assert.equal(mcp.playwright.command, 'npx');
+  assert.equal(mcp.playwright, undefined, '#923: no Playwright MCP server');
   assert.equal(mcp['context-mode'], undefined, 'Context Mode has no Cursor agent id: no broken entry');
   assert.match(out, /Context Mode has no Cursor agent id/);
   const agent = fs.readFileSync(path.join(dir, 'agents', 'debug.md'), 'utf8');
@@ -1060,7 +1064,8 @@ test('with --home, %APPDATA% outside it is never written (VS Code)', { skip: pro
   assert.ok(fs.existsSync(path.join(roaming, 'Code', 'User', 'mcp.json')));
 });
 
-test('playwright-extension: opt-in, written for agents without a browser, never for Claude Code, and undone', () => {
+// #923: the CLI + skill for EXT_AGENTS (OpenCode 2 included), no MCP server for any agent, a note for VS Code and Cursor.
+test('playwright-extension: opt-in, the CLI + skill for Claude Code and OpenCode 2, no MCP server anywhere, and undone', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--profile', 'github-copilot'];
   const all = lean(home, [...args, '--agents', 'opencode-v2', '--all-tools', '--dry-run']);
@@ -1071,14 +1076,17 @@ test('playwright-extension: opt-in, written for agents without a browser, never 
   const out = lean(home, [...args, '--agents', 'opencode-v2,cursor,vscode-copilot,claude', '--tools', 'playwright-extension']);
   assert.match(out, /chromewebstore\.google\.com\/detail\/playwright-extension\/mmlmfjhmonkocbjadbfplnigmagldckm/);
   assert.match(out, /docs\/browser-extension\.md/);
-  assert.ok(!/claude mcp add .*playwright-extension/.test(out));
+  assert.ok(!/claude mcp add .*playwright/.test(out));
   assert.ok(!out.includes('PLAYWRIGHT_MCP_EXTENSION_TOKEN'));
-  const read = (...p) => parse(fs.readFileSync(path.join(...p), 'utf8'));
-  const ext = ['-y', npmSpec('playwright-mcp'), '--extension'];
-  assert.deepEqual(read(home, '.config', 'opencode', 'opencode.jsonc').mcp.servers['playwright-extension'].command, ['npx', ...ext]);
-  assert.deepEqual(read(home, '.cursor', 'mcp.json').mcpServers['playwright-extension'].args, ext);
-  assert.deepEqual(read(vscodeUserDir(home), 'mcp.json').servers['playwright-extension'].args, ext);
-  assert.ok(!read(home, '.cursor/mcp.json').mcpServers.playwright);
+  assert.ok(!out.includes('@playwright/mcp'));
+  assert.match(out, /playwright-cli skill for claude-code/);
+  assert.match(out, /playwright-cli skill for opencode/);
+  assert.match(out, /cursor, vscode-copilot: playwright-extension adds nothing here/);
+  const read = (...p) => { try { return parse(fs.readFileSync(path.join(...p), 'utf8')); } catch { return {}; } };
+  const pw = (o) => Object.keys(o ?? {}).filter((k) => k.startsWith('playwright'));
+  assert.deepEqual(pw(read(home, '.config', 'opencode', 'opencode.jsonc').mcp?.servers), []);
+  assert.deepEqual(pw(read(home, '.cursor', 'mcp.json').mcpServers), []);
+  assert.deepEqual(pw(read(vscodeUserDir(home), 'mcp.json').servers), []);
 
   lean(home, ['--uninstall', '--yes', '--no-exec']);
   const after = Object.fromEntries(Object.entries(snapshot(home)).filter(([f]) => !f.startsWith('.config/lean-agents/')));
@@ -1194,7 +1202,8 @@ test('~/.bunfig.toml: telemetry block at the top only with telemetry off, user c
   assert.ok(!fs.existsSync(path.join(fresh, '.bunfig.toml')));
 });
 
-test('#843 playwright-extension rules: Claude Code gets playwright-cli attach, other agents also get the MCP tools line', () => {
+// #923: no agent's rules name Playwright MCP tools; every agent's name the CLI attach.
+test('#843 playwright-extension rules: every agent gets playwright-cli attach and no MCP tools line', () => {
   const args = ['--yes', '--no-exec', '--lang', 'en', '--privacy', 'standard', '--tools', 'playwright-extension'];
   const rules = (agents) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
@@ -1204,9 +1213,11 @@ test('#843 playwright-extension rules: Claude Code gets playwright-cli attach, o
   const claude = rules('claude');
   assert.match(claude, /playwright-cli attach --extension=chrome/);
   assert.doesNotMatch(claude, /Playwright MCP tools/);
-  const oc = rules('opencode-v2');
-  assert.match(oc, /Playwright MCP tools/);
-  assert.match(oc, /playwright-cli attach --extension=chrome/);
+  for (const agents of ['opencode-v2', 'cursor,vscode-copilot']) {
+    const r = rules(agents);
+    assert.doesNotMatch(r, /Playwright MCP tools/, agents);
+    assert.match(r, /playwright-cli attach --extension=chrome/, agents);
+  }
 });
 
 test('terminals: nothing detected means no integration; --terminal adds Warp and Orca and uninstall undoes it', () => {
@@ -1446,7 +1457,7 @@ test('core/pins.json: every pin has version, date and a CI job that exists; no p
   for (const line of out.split('\n').filter((l) => /skills[@ ].* add /.test(l))) assert.match(line, /skills@\d[\d.]* add (\S+#[0-9a-f]{40}|estebanmr99\/lean-agents#v\d\S*)\b/, line);
 });
 
-test('#777 the installed rules name playwright-cli and its skill, and name the MCP only for playwright-mcp', () => {
+test('#777 the installed rules name playwright-cli and its skill, and no Playwright MCP tools (#923)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-home-'));
   const rule = (agents, tools, lang) => {
     lean(home, ['--yes', '--no-exec', '--agents', agents, '--tools', tools, '--lang', lang, '--profile', 'none']);
@@ -1457,7 +1468,7 @@ test('#777 the installed rules name playwright-cli and its skill, and name the M
     assert.match(cli, /`playwright-cli`/, `${lang}: the CLI is named`);
     assert.match(cli, /skill/, `${lang}: so is its skill`);
     assert.doesNotMatch(cli, /playwright-mcp/, `${lang}: no MCP mention for a CLI-only install`);
-    assert.match(rule('vscode-copilot', 'playwright-mcp', lang), /`playwright-mcp`/, `${lang}: the MCP tool gets the line`);
+    assert.doesNotMatch(rule('vscode-copilot', 'playwright', lang), /`playwright-mcp`/, `${lang}: VS Code gets the CLI line too`);
   }
 });
 

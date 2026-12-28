@@ -77,7 +77,9 @@ test('launchOf: bun, other commands and url servers have no node', () => {
 test('pinOf: matches a pinned npm tool by package name, ignores the rest', () => {
   assert.equal(pinOf(['npx', '-y', 'context-mode@2.1.4', 'server']), 'context-mode');
   assert.equal(pinOf(['/n/v24.15.0/bin/node', '/n/v24.15.0/lib/node_modules/context-mode/cli.mjs', 'server']), 'context-mode');
-  assert.equal(pinOf(['npx', '-y', '@playwright/mcp@0.0.83']), 'playwright-mcp');
+  // #923: the Playwright MCP pin is gone, so its launch is no pinned tool now.
+  assert.equal(pinOf(['npx', '-y', '@playwright/mcp@0.0.83']), null);
+  assert.equal(pinOf(['npx', '-y', 'codeburn@0.9.29', 'report']), 'codeburn');
   assert.equal(pinOf(['my-own-ctx']), null);
   assert.equal(pinOf(['/home/u/.claude/skills/x/run.js']), null);
 });
@@ -87,7 +89,7 @@ test('classify: the pin range decides, a symlink or PATH entry is fragile', () =
   assert.equal(classify({ style: 'symlink', nodeVersion: '22.20.0' }, 'context-mode').status, 'wrong-node');
   assert.equal(classify({ style: 'symlink', nodeVersion: '22.20.0' }, 'context-mode').fragile, true);
   assert.equal(classify({ style: 'path', nodeVersion: null }, 'context-mode').status, 'unknown');
-  assert.equal(classify({ style: 'path', nodeVersion: '22.20.0' }, 'playwright-mcp').status, 'ok');
+  assert.equal(classify({ style: 'path', nodeVersion: '22.20.0' }, 'codeburn').status, 'ok');
 });
 
 test('skillDirs: the folders each agent reads', () => {

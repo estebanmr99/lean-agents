@@ -18,6 +18,7 @@ import { TOOL_NODE } from './helpers/tool-node.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
 import { editChanged, sha } from '../scripts/lib/fsops.mjs';
 import { npmSpec } from '../scripts/lib/pins.mjs';
+import { seedHome } from './helpers/playwright-mcp-28.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ENGINE = path.join(ROOT, 'scripts', 'lean.mjs');
@@ -45,13 +46,18 @@ const DCP = npmSpec('opencode-dcp');
 const DCP_OLD = '@tarquinen/opencode-dcp@3.0.0';
 const PONYTAIL = npmSpec('ponytail');
 
-// #777: `playwright` is the CLI + skill now; the MCP entry these files carried is the `playwright-mcp` tool's.
+// #777: `playwright` is the CLI + skill now; the MCP entry these files carried is the `playwright-mcp` tool's. #923: 2.9.0 writes
+// none, so `playwright-mcp` in the tools means the entries and records 2.8 left (helpers/playwright-mcp-28.mjs).
 function setup(t, args = ['--agents', 'opencode-v2,antigravity', '--tools', 'serena,playwright-mcp']) {
   const home = tmp();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   put(opencodeFile(home), '{\n  // mine\n  "theme": "system"\n}\n');
-  const r = run(home, ['--no-exec', '--yes', ...args]);
+  const i = args.indexOf('--tools');
+  const tools = i === -1 ? [] : args[i + 1].split(',');
+  const now = i === -1 || !tools.includes('playwright-mcp') ? args : args.map((a, j) => (j === i + 1 ? tools.filter((x) => x !== 'playwright-mcp').join(',') : a));
+  const r = run(home, ['--no-exec', '--yes', ...now]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
+  if (now !== args) seedHome(home, { extension: false });
   return home;
 }
 

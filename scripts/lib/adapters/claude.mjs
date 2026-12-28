@@ -7,7 +7,7 @@ import { OWNED_MARK, isLegacy } from '../fsops.mjs';
 import { quiet } from '../system.mjs';
 import { tierFor, modelFor } from '../render.mjs';
 import { privacyOf, updaterMode } from '../network.mjs';
-import { CAVEMAN_SKILLS, marketplaceSource, skillSource, skillsCli, npmSpec } from '../pins.mjs';
+import { CAVEMAN_SKILLS, marketplaceSource, skillSource, skillsCli } from '../pins.mjs';
 import { skillCommand, cliTool } from '../playwright-cli.mjs';
 import { contextModeCommand } from '../context-mode.mjs';
 import { mcpServers } from '../inventory.mjs';
@@ -16,11 +16,19 @@ import { withContext } from '../serena.mjs';
 
 // Also the key of its record in state.json: removing the entry replaces that record (empty undo), so --uninstall does not remove it twice.
 const CTX_MCP = 'Context Mode MCP server (user scope)';
-// #777: the record --update looks for before it removes the MCP server the CLI + skill replace.
+// #777: the record --update looks for before it removes the MCP server the CLI + skill replace (2.6.0 tagged it `playwright`,
+// 2.7/2.8 `playwright-mcp`; #923: 2.9.0 adds none).
 const PW_MCP = 'playwright MCP server (user scope)';
 const KEPT_CLAUDE_MCP = 'Kept your existing Playwright MCP server in Claude Code: lean-agents did not add it and will not remove it. `claude mcp remove --scope user playwright` if you want the CLI + skill alone.';
-// The opt-in `playwright-mcp` tool writes the same server Claude Code knows as `playwright`.
-const serverName = (tool) => (tool === 'playwright-mcp' ? 'playwright' : tool);
+// #923: the exact Args lines of every `claude mcp add ... playwright -- npx ...` lean shipped (git history of core/mcp.json and
+// core/pins.json): unpinned `@latest`, then each pinned version with and without `--headless`. Claude Code never got the
+// extension server. Kept after the pin left core/pins.json; any other launch (another pin, an extra flag) is the user's.
+const PW_PINS = ['0.0.83', '0.0.85', '0.0.86', '0.0.87'];
+export const LEAN_PW_ARGS = ['-y @playwright/mcp@latest', ...PW_PINS.flatMap((v) => [`-y @playwright/mcp@${v}`, `-y @playwright/mcp@${v} --headless`])];
+export const leanPlaywrightMcp = (out) => (out ?? '').split(/\r?\n/).some((l) => {
+  const m = /^\s*Args:\s*(.*?)\s*$/.exec(l);
+  return Boolean(m) && LEAN_PW_ARGS.includes(m[1]);
+});
 const TOOLS = {
   'read-only': 'Read, Grep, Glob',
   'git-read': 'Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*)',
@@ -177,22 +185,12 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     // i-have-adhd's hooks only test that the flag exists; the mark lets the engine take it back when always-on is turned off.
     if (opts.adhdAlways) actions.push({ kind: 'file', tool: 'i-have-adhd', path: path.join(dir, '.i-have-adhd-always'), content: `# ${OWNED_MARK}\n` });
   }
-  if (tools.includes('playwright-mcp')) {
-    const server = core.mcp.playwright;
-    commands.push({
-      tool: 'playwright-mcp',
-      desc: `${serverName('playwright-mcp')} MCP server (user scope)`,
-      run: [['claude', 'mcp', 'add', '--scope', 'user', serverName('playwright-mcp'), '--', ...server.command]],
-      undo: [['claude', 'mcp', 'remove', '--scope', 'user', serverName('playwright-mcp')]],
-      skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('playwright-mcp')], ok: true },
-    });
-  }
   if (tools.includes('serena')) {
     const server = core.mcp.serena;
     const cmd = withContext(server.command, server.context['claude-code']);
-    const remove = ['claude', 'mcp', 'remove', '--scope', 'user', serverName('serena')];
-    const add = ['claude', 'mcp', 'add', '--scope', 'user', serverName('serena'), '--', ...cmd];
-    const desc = `${serverName('serena')} MCP server (user scope)`;
+    const remove = ['claude', 'mcp', 'remove', '--scope', 'user', 'serena'];
+    const add = ['claude', 'mcp', 'add', '--scope', 'user', 'serena', '--', ...cmd];
+    const desc = 'serena MCP server (user scope)';
     const entry = mcpServers(path.join(home, '.claude.json'), ['mcpServers']).find((s) => s.name === 'serena');
     // #873: state records keep no `run`, so "lean wrote it" = a recorded serena step plus a launch an earlier release added:
     // #919 lists them as `legacy` (the 2.7 and 2.8 uvx launches, any pinned ref), matched whole.
@@ -200,7 +198,7 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
     const legacy = (server.legacy ?? []).map((c) => withContext(c, server.context['claude-code']));
     if (!entry || JSON.stringify(entry.command) === JSON.stringify(cmd)) {
       // No entry, or already the new launch: `claude mcp get` answers then, so today's add is skipped.
-      commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', serverName('serena')], ok: true } });
+      commands.push({ tool: 'serena', desc, run: [add], undo: [remove], skipIfOutput: { cmd: ['claude', 'mcp', 'get', 'serena'], ok: true } });
     } else if (recorded && isLegacy(entry.command, legacy)) {
       // lean added it in an earlier release and the user did not change it: replace it, so --update moves it to the new launch.
       commands.push({ tool: 'serena', desc, run: [remove, add], undo: [remove] });
@@ -240,15 +238,16 @@ export function claudeAdapter({ home, core, profile, opts, rulesPath, adhdComman
   // #777: the CLI + skill replace the MCP server, so a `playwright` server an earlier run added is removed on --update, before
   // the skill step. The removal runs only while it still holds lean's command (`onlyIfOutput`); any other `playwright` server is
   // the user's and stays (lean never edits ~/.claude.json directly). Its undo is empty: the server was lean's, and --uninstall
-  // must not touch a user's or re-add one lean removed. `opts.before` runs it ahead of every command.
+  // must not touch a user's or re-add one lean removed. `opts.before` runs it ahead of every command. #923: whatever tools are
+  // chosen, since 2.9.0 adds no Playwright MCP server (a 2.7/2.8 record keeps its `playwright-mcp` tag).
   const prior = (opts.prior ?? []).find((c) => c.desc === PW_MCP && c.undo?.length);
-  if (tools.includes('playwright') && !tools.includes('playwright-mcp') && prior) {
+  if (prior) {
     opts.before.push({
-      tool: 'playwright',
+      tool: prior.tool ?? 'playwright',
       desc: PW_MCP,
       run: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']],
       undo: [],
-      onlyIfOutput: { cmd: ['claude', 'mcp', 'get', 'playwright'], test: (out) => out.split(/\r?\n/).some((l) => l.trim().startsWith('Args:') && l.includes(npmSpec('playwright-mcp'))) },
+      onlyIfOutput: { cmd: ['claude', 'mcp', 'get', 'playwright'], test: leanPlaywrightMcp },
       kept: KEPT_CLAUDE_MCP,
     });
   }

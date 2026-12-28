@@ -55,14 +55,12 @@ export function vscodeUserDirs(home) {
   return [...(!hasInsiders || fs.existsSync(path.dirname(stable)) ? [stable] : []), ...(hasInsiders ? [insiders] : [])];
 }
 
-// #876: `playwright` is the CLI + skill here too (agent mode runs terminal commands and reads ~/.agents/skills); only the opt-in
-// `playwright-mcp` writes the `playwright` server. A `--project` repo file runs no commands, so `playwright` keeps the server
-// there (`project: true`).
-const wantsServer = (t, tools, project) => (t === 'playwright' ? tools.includes('playwright-mcp') || (project && tools.includes('playwright')) : tools.includes(t));
-export function vscodeServers(core, tools, { project = false } = {}) {
-  return ['serena', 'playwright', 'playwright-extension', 'context-mode'].filter((t) => wantsServer(t, tools, project)).map((name) => {
+// #876: `playwright` is the CLI + skill here too (agent mode runs terminal commands and reads ~/.agents/skills). #923: lean writes
+// no Playwright MCP server, in a `--project` repo file either.
+export function vscodeServers(core, tools) {
+  return ['serena', 'context-mode'].filter((t) => tools.includes(t)).map((name) => {
     // #840: the edit is recorded with its tool, so --remove-tools can take this server out on its own.
-    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, localLegacy(core, name), false, core, name === 'playwright' ? 'playwright-mcp' : name);
+    return mcpEdit(['servers', name], ([command, ...args]) => ({ type: 'stdio', command, args }), localServer(core, name, 'vscode').command, localLegacy(core, name), false, core, name);
   });
 }
 
@@ -80,7 +78,7 @@ export function vscodeCustomServers(servers = []) {
 // (code.visualstudio.com/docs/agents/reference/mcp-configuration, 2026-12-08). A path under the real home becomes
 // `${HOME}` where that variable exists (never on Windows); with --home it is kept as is, because the harness would
 // read the user's home, not the fake one.
-export function copilotHarnessServers(core, tools, home, { project = false } = {}) {
+export function copilotHarnessServers(core, tools, home) {
   // Resolved, so a HOME with a trailing or doubled slash still matches the joined paths.
   const root = home && process.platform !== 'win32' && path.resolve(home) === path.resolve(os.homedir()) ? path.resolve(home) : null;
   // VS Code's `${env:NAME}` is the harness's `${NAME}`, in every string including env values and headers.
@@ -90,7 +88,7 @@ export function copilotHarnessServers(core, tools, home, { project = false } = {
     return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, port(x)])) : v;
   };
   // localServer hands back an argv array; mcpEdit passes it whole to the shape, so an argument with a space stays one.
-  return vscodeServers(core, tools, { project }).map((e) => {
+  return vscodeServers(core, tools).map((e) => {
     // No `type`; a field without a value is not written. VS Code's `type` is not the argv shape dcp passes; env and
     // headers live on the core's server entry, so carry them over.
     const carried = { env: core.mcp[e.path[1]]?.env, headers: core.mcp[e.path[1]]?.headers };

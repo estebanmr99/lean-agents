@@ -55,8 +55,8 @@ export function resolvedOpenCodeConfig(text) {
 
 function checkCursor(o, add, q) {
   const mcp = q(['cursor-agent', 'mcp', 'list'], 120000);
-  // #876: `playwright` is the CLI + skill in Cursor; only `playwright-mcp` writes the `playwright` server.
-  for (const s of ['serena', 'playwright', 'playwright-extension'].filter((t) => (t === 'playwright' ? o.tools.includes('playwright-mcp') : o.tools.includes(t)))) {
+  // #876/#923: Playwright is the CLI + skill in Cursor; lean writes no Playwright MCP server.
+  for (const s of ['serena'].filter((t) => o.tools.includes(t))) {
     add(`cursor mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'cursor-agent mcp list timed out or did not run (120 s limit)' : `cursor-agent mcp list exited ${mcp.status}`));
   }
 }
@@ -65,12 +65,9 @@ function checkAntigravity(o, core, add, q, withMcp, agy = 'agy') {
   const agents = q([agy, 'agents']).out;
   add('agy subagents loaded', core.every((a) => agents.includes(a)) ? 'ok' : 'error');
   const mcp = withMcp ? q([agy, 'mcp', 'list'], 90000) : { ok: false, out: '' };
-  // #777: Antigravity is a terminal agent, so `playwright` is the CLI + skill and writes no MCP server; only `playwright-mcp` does.
+  // #777/#923: Antigravity is a terminal agent, so Playwright is the CLI + skill and writes no MCP server.
   for (const s of ['serena'].filter((t) => withMcp && o.tools.includes(t))) {
     add(`agy mcp ${s}`, mcp.ok && mcp.out.includes(s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
-  }
-  if (withMcp && o.tools.includes('playwright-mcp')) {
-    add('agy mcp playwright', mcp.ok && mcp.out.includes('playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? `${agy} mcp list timed out or did not run (90 s limit)` : `${agy} mcp list exited ${mcp.status}`));
   }
   const plugins = q([agy, 'plugin', 'list', '--json']).out;
   for (const t of ['rtk'].filter((p) => o.tools.includes(p))) {
@@ -599,7 +596,7 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
         add(`${hit?.[0] ?? bins[0]} on PATH`, hit ? 'ok' : 'error', hit?.[1] ?? 'not found');
       }
       // #777/#876: the browser tool for every agent is the pinned CLI plus its skill, so --doctor reads them directly.
-      // #843: playwright-extension for Claude Code and Antigravity is the same CLI + skill, checked the same way.
+      // #843/#923: playwright-extension for EXT_AGENTS is the same CLI + skill, checked the same way.
       const cliAgents = (o.agents ?? []).filter((a) => (o.tools.includes('playwright') && CLI_AGENTS.includes(a)) || (o.tools.includes('playwright-extension') && EXT_AGENTS.includes(a)));
       if (cliAgents.length) {
         // The row reads the version the way the other binary rows do: through `run`, so a test's stub answers for the real CLI.
@@ -616,11 +613,10 @@ function doctorChecks({ home, state, exec, nodeVersion = process.versions.node, 
       if (o.agents.includes('cursor') && withMcp) checkCursor(o, add, q);
       if (o.agents.includes('claude') && withMcp) {
         const mcp = q(['claude', 'mcp', 'list'], 90000);
-        // #777: Claude Code is a terminal agent: `playwright` is the CLI + skill (no server); only `playwright-mcp` is listed.
+        // #777/#923: Claude Code is a terminal agent: Playwright is the CLI + skill (no server).
         for (const s of ['serena'].filter((t) => o.tools.includes(t))) {
           add(`claude mcp ${s}`, mcp.ok && mcpListed(mcp.out, s) ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
         }
-        if (o.tools.includes('playwright-mcp')) add('claude mcp playwright', mcp.ok && mcpListed(mcp.out, 'playwright') ? 'ok' : 'error', mcp.ok ? '' : (mcp.failed ? 'claude mcp list timed out or did not run (90 s limit)' : `claude mcp list exited ${mcp.status}`));
       }
       if (o.agents.includes('opencode-v2')) checkOpenCode(o, add, q, home, fsx, noMcp, state);
       if (o.agents.includes('antigravity')) checkAntigravity(o, CORE_AGENTS, add, q, withMcp, findAgy(home, platform, env) ?? 'agy');
@@ -773,8 +769,8 @@ function checkOpenCode(o, add, q, home, fsx, noMcp, state) {
   try { cfg = resolvedOpenCodeConfig(r.out); } catch { return add('opencode resolved config', 'changed', 'could not parse output; check by hand'); }
   cfg = redact(cfg);
   const servers = cfg.mcp?.servers ?? cfg.mcp ?? {};
-  // #777: the `playwright-mcp` tool writes the server named `playwright`; `playwright` itself writes none for OpenCode.
-  for (const s of [...['context-mode', 'serena', 'playwright-extension'].filter((t) => o.tools.includes(t)), ...(o.tools.includes('playwright-mcp') ? ['playwright'] : [])]) {
+  // #777/#923: Playwright is the CLI + skill for OpenCode; lean writes no Playwright MCP server.
+  for (const s of ['context-mode', 'serena'].filter((t) => o.tools.includes(t))) {
     add(`opencode mcp ${s}`, servers[s] ? 'ok' : 'error', servers[s] ? '' : 'not in resolved config');
   }
   const plugins = [...(cfg.plugins ?? []), ...(cfg.plugin ?? [])].map(String);
