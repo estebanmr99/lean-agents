@@ -1004,7 +1004,8 @@ async function install(o) {
   const previous = readState(o.home);
   // #777 migration: a lean-written `playwright` MCP entry an earlier release saved in a JSON config is removed with its state
   // record, so the plan below writes the file without it. An entry that differs from what lean wrote is the user's: it stays and
-  // is reported. #876: VS Code's and Cursor's user files move too; a `--project` repo file keeps its server. Claude Code's entry
+  // is reported. #876: VS Code's and Cursor's user files move too. A `--project` repo file is not migrated (#923: one 2.8
+  // wrote stays until `--project --uninstall`). Claude Code's entry
   // lives in ~/.claude.json, removed by the adapter's own step (PW_MCP in claude.mjs). #923: whatever tools are chosen, and the
   // `playwright-extension` entries too: 2.9.0 writes no Playwright MCP server.
   if (previous && o.agents.some((a) => CLI_AGENTS.includes(a))) {

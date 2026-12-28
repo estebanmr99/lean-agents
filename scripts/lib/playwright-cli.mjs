@@ -105,9 +105,10 @@ export const cliCommands = (agents, { present = false, prefix = null, tool = 'pl
 // `playwright-extension`, whichever tool wrote them), when they still hold lean's value (fsops.editChanged, through
 // classifyToolEdits). One the user changed stays and is reported; one lean never recorded is never matched. 2.6.0 recorded the
 // edit without a `tool` tag, so its owner is read from the path (remove-edits.mjs mcpEditOwner). State keeps no `agent` on a
-// file record, so the caller names the CLI agents' config files. #876 adds VS Code's user mcp.json (stable and Insiders), the Copilot harness mcp-config.json and
-// Cursor's user ~/.cursor/mcp.json, whose `playwright` entry 2.7/2.8 tagged `playwright-mcp`. A repo's .vscode/mcp.json,
-// .mcp.json or .cursor/mcp.json (`--project`) is never matched: it keeps the server.
+// file record, so the caller names the CLI agents' config files. #876 adds VS Code's user mcp.json (stable and Insiders), the
+// Copilot harness mcp-config.json and Cursor's user ~/.cursor/mcp.json, whose `playwright` entry 2.7/2.8 tagged `playwright-mcp`.
+// A repo's .vscode/mcp.json, .mcp.json or .cursor/mcp.json (`--project`, its own state) is never matched: #923 writes no server
+// there, and one 2.8 wrote stays until `--project <repo> --uninstall` or the user removes it.
 // VS Code's and Cursor's files move only when that agent is selected in this run, so an earlier agent's leftover stays as it was.
 export const CLI_CONFIG = [/[\\/]opencode[\\/]opencode\.jsonc$/, /[\\/]\.gemini[\\/]config[\\/]mcp_config\.json$/];
 const VSCODE_CONFIG = [/[\\/]Code( - Insiders)?[\\/]User[\\/]mcp\.json$/, /[\\/]mcp-config\.json$/];

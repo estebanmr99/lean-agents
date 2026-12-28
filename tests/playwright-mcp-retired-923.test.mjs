@@ -121,7 +121,16 @@ test('#923 --remove-tools playwright-mcp still finds a retired tool whose record
 test('#923 the retired names stay reserved and Claude Code\'s server is removed only with lean\'s launch', () => {
   for (const name of ['playwright', 'playwright-extension']) assert.ok(BUILTIN_MCP_NAMES.includes(name), name);
   assert.ok(leanPlaywrightMcp('playwright:\n  Command: npx\n  Args: -y @playwright/mcp@0.0.87 --headless\n'));
-  assert.ok(leanPlaywrightMcp('  Args: -y @playwright/mcp@0.0.41 --headless'), 'any pin an earlier release used');
+  // Only the exact launches lean shipped (core/mcp.json and core/pins.json history): each pin, with or without --headless, and @latest.
+  for (const v of ['0.0.83', '0.0.85', '0.0.86', '0.0.87']) {
+    assert.ok(leanPlaywrightMcp(`  Args: -y @playwright/mcp@${v} --headless`), v);
+    assert.ok(leanPlaywrightMcp(`  Args: -y @playwright/mcp@${v}`), `${v} before --headless`);
+  }
+  assert.ok(leanPlaywrightMcp('  Args: -y @playwright/mcp@latest'));
+  assert.ok(!leanPlaywrightMcp('  Args: -y @playwright/mcp@0.0.90 --headless --isolated'), 'another pin and a flag: the user\'s');
+  assert.ok(!leanPlaywrightMcp('  Args: -y @playwright/mcp@0.0.87 --headless --isolated'), 'an extra flag: the user\'s');
+  assert.ok(!leanPlaywrightMcp('  Args: -y @playwright/mcp@0.0.41 --headless'), 'a pin lean never shipped');
   assert.ok(!leanPlaywrightMcp('  Args: -y @playwright/mcp@latest --headless'), 'a launch lean never wrote is the user\'s');
+  assert.ok(!leanPlaywrightMcp('  Args: -y @playwright/mcp@0.0.87 --extension'), 'Claude Code never got the extension server');
   assert.ok(!leanPlaywrightMcp(''));
 });

@@ -550,6 +550,29 @@ test('#777 the dependency pins keep one SHA for the pinned tag, and the skill is
 const getOutput = (command) => ['playwright:', '  Scope: User', '  Command: npx', `  Args: -y ${command}`, '  Type: stdio'].join('\n');
 const claudeLines = (home, needle) => lines(home, 'claude.log').filter((l) => l.includes(needle));
 
+// #923: a 2.8 `playwright-mcp` record; only lean's exact launch counts as lean's. Another pin or an extra flag is the user's, and
+// neither --update (the retired-tool undo) nor --uninstall runs `claude mcp remove` for it. The record's real undo argv is kept
+// (stub: false) so the guard in lean.mjs keepsUserPw is what decides.
+test('#923 a Claude Code playwright server the user re-pinned is kept by --update and --uninstall; lean\'s exact launch goes', () => {
+  const cases = [['lean 2.8 launch', `${MCP_PIN} --headless`, 1], ['user re-pinned', '@playwright/mcp@0.0.90 --headless --isolated', 0], ['user flag', `${MCP_PIN} --headless --isolated`, 0]];
+  for (const command of ['--update', '--uninstall']) {
+    for (const [label, launch, removed] of cases) {
+      const home = sandbox();
+      setHome(home);
+      try {
+        base(home, 'claude');
+        const s = readState(home);
+        s.options.tools.push('playwright-mcp');
+        s.commands.push({ tool: 'playwright-mcp', desc: 'playwright MCP server (user scope)', undo: [['claude', 'mcp', 'remove', '--scope', 'user', 'playwright']], ok: true });
+        writeState(home, s);
+        const args = command === '--update' ? ['--update', '--agents', 'claude', '--tools', 'rtk,context-mode'] : ['--uninstall'];
+        const r = run(home, args, { stub: false, exec: true, env: { OPENCODE: '0', CLAUDE_MCP_GET: getOutput(launch) } });
+        assert.equal(claudeLines(home, '|mcp remove --scope user playwright').length, removed, `${command} ${label}\n${claudeLines(home, '|mcp ')}\n${r.stdout}${r.stderr}`);
+      } finally { fs.rmSync(home, { recursive: true, force: true }); }
+    }
+  }
+});
+
 test('#777 --update (really run) never removes a Claude Code `playwright` server the user customized, and removes lean\'s own', () => {
   for (const [label, command, removed] of [['unchanged', MCP_PIN, 1], ['customized', 'my-own-playwright', 0]]) {
     const home = sandbox();

@@ -20,9 +20,15 @@ const CTX_MCP = 'Context Mode MCP server (user scope)';
 // 2.7/2.8 `playwright-mcp`; #923: 2.9.0 adds none).
 const PW_MCP = 'playwright MCP server (user scope)';
 const KEPT_CLAUDE_MCP = 'Kept your existing Playwright MCP server in Claude Code: lean-agents did not add it and will not remove it. `claude mcp remove --scope user playwright` if you want the CLI + skill alone.';
-// #923: the launch lean added (`npx -y @playwright/mcp@<pin> --headless`, every pin 2.6-2.8 used), as `claude mcp get` prints it.
-// Kept as a legacy shape after the pin left core/pins.json, so only a server still holding lean's launch is removed.
-export const leanPlaywrightMcp = (out) => (out ?? '').split(/\r?\n/).some((l) => l.trim().startsWith('Args:') && /@playwright\/mcp@\d+\.\d+\.\d+/.test(l));
+// #923: the exact Args lines of every `claude mcp add ... playwright -- npx ...` lean shipped (git history of core/mcp.json and
+// core/pins.json): unpinned `@latest`, then each pinned version with and without `--headless`. Claude Code never got the
+// extension server. Kept after the pin left core/pins.json; any other launch (another pin, an extra flag) is the user's.
+const PW_PINS = ['0.0.83', '0.0.85', '0.0.86', '0.0.87'];
+export const LEAN_PW_ARGS = ['-y @playwright/mcp@latest', ...PW_PINS.flatMap((v) => [`-y @playwright/mcp@${v}`, `-y @playwright/mcp@${v} --headless`])];
+export const leanPlaywrightMcp = (out) => (out ?? '').split(/\r?\n/).some((l) => {
+  const m = /^\s*Args:\s*(.*?)\s*$/.exec(l);
+  return Boolean(m) && LEAN_PW_ARGS.includes(m[1]);
+});
 const TOOLS = {
   'read-only': 'Read, Grep, Glob',
   'git-read': 'Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*)',
