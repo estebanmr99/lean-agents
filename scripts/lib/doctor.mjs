@@ -697,7 +697,7 @@ function checkAntigravityApps({ home, exec, run, platform, fsx, env, state }, ad
       add('antigravity app', 'note', platform === 'win32' && !exec ? 'app check skipped without exec' : win === 'unknown' ? `could not check whether the app is installed; download: ${ANTIGRAVITY_DOWNLOAD}` : missing);
     }
   }
-  const ide = [...(has(antigravityIdePaths(home, platform, env)) ? ['app'] : []), ...found.filter((f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension')).map((f) => f.name)];
+  const ide = [...(has(antigravityIdePaths(home, platform, env)) ? [platform === 'darwin' ? 'Antigravity IDE.app' : 'Antigravity IDE folder'] : []), ...found.filter((f) => f.name === 'antigravity-ide' || f.name.startsWith('vscode extension')).map((f) => f.name)];
   if (ide.length) {
     const byLean = leanIdeInstall(state) ? '; lean-agents installed it, and --update offers to remove it' : '';
     add('antigravity ide', 'note', `found (${ide.join(', ')}); lean-agents no longer manages the IDE, the Antigravity App replaces it${byLean}`);

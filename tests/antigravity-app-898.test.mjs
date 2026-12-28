@@ -87,6 +87,12 @@ test('already installed: macOS bundle, brew record, Windows install folder or wi
   assert.match(notes(unknown), /could not check/);
 });
 
+// The exact record 2.8 wrote to state.json for its IDE step (scripts/lean.mjs `rec`: desc, ok, undo, tool; no `run`).
+const IDE_RECORD = (pm) => ({
+  desc: 'install the Antigravity IDE app', ok: true,
+  undo: pm === 'brew' ? [['brew', 'uninstall', '--cask', 'antigravity-ide']] : [['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e']],
+  tool: 'antigravity',
+});
 const lean = (home, args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'lean.mjs'), '--home', home, ...args], { encoding: 'utf8', env: hermeticEnv(home) });
 
 test('dry run: --antigravity-app names the App step; --antigravity-ide installs nothing and says so', () => {
@@ -123,15 +129,17 @@ test('migration: --update offers the IDE uninstall only for an IDE lean recorded
   fs.mkdirSync(path.join(home, '.gemini', 'antigravity-ide'), { recursive: true });
   assert.doesNotMatch(update().stdout, /Antigravity IDE/);
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  state.commands.push({ tool: 'antigravity', desc: 'install the Antigravity IDE app', ok: true, run: [['winget', 'install', '--id', 'Google.AntigravityIDE', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements']], undo: [['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e']] });
+  state.commands.push(IDE_RECORD('winget'));
   fs.writeFileSync(file, JSON.stringify(state));
   const offered = update();
   assert.equal(offered.status, 0, offered.stderr);
   assert.match(offered.stdout, /Antigravity IDE: lean-agents installed it earlier.*winget uninstall --id Google\.AntigravityIDE -e/);
   // Nothing ran and nothing was dropped: the record is still there.
   assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).commands.some((c) => c.desc === 'install the Antigravity IDE app'));
-  assert.deepEqual(leanIdeInstall({ commands: [{ ok: true, run: [['brew', 'install', '--cask', 'antigravity-ide']] }] }).uninstall, ['brew', 'uninstall', '--cask', 'antigravity-ide']);
-  assert.equal(leanIdeInstall({ commands: [{ ok: false, run: [['brew', 'install', '--cask', 'antigravity-ide']] }] }), null);
+  assert.deepEqual(leanIdeInstall({ commands: [IDE_RECORD('brew')] }).uninstall, ['brew', 'uninstall', '--cask', 'antigravity-ide']);
+  assert.equal(leanIdeInstall({ commands: [{ ...IDE_RECORD('brew'), ok: false }] }), null);
+  // The App's own record is not the IDE's.
+  assert.equal(leanIdeInstall({ commands: [{ desc: 'install the Antigravity App', ok: true, tool: 'antigravity', undo: [['winget', 'uninstall', '--id', 'Google.Antigravity', '-e']] }] }), null);
 });
 
 function doctorRows(home, opts = {}) {
@@ -163,6 +171,6 @@ test('doctor: managed App is ok; installed App is ok; IDE is only a note when pr
   assert.equal(ide.status, 'note');
   assert.match(ide.detail, /no longer manages the IDE/);
   assert.doesNotMatch(ide.detail, /--update offers/);
-  const state = { options: { agents: [], tools: [] }, files: [], commands: [{ ok: true, desc: 'install the Antigravity IDE app', run: [['winget', 'install', '--id', 'Google.AntigravityIDE', '-e']] }] };
+  const state = { options: { agents: [], tools: [] }, files: [], commands: [IDE_RECORD('winget')] };
   assert.match(doctorRows(home2, { platform: 'win32', fsx: inHome(home2), state }).find((r) => r.item === 'antigravity ide').detail, /--update offers to remove it/);
 });

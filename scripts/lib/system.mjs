@@ -334,13 +334,13 @@ export function antigravityPrereqs(pm, platform, home, app = false, q = quiet, e
   return out;
 }
 
-// #898: the IDE install lean recorded before 2.9.0 (state.json commands), and the uninstall that matches it. An IDE the user
-// installed has no such record, so it is never offered.
+// #898: the IDE install lean recorded before 2.9.0 (a state.json command: desc, ok, undo; no `run` is stored), and its
+// recorded undo. An IDE the user installed has no such record, so it is never offered.
+const IDE_ARG = (argv) => argv.includes('antigravity-ide') || argv.includes('Google.AntigravityIDE');
 export function leanIdeInstall(state) {
-  const c = (state?.commands ?? []).find((x) => x.ok && (x.run ?? []).some((argv) => argv.includes('antigravity-ide') || argv.includes('Google.AntigravityIDE')));
-  if (!c) return null;
-  const brew = c.run.some((argv) => argv[0] === 'brew');
-  return { record: c, uninstall: brew ? ['brew', 'uninstall', '--cask', 'antigravity-ide'] : ['winget', 'uninstall', '--id', 'Google.AntigravityIDE', '-e'] };
+  const c = (state?.commands ?? []).find((x) => x.ok && (x.desc === 'install the Antigravity IDE app' || (x.undo ?? []).some(IDE_ARG)));
+  const uninstall = c?.undo?.find(IDE_ARG);
+  return uninstall ? { record: c, uninstall } : null;
 }
 
 // The Cursor IDE app, only when the app is missing. Unpinned like the Antigravity app: the package manager's current version (#375).
